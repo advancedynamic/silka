@@ -1,0 +1,10 @@
+[package]
+name = "silka-paint"
+description = "UI draw-command vocabulary: quads, corners, shadows, glyphs and clips — no GPU types in the public API"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]

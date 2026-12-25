@@ -1,0 +1,11 @@
+[package]
+name = "silka-theme"
+description = "Semantic design tokens with first-party Cupertino and Tailwind/shadcn presets"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+silka-paint.workspace = true

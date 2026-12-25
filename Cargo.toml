@@ -1,0 +1,244 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/paint",
+    "crates/renderer",
+    "crates/text",
+    "crates/core",
+    "crates/theme",
+    "crates/widgets",
+    "crates/chart",
+    "crates/platform",
+    "crates/dist",
+    "crates/testing",
+    "examples/gallery",
+    "examples/todo",
+    "examples/dashboard",
+    "examples/notes",
+    "examples/api_client",
+    "examples/monitor",
+    "examples/files",
+    "examples/mdi",
+    "examples/account",
+    "examples/inbox",
+    "examples/roster",
+    "examples/booking",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = ""
+rust-version = "1.81"
+
+[workspace.dependencies]
+# Crate internal — selalu dirujuk lewat workspace agar versi konsisten.
+silka-paint = { path = "crates/paint" }
+silka-renderer = { path = "crates/renderer" }
+silka-text = { path = "crates/text" }
+silka-core = { path = "crates/core" }
+silka-theme = { path = "crates/theme" }
+silka-widgets = { path = "crates/widgets" }
+silka-chart = { path = "crates/chart" }
+silka-platform = { path = "crates/platform" }
+silka-dist = { path = "crates/dist" }
+silka-testing = { path = "crates/testing" }
+
+# Dependensi eksternal terpilih (REKOMENDASI §3) — dikunci di sini agar
+# seluruh workspace seragam; diaktifkan per-crate sesuai batas arsitektur.
+wgpu              = "29"      # renderer (HANYA di crates/renderer, §3.2)
+winit             = "0.30"    # platform shell (§3.1)
+raw-window-handle = "0.6"     # jembatan platform <-> renderer tanpa saling tahu
+pollster          = "0.4"     # menunggu future wgpu di init; bukan async runtime app
+# Front-end WGSL milik wgpu — HANYA dev-dependency crates/renderer, untuk
+# memvalidasi shader SDF di unit test tanpa GPU (§9.5). Versi dikunci sama
+# dengan wgpu agar tidak ada dua naga di pohon dependensi.
+naga              = { version = "29", features = ["wgsl-in"] }
+
+# Escape hatch macOS (INTEGRASI-NATIVE §8) — dipakai untuk CADisplayLink
+# (vsync ProMotion-aware, §3.5) DAN di-re-export lewat
+# `silka_platform::platform::macos` supaya aplikasi memakai objc2 versi yang
+# sama dengan framework. Hanya dikompilasi di target Apple.
+objc2             = "0.6"
+# `NSUserDefaults` dipakai lifecycle (§6) untuk membaca setelan OS:
+# AppleAccentColor, AppleHighlightColor, dan domain com.apple.universalaccess
+# (reduce motion / reduce transparency).
+objc2-foundation  = { version = "0.3", default-features = false, features = ["std", "NSObjCRuntime", "NSRunLoop", "NSString", "NSUserDefaults"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CADisplayLink", "objc2-core-foundation"] }
+# Touch ID / Face ID (INTEGRASI-NATIVE §5): `LAContext` lewat LocalAuthentication.
+# Fitur dipilih satu-satu seperti objc2-app-kit; `block2` dibutuhkan untuk reply handler.
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LABiometryType", "LAError", "LAPublicDefines", "block2"] }
+block2            = "0.6"
+# AppKit hanya sebanyak yang dibutuhkan pekerjaan escape hatch yang lazim:
+# titlebar transparan + traffic lights (NSWindow/NSView/NSResponder), vibrancy
+# (NSVisualEffectView), dan info layar (NSScreen). Fitur dipilih satu-satu:
+# `default` objc2-app-kit berarti seluruh AppKit ikut dikompilasi.
+objc2-app-kit     = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSScreen", "NSVisualEffectView", "NSApplication", "NSColor", "NSWorkspace"] }
+
+# Escape hatch Windows (INTEGRASI-NATIVE §8) — windows-rs, di-re-export lewat
+# `silka_platform::platform::windows`. Versi dikunci sama dengan yang sudah
+# dipakai `accesskit_windows` di pohon ini agar tidak pernah ada dua pohon
+# binding Win32 dalam satu binary. Hanya dikompilasi di target Windows.
+# `Win32_System_Registry` dipakai `system_reduces_transparency()` (§6);
+# `Win32_System_Com` dipakai taskbar progress lewat `ITaskbarList3` (§2).
+# `Win32_System_Ole` + `Win32_System_DataExchange` + `Win32_System_Memory` +
+# `Win32_UI_Input_KeyboardAndMouse` dipakai drag source (§4): DoDragDrop,
+# IDropSource, RegisterClipboardFormatW, alokasi HGLOBAL payload, dan pembacaan
+# tombol/Esc di `QueryContinueDrag`. `Win32_System_SystemServices` membawa
+# konstanta MK_* yang sama. `STGMEDIUM`/`IDataObject_Impl`/`ReleaseStgMedium`
+# di-gate di balik `Win32_Graphics_Gdi` + `Win32_System_Com_StructuredStorage`
+# oleh windows-rs sendiri (union-nya menyebut HBITMAP/HMETAFILE), jadi keduanya
+# harus menyala meski payload kita selalu HGLOBAL. Macro `#[implement]` untuk
+# dua objek COM drag datang dari `windows-core` — dideklarasikan eksplisit
+# karena path `windows_core::` muncul di hasil ekspansi macro-nya.
+windows           = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Registry", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_SystemServices", "Win32_UI_Input_KeyboardAndMouse", "Security_Credentials_UI", "Foundation", "Win32_System_WinRT"] }
+windows-core      = "0.62"
+
+# Escape hatch Linux (INTEGRASI-NATIVE §8) — zbus untuk D-Bus (portal, global
+# menu, notifikasi lanjutan). Versi dikunci sama dengan yang dipakai
+# `atspi`/`accesskit` supaya koneksi D-Bus aksesibilitas dan koneksi milik
+# aplikasi memakai runtime zbus yang sama. Hanya dikompilasi di Linux/BSD.
+zbus              = "5"
+
+# Text stack (§3.3) — HANYA di crates/text; crate lain berbicara lewat
+# `silka-text`, tidak pernah menyentuh cosmic-text/fontdb langsung.
+cosmic-text       = "0.17"
+fontdb            = { version = "0.23", default-features = false }  # versi wajib sama dengan yang dipakai cosmic-text
+# Segmentasi UAX #29 (grapheme cluster + batas kata) — HANYA di crates/text,
+# dipakai gerakan caret per grapheme dan klik-ganda per kata di `text_field`
+# (§3.3). Versi dikunci sama dengan yang sudah dipakai cosmic-text agar tidak
+# ada dua pohon tabel Unicode di satu binary.
+unicode-segmentation = "1.13"
+
+# Async runtime (§9.6) — OPTIONAL and off by default, behind the `tokio`
+# feature of `silka-core`. The framework owns no executor: the default bridge is
+# one OS thread per task, which is the honest shape for a desktop UI. This exists
+# so an application that already lives in tokio (an HTTP client, a database
+# pool) can hand its futures straight to `Tasks::spawn` instead of wrapping each
+# one in `block_on`.
+# Minidump writing for crash reports (SISA-PEKERJAAN §I5) — HANYA di
+# crates/dist, di balik fitur `minidump`, dan hanya dipasang di macOS/Windows.
+# Tulis-sendiri-di-proses (bukan handler out-of-process): lihat batasan di
+# `silka_dist::crash::write_minidump`.
+minidump-writer   = "0.13"
+
+tokio             = { version = "1", default-features = false, features = ["rt", "rt-multi-thread", "time", "macros"] }
+
+# Flex/Grid layout (§3.4) — HANYA di crates/core, dan di sana pun hanya di
+# dalam satu modul (`tree::taffy_box`). Kosakata gaya milik kita sendiri
+# (`tree::style`) dipetakan ke tipe Taffy di modul itu saja, jadi kode widget
+# tidak pernah menyebut `taffy::` — aturan yang sama seperti wgpu (§3.2) dan
+# cosmic-text (§3.3). `block_layout`/`float_layout`/`calc` dimatikan: kita
+# membangun UI toolkit, bukan browser.
+taffy             = { version = "0.13", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid", "content_size"] }
+
+# Integrasi native P0 (INTEGRASI-NATIVE §1–§2) — HANYA di crates/platform.
+# Aturan yang sama seperti wgpu (§3.2) dan Taffy (§3.4): kosakata kita sendiri
+# (`silka_platform::{menu, dialog, clipboard, tray, titlebar}`) dipetakan ke
+# tipe crate ini di satu modul saja, jadi kode aplikasi tidak pernah menyebut
+# `muda::`/`rfd::`/`arboard::`/`tray_icon::`.
+#
+# `muda` dan `tray-icon` berbagi satu pohon: tray-icon memakai muda untuk menu
+# tray-nya, jadi versinya wajib serumpun atau akan ada dua daftar menu global
+# dalam satu proses.
+muda              = "0.19"
+tray-icon         = "0.24"
+# Global hotkey (INTEGRASI-NATIVE §3) — serumpun dengan muda/tray-icon dan
+# ikut memakai `keyboard-types` yang sama, jadi nama `Code` ("KeyA", "F12")
+# dipakai satu tabel untuk akselerator menu DAN hotkey global. Versinya dikunci
+# di sini persis seperti muda: dua pohon keyboard-types dalam satu binary
+# berarti dua tipe `Code` yang tidak bisa saling tukar.
+# Hanya dipasang di macOS + Windows (lihat crates/platform/Cargo.toml):
+# backend Linux-nya X11-only, sedangkan Wayland menyerahkan shortcut global ke
+# compositor — alasan yang sama dengan menubar.
+global-hotkey     = "0.8"
+rfd               = "0.17"    # dialog file/pesan; di Linux lewat XDG portal (ramah Flatpak)
+arboard           = "3.6"     # clipboard teks + gambar
+window-vibrancy   = "0.6"     # blur behind-window: NSVisualEffectView / acrylic / mica
+
+# Ekor native lanjutan (INTEGRASI-NATIVE §2, §5) — HANYA di crates/platform,
+# aturan batas yang sama: `silka_platform::{notification, watch, credential}`
+# adalah kosakata kita sendiri, tipe crate ini tidak pernah terlihat di atasnya.
+notify-rust       = "4.17"    # notifikasi sistem: UNUserNotification / toast / D-Bus
+notify            = "8"       # menonton berkas: FSEvents / ReadDirectoryChanges / inotify
+# Penyimpanan kredensial. Fitur native WAJIB disebut: tanpa `apple-native` /
+# `windows-native`, keyring 3.x diam-diam memakai penyimpanan **mock** di
+# memori. Linux sengaja TIDAK memakai crate ini sama sekali (lihat
+# `credential.rs`): backend Secret Service butuh libdbus saat build, dan
+# kernel keyring tidak bertahan setelah reboot.
+keyring           = { version = "3", default-features = false, features = ["apple-native", "windows-native"] }
+# Media keys + Now Playing (INTEGRASI-NATIVE §3) — HANYA di crates/platform,
+# aturan batas yang sama: `silka_platform::media` adalah kosakata kita sendiri,
+# tipe `souvlaki::` tidak pernah terlihat di atas modul yang membungkusnya.
+#
+# Fitur `default` ("use_dbus") sengaja DIMATIKAN: backend itu memakai dbus-rs,
+# yang butuh libdbus asli saat build — alasan yang sama dengan penolakan
+# keyring di Linux. Linux memakai `use_zbus` (MPRIS lewat zbus, murni Rust),
+# diaktifkan per-target di crates/platform/Cargo.toml. Keputusan D-Bus yang
+# konsisten dengan repo: menubar menolak D-Bus *karena AppMenu-nya* (tidak ada
+# registrar di GNOME), bukan menolak D-Bus itu sendiri — zbus sudah menjadi
+# dependensi Linux (escape hatch §8) — sedangkan MPRIS adalah standar
+# freedesktop yang didukung GNOME/KDE dan muncul di lock screen & quick
+# settings keduanya.
+souvlaki          = { version = "0.8", default-features = false }
+
+# Accessibility (§3.8) — output first-class dari render tree, bukan susulan.
+# `accesskit` (kosakata node) hidup di crates/core di balik modul `access`;
+# `accesskit_winit` (adapter platform) HANYA di crates/platform, sejajar dengan
+# aturan "wgpu hanya di crates/renderer" (§3.2). Versi dikunci di sini supaya
+# tidak pernah ada dua pohon accesskit di satu binary.
+accesskit         = "0.24"
+accesskit_winit   = "0.33"
+
+# ---------------------------------------------------------------------------
+# Build profiles
+#
+# Rationale: the dev profile defaults to full debuginfo, which dominates link
+# time and made target/ grow past 16 GB. `line-tables-only` keeps file and line
+# numbers in panic backtraces — the part we actually read — while dropping the
+# variable-level DWARF we never inspect. Linking gets noticeably cheaper, which
+# matters because the whole workspace shares a single target directory and cargo
+# locks it exclusively: every second saved on a build is a second no other build
+# spends queueing behind it.
+[profile.dev]
+debug = "line-tables-only"
+# Off on purpose, matching CI: the incremental cache grows target/ on every
+# build. `profile.test` inherits this; `release` and `dist` are off by default.
+# The cost is that an edited crate is recompiled whole.
+incremental = false
+
+# Dependencies are compiled once and rarely re-linked, so they carry no
+# debuginfo at all: their internals are not what we step through.
+[profile.dev.package."*"]
+debug = false
+
+# Tests are the hot loop of this project; keep them identical to dev so nothing
+# is rebuilt when switching between `cargo check` and `cargo test`.
+[profile.test]
+debug = "line-tables-only"
+
+# The profile the release pipeline builds (docs/RELEASE.md, SISA-PEKERJAAN §I).
+#
+# Separate from `release` on purpose: `release` is what the frame-time gate in CI
+# measures, and a regression gate whose build settings move underneath it stops
+# being a regression gate. This one is free to be slow to build.
+[profile.dist]
+inherits = "release"
+
+# Full debug info, kept in the binary long enough for
+# `.github/scripts/collect-symbols.sh` to extract it into the symbol archive.
+# Without this a Windows build produces no useful PDB and every crash report
+# from a shipped build is a list of addresses nobody can read (§I5).
+debug = "full"
+strip = "none"
+
+# Cross-crate inlining across a workspace this size is worth the link time here,
+# where it is paid once per release rather than once per `cargo test`.
+lto = "thin"
+codegen-units = 1
+
+# Load-bearing, not a default worth relying on: `silka_core::recover` is built
+# on `catch_unwind`, and `panic = "abort"` would turn every error boundary
+# (§9.7) into a process exit — silently, with the code still compiling.
+panic = "unwind"
