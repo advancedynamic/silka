@@ -247,6 +247,8 @@ impl core::fmt::Display for VibrancyError {
 
 impl std::error::Error for VibrancyError {}
 
+// Linux has no vibrancy call that could fail this way.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn dari_vibrancy(e: window_vibrancy::Error) -> VibrancyError {
     match e {
         window_vibrancy::Error::UnsupportedPlatform(m) => VibrancyError::Unsupported(m.to_string()),

@@ -351,7 +351,10 @@ impl NativeWindow {
 }
 
 /// What a double click on a titlebar does.
+///
+/// Only macOS lets the user choose; everywhere else it is always `Zoom`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 enum TitlebarAction {
     Zoom,
     Minimize,

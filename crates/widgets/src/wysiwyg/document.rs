@@ -923,10 +923,10 @@ impl Document {
             kind: awal.kind,
             spans: split_spans(&awal.spans, range.start.offset).1,
         });
-        for i in range.start.block + 1..range.end.block {
+        for block in &self.blocks[range.start.block + 1..range.end.block] {
             pieces.push(Piece {
-                kind: self.blocks[i].kind,
-                spans: self.blocks[i].spans.clone(),
+                kind: block.kind,
+                spans: block.spans.clone(),
             });
         }
         let akhir = self.block(range.end.block);

@@ -1050,6 +1050,8 @@ impl MenuBar {
     ///
     /// The underlying platform APIs require the main thread; calling this from
     /// a worker thread panics inside the OS layer on macOS and Windows alike.
+    // Linux has no in-window menubar to install, so nothing calls this there.
+    #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
     fn build(&self) -> Result<muda::Menu, MenuError> {
         if let Some(id) = self.duplicate_ids().into_iter().next() {
             return Err(MenuError::DuplicateId(id));
