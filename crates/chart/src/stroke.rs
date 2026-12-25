@@ -52,6 +52,7 @@ pub fn area_columns(points: &[Point], baseline: f32, step: f32) -> Vec<Rect> {
         return Vec::new();
     }
     let mut out: Vec<Rect> = Vec::with_capacity(64);
+    let (first, last) = extent(points);
     for w in points.windows(2) {
         let (a, b) = (w[0], w[1]);
         if !finite(a) || !finite(b) {
@@ -63,9 +64,9 @@ pub fn area_columns(points: &[Point], baseline: f32, step: f32) -> Vec<Rect> {
             continue;
         }
         let slope = (b.y - a.y) / dx;
-        let mut x = a.x;
-        while x < b.x {
-            let xe = (x + step).min(b.x);
+        let (mut x, end) = whole_columns(a.x, b.x, first, last, step);
+        while x < end {
+            let xe = next_column(x, step).min(end);
             let y0 = a.y + slope * (x - a.x);
             let y1 = a.y + slope * (xe - a.x);
             let top = y0.min(y1).min(baseline);
@@ -77,6 +78,42 @@ pub fn area_columns(points: &[Point], baseline: f32, step: f32) -> Vec<Rect> {
         }
     }
     out
+}
+
+/// The leftmost and rightmost x of a line.
+pub(crate) fn extent(points: &[Point]) -> (f32, f32) {
+    points
+        .iter()
+        .filter(|p| finite(**p))
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| {
+            (lo.min(p.x), hi.max(p.x))
+        })
+}
+
+/// The columns one segment draws: all it starts in, none it merely ends in.
+///
+/// Two segments meet somewhere inside a column. Whoever the column starts in
+/// draws all of it, so that no column is ever drawn as two halves. Only the ends
+/// of the whole line, `first` and `last`, stay where the data is.
+pub(crate) fn whole_columns(a: f32, b: f32, first: f32, last: f32, step: f32) -> (f32, f32) {
+    let snap = |x: f32| (x / step).ceil() * step;
+    let start = if a > first { snap(a) } else { a };
+    let end = if b < last { snap(b).min(last) } else { b };
+    (start, end)
+}
+
+/// Where the column containing `x` ends.
+///
+/// Columns end on whole multiples of `step` wherever the data points fall: an
+/// edge in the middle of a pixel is antialiased on both sides, and two halves of
+/// a translucent fill never add up to a whole one — the fill comes out striped.
+pub(crate) fn next_column(x: f32, step: f32) -> f32 {
+    let end = ((x / step).floor() + 1.0) * step;
+    if end > x {
+        end
+    } else {
+        x + step
+    }
 }
 
 /// A square box of side `size` centred on a point — a data marker.

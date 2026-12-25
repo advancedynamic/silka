@@ -73,7 +73,7 @@ fn fields(_t: &Theme, state: AccountState) -> View {
     const BIO_MAX: usize = 280;
 
     card_padded([
-        View::from(card_header("Personal information")),
+        View::from(card_header("Personal information").flush()),
         form([
             field(
                 "Full name",

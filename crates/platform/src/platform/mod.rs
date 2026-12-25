@@ -253,6 +253,22 @@ impl NativeWindow {
         &self.window
     }
 
+    /// Do what this OS does when a titlebar is double-clicked.
+    ///
+    /// For windows that draw their own titlebar
+    /// ([`TitlebarStyle::Transparent`](crate::TitlebarStyle::Transparent)): the
+    /// OS no longer sees those clicks, so the application passes them on. macOS
+    /// lets the user choose between zooming, minimising and nothing (System
+    /// Settings › Desktop & Dock), and that choice is honoured; elsewhere the
+    /// window toggles between maximised and restored.
+    pub fn titlebar_double_click(&self) {
+        match titlebar_action() {
+            TitlebarAction::Zoom => self.window.set_maximized(!self.window.is_maximized()),
+            TitlebarAction::Minimize => self.window.set_minimized(true),
+            TitlebarAction::Nothing => {}
+        }
+    }
+
     /// The window's scale factor — the divisor between the physical pixels the
     /// OS speaks and the logical points the framework speaks (§3.3).
     ///
@@ -332,6 +348,41 @@ impl NativeWindow {
         let handle = self.raw_handle()?;
         raw::xlib_window(&handle).or_else(|| raw::xcb_window(&handle).map(u64::from))
     }
+}
+
+/// What a double click on a titlebar does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TitlebarAction {
+    Zoom,
+    Minimize,
+    Nothing,
+}
+
+impl TitlebarAction {
+    /// Read macOS's `AppleActionOnDoubleClick`. Unset means the user never
+    /// changed it, and the system default is to zoom.
+    #[cfg(any(target_os = "macos", test))]
+    fn from_setting(value: Option<&str>) -> Self {
+        match value {
+            Some("Minimize") => Self::Minimize,
+            Some("None") => Self::Nothing,
+            _ => Self::Zoom,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn titlebar_action() -> TitlebarAction {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    let value = NSUserDefaults::standardUserDefaults()
+        .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
+        .map(|s| s.to_string());
+    TitlebarAction::from_setting(value.as_deref())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn titlebar_action() -> TitlebarAction {
+    TitlebarAction::Zoom
 }
 
 impl core::fmt::Debug for NativeWindow {
@@ -459,6 +510,20 @@ impl core::fmt::Debug for NativeEvent<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titlebar_double_click_follows_the_system_setting() {
+        use TitlebarAction::{Minimize, Nothing, Zoom};
+        for (setting, action) in [
+            (None, Zoom),
+            (Some("Maximize"), Zoom),
+            (Some("Fill"), Zoom),
+            (Some("Minimize"), Minimize),
+            (Some("None"), Nothing),
+        ] {
+            assert_eq!(TitlebarAction::from_setting(setting), action, "{setting:?}");
+        }
+    }
 
     #[test]
     fn alur_bawaan_tidak_menelan_event() {

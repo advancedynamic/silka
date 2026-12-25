@@ -17,8 +17,8 @@
 //! scrolling.
 //!
 //! The row height is [`ControlToken::Row`], not a literal — under
-//! `--density compact` (see [`crate`]'s module docs) it draws visibly
-//! shorter, and this file never finds out.
+//! `--density comfortable` (see [`crate`]'s module docs) it draws visibly
+//! taller, and this file never finds out.
 
 use std::cell::RefCell;
 use std::rc::Rc;

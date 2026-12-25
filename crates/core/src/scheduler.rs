@@ -1014,6 +1014,31 @@ impl FrameScheduler {
         Wake::Schedule
     }
 
+    /// Put back the reasons of a frame that never reached the screen.
+    ///
+    /// [`FrameScheduler::begin_frame`] considers them served, which is only
+    /// true once the frame is presented. Without this a window whose first
+    /// frame was refused stays blank until the user happens to touch it. While
+    /// the window is hidden the debt is only recorded, so this never spins.
+    ///
+    /// ```
+    /// use std::time::Instant;
+    /// use silka_core::scheduler::{Dirty, FrameScheduler, Wake};
+    ///
+    /// let mut s = FrameScheduler::new();
+    /// s.request(Dirty::LAYOUT);
+    /// let start = s.begin_frame(Instant::now());
+    /// let refused = s.end_frame(start, Instant::now(), false);
+    /// assert_eq!(s.retry(&refused), Wake::Schedule);
+    /// assert_eq!(s.pending(), Dirty::LAYOUT);
+    /// ```
+    pub fn retry(&mut self, timing: &FrameTiming) -> Wake {
+        if timing.presented {
+            return Wake::Suppressed;
+        }
+        self.request(timing.reason)
+    }
+
     /// The reasons not yet served.
     pub fn pending(&self) -> Dirty {
         self.dirty
@@ -1465,5 +1490,25 @@ mod tests {
         s2.set_vsync(Vsync::from_hz(60.0, ClockSource::Estimated).unwrap());
         s2.reset_vsync_estimate();
         assert_eq!(s2.vsync(), Vsync::UNKNOWN);
+    }
+
+    #[test]
+    fn a_refused_frame_is_owed_until_the_window_is_visible() {
+        let mut s = FrameScheduler::new();
+        s.request(Dirty::LAYOUT | Dirty::PAINT);
+        let start = s.begin_frame(t0());
+        let refused = s.end_frame(start, t0(), false);
+
+        // The OS said the window cannot be seen: remember, but do not spin.
+        s.set_visible(false);
+        assert_eq!(s.retry(&refused), Wake::Suppressed);
+        assert_eq!(s.pending(), Dirty::LAYOUT | Dirty::PAINT);
+
+        // It can be seen now: the debt is paid without any input.
+        assert_eq!(s.set_visible(true), Wake::Schedule);
+        let start = s.begin_frame(t0());
+        let shown = s.end_frame(start, t0(), true);
+        assert_eq!(s.retry(&shown), Wake::Suppressed);
+        assert!(s.is_idle());
     }
 }

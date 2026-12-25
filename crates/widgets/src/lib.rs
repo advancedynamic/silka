@@ -106,6 +106,8 @@
 //!   error replaces. Each field is a [`silka_core::access::AccessRole::Group`]
 //!   carrying its question, so a screen reader hears the question before the
 //!   answer.
+//! - [`mod@number_field`] (Tier 2) — a text field that only takes numbers, with
+//!   a unit and `−`/`+` inside its frame
 //! - [`mod@combo_box`] (Tier 2) — a text field with suggestions under it, and
 //!   the one place in the catalogue where two finished components have to
 //!   cooperate: the typing, IME and undo stay `text_field`'s, the panel stays
@@ -469,6 +471,7 @@ pub mod images;
 pub mod list;
 pub mod menu;
 pub mod motion;
+pub mod number_field;
 pub mod overlay;
 pub mod pagination;
 pub mod popover;
@@ -491,6 +494,7 @@ pub mod tag;
 pub mod text;
 pub mod text_area;
 pub mod text_field;
+pub mod title_bar;
 pub mod toast;
 pub mod toolbar;
 pub mod tooltip;
@@ -560,6 +564,9 @@ pub use menu::{
     menu, menu_in, Menu, MenuEntry, MenuHandler, MenuIntent, MenuItem, MenuMark, MenuState,
 };
 pub use motion::{advance, is_animating, settle};
+pub use number_field::{
+    number_field, number_field_in, parse_number, NumberField, NumberFieldBox, NumberFieldProps,
+};
 pub use overlay::{
     overlay, overlay_layer, Align, Anchor, Barrier, Dismiss, PhysicalSide, Placement, Side,
 };
@@ -638,6 +645,7 @@ pub use text_area::{
 pub use text_field::{
     text_field, text_field_in, ArrowKeys, TextField, TextFieldBox, TextFieldProps,
 };
+pub use title_bar::{title_bar, title_bar_in, title_bar_text, title_bar_text_in, TITLE_BAR_HEIGHT};
 pub use toast::{
     toast, toasts, toasts_in, use_toast_state, Toast, ToastAction, ToastBox, ToastCallback,
     ToastProps, ToastState, ToastStyle, ToastTone, Toaster,

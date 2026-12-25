@@ -33,13 +33,6 @@ use crate::state::Explorer;
 /// The tree's accessible name.
 pub const TREE_LABEL: &str = "Folders";
 
-/// One tree row's height.
-///
-/// Shorter than the listing's 44 points on purpose: a source list is a dense
-/// control, and the tree raises the height itself where a row has to be a hit
-/// target (`TreeStyle::toggle_band`).
-pub const TREE_ROW_EXTENT: f32 = 28.0;
-
 /// The folder tree.
 ///
 /// Its own component, so that expanding a node rebuilds the tree and not the
@@ -61,11 +54,10 @@ pub fn folders() -> View {
         let for_activate = ex.clone();
 
         tree(ex.tree, source, move |r| tree_row(&theme, r))
-            .row_extent(TREE_ROW_EXTENT)
+            .source_list()
             .guides(t.space(0.25))
             .data_version(version)
             .label(TREE_LABEL)
-            .background(t.color.surface_sunken)
             // **The lazy-loading hook.** Everything it does is on this side of
             // a `spawn_blocking`; see the module documentation.
             .on_expand(move |key| {
@@ -111,7 +103,11 @@ fn tree_row(t: &Theme, r: &TreeRow) -> View {
     row([
         icon(symbol)
             .size_raw(t.space(3.0))
-            .color_raw(kind.tint(t))
+            .color_raw(if r.selected {
+                t.color.on_accent
+            } else {
+                kind.tint(t)
+            })
             .decorative()
             .into(),
         View::from(
@@ -122,7 +118,11 @@ fn tree_row(t: &Theme, r: &TreeRow) -> View {
                 } else {
                     FontWeight::REGULAR
                 })
-                .color(t.color.label)
+                .color(if r.selected {
+                    t.color.on_accent
+                } else {
+                    t.color.label
+                })
                 .single_line(),
         ),
     ])
@@ -208,6 +208,7 @@ mod tests {
             siblings: 1,
             descendants: 0,
             guides: 0,
+            selected: false,
         };
         let leaf = TreeRow {
             expandable: false,

@@ -14,10 +14,15 @@ use silka_core::app::{component, AppRuntime, BuildCtx, ScaleFactor};
 use silka_core::scheduler::Dirty;
 use silka_core::signals::Signal;
 use silka_core::tree::{BoxConstraints, CrossAlign};
-use silka_core::view::{column, constrained, expanded, row, View};
-use silka_platform::{headless_app, PlatformError, WindowConfig};
-use silka_theme::{Appearance, ColorToken, Theme};
-use silka_widgets::{divider, icon_button, spacer, text, Fonts, IconName, ListState};
+use silka_core::view::{column, constrained, expanded, pad, row, View};
+use silka_paint::Insets;
+use silka_platform::{headless_app, PlatformError, WindowButtonsInset, WindowConfig};
+use silka_theme::{Appearance, Density, Theme};
+use silka_widgets::sidebar::{content_background, sidebar_background};
+use silka_widgets::{
+    avatar, divider, icon_button, spacer, title_bar, title_bar_text, ButtonVariant, Fonts,
+    IconName, ListState, TITLE_BAR_HEIGHT,
+};
 
 use crate::data;
 use crate::{inbox, thread};
@@ -74,7 +79,8 @@ pub fn advance(
 
 /// The application's `AppRuntime`, with everything the shell shares in `Env`.
 pub fn app(theme: Theme) -> AppRuntime {
-    headless_app(theme, shell)
+    // Compact: a desktop window, drawn at the size of the native ones beside it.
+    headless_app(theme.with_density(Density::Compact), shell)
         .with_env(|rt| rt.signal(AppearanceMode::default()))
         .with_env(ListState::new)
         .with_env(|rt| rt.signal(false))
@@ -82,7 +88,9 @@ pub fn app(theme: Theme) -> AppRuntime {
 
 /// Open the window and run the application.
 pub fn run(config: WindowConfig, theme: Theme, fonts: Fonts) -> Result<(), PlatformError> {
-    let ui = app(theme);
+    let config = config.unified_titlebar(TITLE_BAR_HEIGHT);
+    let inset = config.window_buttons_inset();
+    let ui = app(theme).with_env(move |_| inset);
 
     let mode = ui
         .env::<Signal<AppearanceMode>>()
@@ -171,8 +179,6 @@ pub fn shell(cx: &BuildCtx) -> View {
         theme_sig.update(|t| *t = t.with_appearance(next));
     };
 
-    let bar = top_bar(&t, toggle_appearance);
-
     let active = list_state
         .selected()
         .unwrap_or(0)
@@ -181,8 +187,19 @@ pub fn shell(cx: &BuildCtx) -> View {
 
     let inbox_pane = constrained(
         BoxConstraints::new(INBOX_WIDTH, INBOX_WIDTH, 0.0, f32::INFINITY),
-        inbox::pane(&t, list_state),
-    );
+        column([
+            title_bar(
+                cx.expect_env::<WindowButtonsInset>().0,
+                [title_bar_text("Inbox")],
+            ),
+            View::from(expanded(pad(
+                Insets::symmetric(t.space(2.0), 0.0),
+                inbox::pane(&t, list_state),
+            ))),
+        ])
+        .cross(CrossAlign::Stretch),
+    )
+    .background(sidebar_background(&t));
 
     // Keyed by the conversation id: switching conversations drops the
     // previous one's scroll position and loaded-history window instead of
@@ -192,20 +209,25 @@ pub fn shell(cx: &BuildCtx) -> View {
         thread::pane(&t, conv)
     });
 
-    let body = row([
-        View::from(inbox_pane),
-        View::from(divider().vertical()),
+    let main = column([
+        top_bar(&t, conv, toggle_appearance),
+        divider().into(),
         View::from(expanded(thread_pane)),
     ])
     .cross(CrossAlign::Stretch);
 
-    column([bar, View::from(expanded(body))])
-        .cross(CrossAlign::Stretch)
-        .background(t.color.background)
-        .into()
+    // The sidebar is as tall as the window, with the bar beside it.
+    row([
+        View::from(inbox_pane),
+        View::from(divider().vertical()),
+        View::from(expanded(main)),
+    ])
+    .cross(CrossAlign::Stretch)
+    .background(content_background(&t))
+    .into()
 }
 
-fn top_bar(t: &Theme, toggle_appearance: impl Fn() + 'static) -> View {
+fn top_bar(t: &Theme, conv: data::Conversation, toggle_appearance: impl Fn() + 'static) -> View {
     let dark = t.appearance == Appearance::Dark;
     let (symbol, label) = if dark {
         (IconName::Sun, TO_LIGHT)
@@ -213,20 +235,17 @@ fn top_bar(t: &Theme, toggle_appearance: impl Fn() + 'static) -> View {
         (IconName::Moon, TO_DARK)
     };
 
-    row([
-        text("Inbox")
-            .size(t.typography.title3.size)
-            .weight(silka_text::FontWeight::SEMIBOLD)
-            .color(t.color.label)
-            .single_line()
-            .into(),
-        View::from(spacer()),
-        View::from(icon_button(symbol, label).on_press(toggle_appearance)),
-    ])
-    .spacing(t.space(2.0))
-    .cross(CrossAlign::Center)
-    .px_6()
-    .py_3()
-    .bg(ColorToken::Surface)
-    .into()
+    title_bar(
+        0.0,
+        [
+            View::from(avatar(conv.name).sm()),
+            title_bar_text(conv.name),
+            View::from(spacer()),
+            View::from(
+                icon_button(symbol, label)
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(toggle_appearance),
+            ),
+        ],
+    )
 }

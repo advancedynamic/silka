@@ -337,6 +337,13 @@ impl ViewNode for SelectOptionProps {
             .expect("same view type means same render node type");
         let mut dirty = Dirty::NONE;
 
+        // Padding and minimum height decide this row's size, so a preset or
+        // density switch needs a relayout and not only a repaint.
+        if n.style.insets(false) != self.style.insets(false)
+            || n.style.min_height != self.style.min_height
+        {
+            dirty |= Dirty::LAYOUT | Dirty::PAINT;
+        }
         let berubah = n.style != self.style
             || n.selected != self.selected
             || n.highlighted != self.highlighted;

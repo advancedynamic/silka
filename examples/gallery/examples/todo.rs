@@ -22,11 +22,13 @@ use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{BoxConstraints, CrossAlign};
 use silka_core::view::{column, constrained, row, View};
 use silka_paint::Insets;
-use silka_platform::{run_app_with, window, PlatformError};
-use silka_theme::{ColorToken, FontToken, Preset, Theme};
+use silka_platform::{run_app_with, window, PlatformError, WindowButtonsInset};
+use silka_theme::{ColorToken, Density, Preset, Theme};
+use silka_widgets::sidebar::content_background;
 use silka_widgets::{
-    active_fonts, advance, button, button_variant, checkbox, list, spacer, tab, tabs, text,
-    text_field, use_list_state, ButtonVariant, Fonts,
+    active_fonts, advance, button, button_variant, checkbox, divider, list, spacer, tab, tabs,
+    text, text_field, title_bar, title_bar_text, use_list_state, ButtonVariant, Fonts,
+    TITLE_BAR_HEIGHT,
 };
 
 const TITLE: &str = "Todo";
@@ -130,13 +132,7 @@ fn app(cx: &BuildCtx) -> View {
     let draft = use_signal(String::new);
     let filter = use_signal(Filter::default);
 
-    column([
-        View::from(
-            text(TITLE)
-                .font(FontToken::Title1)
-                .text_color(ColorToken::Label)
-                .single_line(),
-        ),
+    let page = column([
         composer(&t, tasks, draft),
         filters(&t, filter),
         rows(&t, tasks, filter),
@@ -144,7 +140,18 @@ fn app(cx: &BuildCtx) -> View {
     ])
     .spacing(t.space(4.0))
     .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .padding(Insets::all(t.space(8.0)));
+
+    column([
+        title_bar(
+            cx.expect_env::<WindowButtonsInset>().0,
+            [title_bar_text(TITLE)],
+        ),
+        divider().into(),
+        page.into(),
+    ])
+    .cross(CrossAlign::Stretch)
+    .background(content_background(&t))
     .into()
 }
 
@@ -285,7 +292,10 @@ fn main() -> Result<(), PlatformError> {
             .size(560.0, 680.0)
             .min_size(420.0, 480.0)
             .preset(Preset::Cupertino)
+            .density(Density::Compact)
             .follow_system_appearance()
+            // The bar at the top of the page is the titlebar.
+            .unified_titlebar(TITLE_BAR_HEIGHT)
             // Without this the `GlyphRun` commands carry no bitmaps and the
             // window renders blank — the atlas is what crosses to the GPU.
             .glyphs(fonts.shared()),

@@ -789,3 +789,77 @@ fn pohon_tanpa_animasi_tidak_meminta_frame_sama_sekali() {
     assert_eq!(crate::motion::advance(&mut tree, &tick), Dirty::NONE);
     assert!(!tick.is_active(), "idle harus benar-benar nol kerja");
 }
+
+/// Compact draws a small button; what answers the pointer stays 44pt (HIG).
+#[test]
+fn compact_draws_small_but_keeps_the_44pt_target() {
+    use silka_theme::{ControlToken, Density};
+
+    for preset in [
+        Theme::cupertino(Appearance::Light),
+        Theme::tailwind(Appearance::Light),
+    ] {
+        for (density, expected) in [
+            (Density::Comfortable, MIN_HIT_TARGET),
+            (
+                Density::Compact,
+                preset
+                    .with_density(Density::Compact)
+                    .control_of(ControlToken::Md),
+            ),
+        ] {
+            let t = preset.with_density(density);
+            let fonts = Fonts::bundled_only();
+            let mut tree = pohon(button_in(&fonts, &t, "Simpan"));
+            let id = id_tombol(&tree);
+            assert_eq!(tree.size(id).height, MIN_HIT_TARGET);
+
+            let drawn = kotak_gambar(&scene(&mut tree))
+                .into_iter()
+                .find(|q| q.background == t.color.accent)
+                .expect("the button surface is drawn")
+                .rect;
+            assert_eq!(drawn.size.height, expected, "{density:?}");
+            assert_eq!(drawn.center().y, tree.bounds(id).center().y);
+        }
+    }
+}
+
+/// The invisible slack is real target: a click there, above the drawn surface
+/// but inside the box, still presses.
+#[test]
+fn a_click_outside_the_drawn_part_still_presses_the_button() {
+    use silka_theme::Density;
+
+    let t = Theme::cupertino(Appearance::Light).with_density(Density::Compact);
+    let f = Fonts::bundled_only();
+    let n = Rc::new(Cell::new(0u32));
+    let count = n.clone();
+    let mut tree = pohon(button_in(&f, &t, "Simpan").on_press(move || count.set(count.get() + 1)));
+    let target = tree.bounds(id_tombol(&tree));
+    let drawn = drawn_rect(target, tombol(&tree).style().drawn_height);
+    let p = Point::new(target.center().x, target.min_y() + 3.0);
+    assert!(
+        p.y < drawn.min_y(),
+        "this point must be outside the drawing"
+    );
+
+    klik(&mut InputRouter::new(), &mut tree, p);
+    assert_eq!(n.get(), 1);
+}
+
+/// A panel hangs from the drawn button, not from its hit target.
+#[test]
+fn overlay_anchor_follows_the_drawing_not_the_target() {
+    use crate::overlay::{anchor_rect, Anchor};
+    use silka_theme::{ControlToken, Density};
+
+    let t = Theme::cupertino(Appearance::Light).with_density(Density::Compact);
+    let tree = pohon(button_in(&Fonts::bundled_only(), &t, "Buka"));
+    let id = id_tombol(&tree);
+    let Anchor::Rect(r) = anchor_rect(&tree, id, tree.root()) else {
+        panic!("the button is in the tree");
+    };
+    assert_eq!(r.size.height, t.control_of(ControlToken::Md));
+    assert_eq!(r.center().y, tree.bounds(id).center().y);
+}

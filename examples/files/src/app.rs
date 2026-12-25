@@ -44,14 +44,16 @@ use silka_core::view::{column, constrained, expanded, pad, row, View};
 use silka_paint::{Insets, Point, Rect};
 use silka_platform::drag::{is_supported as drag_supported, DragEffect};
 use silka_platform::winit::event::{ElementState, MouseButton, WindowEvent};
-use silka_platform::{headless_app, window, NativeFlow, NativeWindow, PlatformError, WindowConfig};
-use silka_text::FontWeight;
-use silka_theme::Theme;
+use silka_platform::{
+    headless_app, window, NativeFlow, NativeWindow, PlatformError, WindowButtonsInset, WindowConfig,
+};
+use silka_theme::{Density, Theme};
 use silka_widgets::menu::{item, separator};
+use silka_widgets::sidebar::{content_background, sidebar_background};
 use silka_widgets::{
     active_fonts, active_images, badge, breadcrumb, button, button_variant, checkbox, crumb,
-    divider, icon_button, menu, overlay_layer, spacer, text, text_field, BadgeTone, ButtonVariant,
-    IconName, ListBody, MenuEntry, ScrollView,
+    divider, icon_button, menu, overlay_layer, spacer, text, text_field, title_bar, title_bar_text,
+    BadgeTone, ButtonVariant, IconName, ListBody, MenuEntry, ScrollView, TITLE_BAR_HEIGHT,
 };
 
 use crate::crumbs;
@@ -159,7 +161,22 @@ pub fn shell(cx: &BuildCtx) -> View {
         .bind(ex.menu)
         .on_activate(move |id| activate_menu(&for_menu, id));
 
-    let body: View = row([
+    // Assembled as a list because the rename bar is only sometimes there, and
+    // an `Option` in the middle of a `column([...])` literal is not a thing.
+    let mut rows: Vec<View> = vec![toolbar(&ex), View::from(divider()), crumb_bar(&t, &ex)];
+    if let Some(index) = ex.renaming.get() {
+        rows.push(rename_bar(&t, &ex, index));
+    }
+    rows.push(View::from(expanded(
+        context.context_area(listing::filled()),
+    )));
+    rows.push(View::from(divider()));
+    rows.push(status_bar(&t, &ex));
+
+    let main = column(rows).cross(CrossAlign::Stretch);
+
+    // The sidebar is as tall as the window, with the bar beside it.
+    let page = row([
         View::from(constrained(
             BoxConstraints::new(
                 t.space(SIDEBAR_STEPS),
@@ -172,27 +189,24 @@ pub fn shell(cx: &BuildCtx) -> View {
             // it would like to be has no answer — it says so, loudly
             // (`scroll_view … unbounded scroll axis`). Growing to fill the
             // column is what gives it the bounded height it needs.
-            column([View::from(expanded(sidebar::folders()))]).cross(CrossAlign::Stretch),
+            column([
+                title_bar(
+                    cx.expect_env::<WindowButtonsInset>().0,
+                    [title_bar_text(TITLE)],
+                ),
+                View::from(expanded(pad(
+                    Insets::symmetric(t.space(2.0), 0.0),
+                    sidebar::folders(),
+                ))),
+            ])
+            .cross(CrossAlign::Stretch)
+            .background(sidebar_background(&t)),
         )),
         View::from(divider().vertical()),
-        View::from(expanded(context.context_area(listing::filled()))),
+        View::from(expanded(main)),
     ])
     .cross(CrossAlign::Stretch)
-    .into();
-
-    // Assembled as a list because the rename bar is only sometimes there, and
-    // an `Option` in the middle of a `column([...])` literal is not a thing.
-    let mut rows: Vec<View> = vec![toolbar(&t, &ex), View::from(divider()), crumb_bar(&t, &ex)];
-    if let Some(index) = ex.renaming.get() {
-        rows.push(rename_bar(&t, &ex, index));
-    }
-    rows.push(View::from(expanded(body)));
-    rows.push(View::from(divider()));
-    rows.push(status_bar(&t, &ex));
-
-    let page = column(rows)
-        .cross(CrossAlign::Stretch)
-        .background(t.color.background);
+    .background(content_background(&t));
 
     let mut layer = overlay_layer(page);
     for panel in context.overlays() {
@@ -202,7 +216,7 @@ pub fn shell(cx: &BuildCtx) -> View {
 }
 
 /// The bar across the top.
-fn toolbar(t: &Theme, ex: &Explorer) -> View {
+fn toolbar(ex: &Explorer) -> View {
     let pick = ex.pending_pick.clone();
     let up_target = crumbs::parent_of(&ex.current.get());
     let for_up = ex.clone();
@@ -218,43 +232,35 @@ fn toolbar(t: &Theme, ex: &Explorer) -> View {
         (DRAG_UNAVAILABLE, BadgeTone::Neutral)
     };
 
-    let bar: View = row([
-        View::from(
-            text(TITLE)
-                .size(t.typography.title3.size)
-                .weight(FontWeight::SEMIBOLD)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            icon_button(IconName::ChevronUp, UP)
-                .disabled(up_target.is_none())
-                .on_press(move || {
-                    if let Some(parent) = up_target.clone() {
-                        for_up.open_folder(parent);
-                    }
+    title_bar(
+        0.0,
+        [
+            View::from(
+                icon_button(IconName::ChevronUp, UP)
+                    .variant(ButtonVariant::Ghost)
+                    .disabled(up_target.is_none())
+                    .on_press(move || {
+                        if let Some(parent) = up_target.clone() {
+                            for_up.open_folder(parent);
+                        }
+                    }),
+            ),
+            View::from(
+                button_variant(RELOAD, ButtonVariant::Secondary).on_press(move || {
+                    let current = for_reload.current.peek();
+                    for_reload.reload(&current);
                 }),
-        ),
-        View::from(
-            button_variant(RELOAD, ButtonVariant::Secondary).on_press(move || {
-                let current = for_reload.current.peek();
-                for_reload.reload(&current);
-            }),
-        ),
-        View::from(button(CHOOSE).on_press(move || pick.set(true))),
-        View::from(spacer()),
-        View::from(
-            checkbox(SHOW_HIDDEN)
-                .checked(hidden.get())
-                .on_toggle(move |on| hidden.set(on)),
-        ),
-        View::from(badge(badge_text).tone(tone).soft().dot(true)),
-    ])
-    .spacing(t.space(3.0))
-    .cross(CrossAlign::Center)
-    .into();
-
-    pad(Insets::symmetric(t.space(4.0), t.space(2.0)), bar).into()
+            ),
+            View::from(button(CHOOSE).on_press(move || pick.set(true))),
+            View::from(spacer()),
+            View::from(
+                checkbox(SHOW_HIDDEN)
+                    .checked(hidden.get())
+                    .on_toggle(move |on| hidden.set(on)),
+            ),
+            View::from(badge(badge_text).tone(tone).soft().dot(true)),
+        ],
+    )
 }
 
 /// The path, as a row of places to go back to.
@@ -273,7 +279,7 @@ fn crumb_bar(t: &Theme, ex: &Explorer) -> View {
         });
 
     pad(
-        Insets::symmetric(t.space(4.0), t.space(1.5)),
+        Insets::symmetric(t.space(4.0), 0.0),
         View::from(crumbs_view),
     )
     .into()
@@ -443,7 +449,9 @@ pub fn listing_hits(tree: &RenderTree, count: usize) -> RowHits {
 /// exactly what the window sees.
 pub fn app(theme: Theme, root: PathBuf) -> AppRuntime {
     let for_env = root.clone();
-    let ui = headless_app(theme, shell).with_env(move |rt| Explorer::new(rt, for_env.clone()));
+    // Compact: a desktop window, drawn at the size of the native ones beside it.
+    let ui = headless_app(theme.with_density(Density::Compact), shell)
+        .with_env(move |rt| Explorer::new(rt, for_env.clone()));
     let ex: Explorer = ui.env().expect("the shell puts an Explorer in Env");
     ex.attach(ui.tasks());
     ex.status.set(root.display().to_string());
@@ -459,7 +467,9 @@ pub fn config(title: &str) -> WindowConfig {
 
 /// Open the window and run.
 pub fn run(config: WindowConfig, theme: Theme, root: PathBuf) -> Result<(), PlatformError> {
-    let ui = app(theme, root);
+    let config = config.unified_titlebar(TITLE_BAR_HEIGHT);
+    let inset = config.window_buttons_inset();
+    let ui = app(theme, root).with_env(move |_| inset);
     let ex: Explorer = ui.env().expect("the shell puts an Explorer in Env");
     let theme_signal: Signal<Theme> = ui.env().expect("headless_app puts a Signal<Theme> in Env");
     let scale = ui.env::<Signal<ScaleFactor>>();

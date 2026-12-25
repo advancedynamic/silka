@@ -5,13 +5,13 @@
 
 use silka_core::tree::CrossAlign;
 use silka_core::view::{column, row, View};
-use silka_theme::Theme;
+use silka_theme::{ColorToken, Theme};
 use silka_widgets::{avatar, list_in, spacer, text, ListState};
 
 use crate::data::{self, Conversation};
 
 /// Height of one conversation row.
-pub const ROW_EXTENT: f32 = 64.0;
+pub const ROW_EXTENT: f32 = 48.0;
 /// The a11y name of the whole list.
 pub const LABEL: &str = "Conversations";
 
@@ -21,8 +21,9 @@ pub const LABEL: &str = "Conversations";
 pub fn pane(t: &Theme, state: ListState) -> View {
     let theme = *t;
     let body = list_in(t, state, data::CONVERSATIONS.len(), move |i| {
-        row_view(&theme, data::CONVERSATIONS[i])
+        row_view(&theme, data::CONVERSATIONS[i], state.selected() == Some(i))
     })
+    .source_list()
     .item_extent(ROW_EXTENT)
     .selectable(true)
     .label(LABEL);
@@ -35,7 +36,17 @@ pub fn pane(t: &Theme, state: ListState) -> View {
     View::from(body)
 }
 
-fn row_view(t: &Theme, conv: Conversation) -> View {
+fn row_view(t: &Theme, conv: Conversation, selected: bool) -> View {
+    let mut portrait = avatar(conv.name).md();
+    if selected {
+        // The default disc is a tint of the accent, which is what it sits on.
+        portrait = portrait.tint(ColorToken::OnAccent).ink(ColorToken::Accent);
+    }
+    let (name, detail) = if selected {
+        (t.color.on_accent, t.color.on_accent)
+    } else {
+        (t.color.label, t.color.secondary_label)
+    };
     let last = data::message_at(conv.id, data::history_len(conv.id) - 1);
     let preview = if last.from_me {
         format!("You: {}", last.text)
@@ -44,20 +55,20 @@ fn row_view(t: &Theme, conv: Conversation) -> View {
     };
 
     row([
-        View::from(avatar(conv.name).md()),
+        View::from(portrait),
         View::from(
             column([
                 View::from(
                     text(conv.name)
                         .size(t.typography.callout.size)
                         .weight(silka_text::FontWeight::SEMIBOLD)
-                        .color(t.color.label)
+                        .color(name)
                         .single_line(),
                 ),
                 View::from(
                     text(preview)
                         .size(t.typography.footnote.size)
-                        .color(t.color.secondary_label)
+                        .color(detail)
                         .single_line(),
                 ),
             ])
@@ -68,12 +79,12 @@ fn row_view(t: &Theme, conv: Conversation) -> View {
         View::from(
             text(data::relative_time(last.minutes_ago))
                 .size(t.typography.caption1.size)
-                .color(t.color.tertiary_label)
+                .color(detail)
                 .single_line(),
         ),
     ])
     .spacing(t.space(3.0))
     .cross(CrossAlign::Center)
-    .px_4()
+    .px_3()
     .into()
 }

@@ -75,7 +75,7 @@ fn appearance_card(_t: &Theme, mode: Signal<AppearanceMode>, theme_sig: Signal<T
         AppearanceMode::Dark => 2,
     };
     card_padded([
-        View::from(card_header("Appearance")),
+        View::from(card_header("Appearance").flush()),
         form([field(
             "Theme",
             radio_group(["Follow System", "Light", "Dark"])
@@ -113,7 +113,7 @@ fn general_card(
     let size = state.font_size.get();
 
     card_padded([
-        View::from(card_header("General")),
+        View::from(card_header("General").flush()),
         form([
             field("Language", language.trigger()),
             field(

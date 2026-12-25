@@ -21,6 +21,14 @@ use crate::overlay::Anchor;
 pub enum SelectIntent {
     /// Open the popup; the rect is the **trigger's global rect**, the anchor-to-be.
     Open(Rect),
+    /// Move the anchor to the trigger's rect in the **overlay layer's**
+    /// coordinates.
+    ///
+    /// Follows an [`SelectIntent::Open`] in the same frame, before anything is
+    /// drawn, whenever the layer does not start at the window's origin (a page
+    /// beside a sidebar): the input layer knows where the trigger is in the
+    /// window, and only the tree knows where the layer is.
+    Anchor(Rect),
     /// Close the popup without changing the selection.
     Close,
     /// Move the highlight to this index (arrow keys, hover, typeahead).
@@ -97,6 +105,7 @@ impl SelectState {
                 let mulai = self.selected.unwrap_or(0);
                 self.set_highlight(mulai, count, visible);
             }
+            SelectIntent::Anchor(rect) => self.anchor = Anchor::Rect(rect),
             SelectIntent::Close => self.open = false,
             SelectIntent::Highlight(i) => self.set_highlight(i, count, visible),
             SelectIntent::Commit(i) => {

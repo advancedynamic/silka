@@ -207,6 +207,12 @@ pub struct Response {
     pub ime: Option<ImeRequest>,
     /// A new cursor shape (only filled in when it changes).
     pub cursor: Option<CursorIcon>,
+    /// Which click of a series a pointer press was: 1 for a single click, 2 for
+    /// a double click, 0 for anything that is not a press.
+    ///
+    /// For the shell, which acts on presses no node claimed (a double click on
+    /// a custom titlebar) and has no other way to count them.
+    pub click_count: u32,
 }
 
 impl Response {
@@ -669,6 +675,9 @@ impl InputRouter {
 
         let mut event = event.clone();
         event.click_count = self.pointers.get(&event.id).map_or(0, |s| s.click_count);
+        if event.phase == PointerPhase::Down {
+            out.click_count = event.click_count;
+        }
 
         let rute = match self.capture_of(event.id) {
             Some(node) if tree.contains(node) => rute_dari_node(tree, node, event.position),
@@ -914,6 +923,10 @@ impl InputRouter {
         let Some(mut render) = tree.take_render(node) else {
             return;
         };
+        // Collected per node, because the request has to land on the node that
+        // made it: a frame that is merely scheduled finds a clean tree, and
+        // neither moves nor repaints anything.
+        let earlier = std::mem::replace(&mut sink.dirty, Dirty::NONE);
         let mut ctx = EventCtx {
             node,
             local,
@@ -925,6 +938,12 @@ impl InputRouter {
         };
         render.event(&mut ctx, event);
         tree.put_render(node, render);
+        if sink.dirty.contains(Dirty::LAYOUT) {
+            tree.mark_needs_layout(node);
+        } else if sink.dirty.contains(Dirty::PAINT) {
+            tree.mark_needs_paint(node);
+        }
+        sink.dirty |= earlier;
     }
 
     /// Apply what the nodes left behind: focus, capture, IME and dirty

@@ -106,6 +106,12 @@ pub struct ListStyle {
     pub separator_width: f32,
     /// Keyboard focus ring around the selected row (token `focus_ring`).
     pub focus_ring: Option<FocusRing>,
+    /// The highlight glides from row to row; `false` puts it straight on the
+    /// next one.
+    ///
+    /// Off for a source list: its text changes colour with the selection, and a
+    /// highlight still on its way would leave that text on the wrong ground.
+    pub glide: bool,
 }
 
 impl Default for ListStyle {
@@ -120,6 +126,7 @@ impl Default for ListStyle {
             separator: Color::TRANSPARENT,
             separator_width: 0.0,
             focus_ring: None,
+            glide: true,
         }
     }
 }
@@ -347,7 +354,7 @@ impl ListBody {
         // A highlight that is just appearing does **not** glide in from the
         // old row: it fades in where it belongs. Only moves between rows
         // glide, and only while the highlight is already visible.
-        if self.sel_alpha.position() <= 0.0 || !animasi {
+        if self.sel_alpha.position() <= 0.0 || !animasi || !self.style.glide {
             self.sel_y.jump_to(y);
         } else {
             self.sel_y.set_target(y);
@@ -365,7 +372,7 @@ impl ListBody {
             return;
         };
         let y = self.metrics.row_top(i);
-        if self.hover_alpha.position() <= 0.0 {
+        if self.hover_alpha.position() <= 0.0 || !self.style.glide {
             self.hover_y.jump_to(y);
         } else {
             self.hover_y.set_target(y);

@@ -58,9 +58,6 @@ pub const JUDUL: &str = "Text & containers";
 /// The sample line rendered at every step of the type scale.
 pub const CONTOH: &str = "Sphinx of black quartz, judge my vow";
 
-/// Width of the page content, in spacing steps.
-const LEBAR_LANGKAH: f32 = 120.0;
-
 /// Size of one specimen card, in spacing steps.
 const KARTU: f32 = 16.0;
 
@@ -99,29 +96,19 @@ pub fn halaman(cx: &BuildCtx) -> View {
     active_fonts().set_scale_factor(dpi.get());
 
     div()
-        .items_center()
-        .justify_center()
-        .gap_5()
-        .p_8()
-        .child(
-            text(JUDUL)
-                .font(FontToken::Title2)
-                .font_semibold()
-                .text_color(ColorToken::Label)
-                .single_line(),
-        )
-        .child(
-            text(
-                "The two Tier 0 primitives every other component is built \
+        .items_start()
+        .gap_4()
+        .p_5()
+        .child(crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "The two Tier 0 primitives every other component is built \
                  from: a line of text that measures itself, and a box that takes \
                  its corners and its shadows from tokens. Switch the preset in \
                  the top bar — this whole page follows without a single number \
                  in this file changing.",
-            )
-            .text_base()
-            .text_color(ColorToken::SecondaryLabel)
-            .max_width(t.space(LEBAR_LANGKAH)),
-        )
+        ))
         .child(judul_bagian("The type scale"))
         .child(spesimen())
         .child(judul_bagian("Corners & shadows"))

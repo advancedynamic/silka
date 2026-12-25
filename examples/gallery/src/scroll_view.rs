@@ -25,8 +25,8 @@
 
 use silka_core::app::{component, BuildCtx, ScaleFactor};
 use silka_core::signals::{use_signal, Signal};
-use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
-use silka_core::view::{column, constrained, row, View};
+use silka_core::tree::{CrossAlign, MainAlign};
+use silka_core::view::{column, expanded, row, View};
 use silka_paint::Insets;
 use silka_text::FontWeight;
 use silka_theme::Theme;
@@ -46,12 +46,6 @@ pub const TOMBOL_TENGAH: &str = "Middle";
 /// The scroll-to-bottom button.
 pub const TOMBOL_BAWAH: &str = "To the bottom";
 
-/// The list viewport's height, in **spacing-scale steps** (§2.6) — not a free
-/// number.
-const TINGGI_LANGKAH: f32 = 90.0;
-/// The list's maximum width, in spacing-scale steps.
-const LEBAR_LANGKAH: f32 = 150.0;
-
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
 pub fn halaman(cx: &BuildCtx) -> View {
@@ -68,27 +62,16 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let tujuan = use_signal(|| 0.0f32);
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Scroll past the end: the content stretches, getting heavier as \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Scroll past the end: the content stretches, getting heavier as \
                  it goes, then springs back — the macOS rubber band. Trackpad \
                  momentum arrives from the OS as it is; all we do is the bounce, \
                  and that bounce continues the velocity of the throw.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(LEBAR_LANGKAH)),
         ),
-        daftar(&t, tujuan),
+        View::from(expanded(daftar(&t, tujuan))),
         kendali(&t, tujuan),
         View::from(
             text("Keyboard: Tab to the list, then ↑ ↓ · Page Up/Down · Home/End · Space.")
@@ -97,10 +80,10 @@ pub fn halaman(cx: &BuildCtx) -> View {
                 .single_line(),
         ),
     ])
-    .spacing(t.space(5.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Stretch)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
@@ -110,25 +93,18 @@ fn daftar(t: &Theme, tujuan: Signal<f32>) -> View {
     let theme = *t;
     component("daftar", move |cx| {
         let t: Theme = cx.env::<Signal<Theme>>().map(|s| s.get()).unwrap_or(theme);
-        let isi = column((0..BARIS).map(|i| baris(&t, i)));
+        // Stretched, so the stripes and the amounts reach the far edge.
+        let isi = column((0..BARIS).map(|i| baris(&t, i))).cross(CrossAlign::Stretch);
 
-        // The scroll axis **must** be bounded (the same rule as Flutter's):
-        // the bound lives here, not inside the container.
-        constrained(
-            BoxConstraints::new(
-                0.0,
-                t.space(LEBAR_LANGKAH),
-                t.space(TINGGI_LANGKAH),
-                t.space(TINGGI_LANGKAH),
-            ),
-            scroll_view(isi)
-                .label(NAMA_DAFTAR)
-                .scroll(tujuan.get())
-                .background(t.color.surface_sunken)
-                .corners(t.corners(t.radius.lg))
-                .border(t.space(0.25), t.color.separator),
-        )
-        .into()
+        // The scroll axis **must** be bounded (the same rule as Flutter's);
+        // the page does that by giving this component the leftover height.
+        scroll_view(isi)
+            .label(NAMA_DAFTAR)
+            .scroll(tujuan.get())
+            .background(t.color.surface_sunken)
+            .corners(t.corners(t.radius.md))
+            .border(t.space(0.25), t.color.separator)
+            .into()
     })
 }
 
@@ -154,7 +130,7 @@ fn baris(t: &Theme, i: usize) -> View {
         .key(i as i64)
         .main(MainAlign::SpaceBetween)
         .cross(CrossAlign::Center)
-        .padding(Insets::symmetric(t.space(4.0), t.space(3.0)))
+        .padding(Insets::symmetric(t.space(4.0), t.space(1.5)))
         .background(latar)
         .into()
 }

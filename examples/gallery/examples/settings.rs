@@ -22,11 +22,12 @@ use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
 use silka_core::view::{column, constrained, expanded, row, View};
 use silka_paint::Insets;
-use silka_platform::{run_app_with, window, PlatformError};
-use silka_theme::{ColorToken, FontToken, Preset, Theme};
+use silka_platform::{run_app_with, window, PlatformError, WindowButtonsInset};
+use silka_theme::{ColorToken, Density, Preset, Theme};
+use silka_widgets::sidebar::{content_background, sidebar, sidebar_item, SidebarStyle};
 use silka_widgets::{
-    active_fonts, advance, button_variant, checkbox, overlay_layer, select, slider, switch, text,
-    text_field, ButtonVariant, Fonts, Select, SelectState,
+    active_fonts, advance, checkbox, divider, overlay_layer, select, slider, switch, text,
+    text_field, title_bar, title_bar_text, Fonts, Select, SelectState, TITLE_BAR_HEIGHT,
 };
 
 const TITLE: &str = "Settings";
@@ -34,7 +35,7 @@ const TITLE: &str = "Settings";
 const ACCENT: &str = "Accent";
 const ACCENTS: [&str; 4] = ["Blue", "Purple", "Green", "Graphite"];
 /// Column widths in spacing-scale steps (§2.6), never in raw points.
-const SIDEBAR_STEPS: f32 = 44.0;
+const SIDEBAR_STEPS: f32 = 60.0;
 const LABEL_STEPS: f32 = 34.0;
 const CONTROL_STEPS: f32 = 60.0;
 
@@ -133,42 +134,45 @@ fn app(cx: &BuildCtx) -> View {
 
     // Switching section rebuilds this whole window, which is the honest shape:
     // a settings pane *is* a different screen, not a detail of one.
-    let content = row([
-        sidebar(&t, section),
-        View::from(expanded(pane(&t, section.get(), settings, &picker))),
+    let inset = cx.expect_env::<WindowButtonsInset>().0;
+    let page = column([
+        title_bar(0.0, [title_bar_text(section.get().title())]),
+        divider().into(),
+        pane(&t, section.get(), settings, &picker),
     ])
     .cross(CrossAlign::Stretch);
+    let content = row([side(&t, inset, section), View::from(expanded(page))])
+        .cross(CrossAlign::Stretch)
+        .background(content_background(&t));
 
     overlay_layer(content).overlay(picker.popup()).into()
 }
 
-/// The source list on the left.
-fn sidebar(t: &Theme, section: Signal<Section>) -> View {
-    let items: Vec<View> = Section::ALL
-        .into_iter()
-        .map(|s| {
-            button_variant(s.title(), ButtonVariant::Ghost)
-                .key(s.title())
-                .toggled(s == section.get())
-                .on_press(move || section.set(s))
-                .into()
-        })
-        .collect();
-    let w = t.space(SIDEBAR_STEPS);
-
-    constrained(
-        BoxConstraints::new(w, w, 0.0, f32::INFINITY),
+/// The source list on the left, as tall as the window: its first strip holds
+/// the window buttons and the application's name.
+fn side(t: &Theme, inset: f32, section: Signal<Section>) -> View {
+    let style = SidebarStyle::source_list(t);
+    let items = Section::ALL.into_iter().map(|s| {
+        sidebar_item(s.title())
+            .key(s.title())
+            .style(style)
+            .selected(s == section.get())
+            .on_press(move || section.set(s))
+    });
+    sidebar([
+        title_bar(inset, [title_bar_text(TITLE)]),
         column(items)
-            .spacing(t.space(1.0))
             .cross(CrossAlign::Stretch)
-            .padding(Insets::all(t.space(3.0))),
-    )
-    .background(t.color.surface_sunken)
-    .border(t.space(0.25), t.color.separator)
+            .padding(Insets::symmetric(t.space(2.0), 0.0))
+            .into(),
+    ])
+    .style(style)
+    .width(t.space(SIDEBAR_STEPS))
+    .label("Sections")
     .into()
 }
 
-/// The form on the right: a heading, the section's fields, and the status line.
+/// The form on the right: the section's fields and the status line.
 fn pane(t: &Theme, section: Section, settings: Signal<Settings>, picker: &Select) -> View {
     let s = settings.get();
     let fields: Vec<(&str, View)> = match section {
@@ -249,13 +253,7 @@ fn pane(t: &Theme, section: Section, settings: Signal<Settings>, picker: &Select
         ],
     };
 
-    let mut rows = vec![View::from(
-        text(section.title())
-            .font(FontToken::Title2)
-            .text_color(ColorToken::Label)
-            .single_line(),
-    )];
-    rows.extend(fields.into_iter().map(|(l, c)| field(t, l, c)));
+    let mut rows: Vec<View> = fields.into_iter().map(|(l, c)| field(t, l, c)).collect();
     rows.push(View::from(
         text(status(&s))
             .text_color(match issues(&s).is_empty() {
@@ -311,7 +309,10 @@ fn main() -> Result<(), PlatformError> {
             .size(760.0, 560.0)
             .min_size(620.0, 420.0)
             .preset(Preset::Cupertino)
+            .density(Density::Compact)
             .follow_system_appearance()
+            // The bar at the top of the page is the titlebar.
+            .unified_titlebar(TITLE_BAR_HEIGHT)
             // Without this the `GlyphRun` commands carry no bitmaps and the
             // window renders blank — the atlas is what crosses to the GPU.
             .glyphs(fonts.shared()),

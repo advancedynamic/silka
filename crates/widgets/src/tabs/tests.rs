@@ -835,3 +835,28 @@ fn settle_menyelesaikan_semuanya_seketika() {
     assert!(!is_animating(&tree));
     assert_eq!(daftar(&tree).active_rect(), daftar(&tree).tab_rects()[2]);
 }
+
+/// In a compact window the hanging variants are drawn shorter than their hit
+/// target, and everything that marks the active tab agrees on where they are.
+#[test]
+fn compact_rows_are_drawn_short_and_keep_their_target() {
+    use silka_theme::{ControlToken, Density};
+    let f = fonts();
+    for preset in Preset::ALL {
+        let t = Theme::new(preset, Appearance::Light).with_density(Density::Compact);
+        for variant in [TabsVariant::Underline, TabsVariant::Enclosed] {
+            let tree = pohon(tiga(&f, &t, 0).variant(variant));
+            let list = daftar(&tree);
+            let tab = list.tab_rects()[0];
+            assert!(tab.size.height >= MIN_HIT_TARGET, "{variant:?}: {tab:?}");
+            let style = TabsStyle::from_theme(&t, variant);
+            let slack = style.slack(tab.size.height);
+            assert_eq!(slack.bottom, 0.0);
+            assert_eq!(
+                tab.size.height - slack.top,
+                t.control_of(ControlToken::Lg),
+                "{preset:?} {variant:?}"
+            );
+        }
+    }
+}

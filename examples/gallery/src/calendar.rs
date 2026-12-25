@@ -82,6 +82,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let bulan_batas = use_signal(|| BULAN);
 
     kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

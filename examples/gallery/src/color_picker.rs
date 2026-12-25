@@ -95,6 +95,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let terpilih = use_signal(|| None::<Color>);
 
     kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

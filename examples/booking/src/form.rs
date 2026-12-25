@@ -22,7 +22,7 @@
 
 use silka_core::date::Date;
 use silka_core::tree::CrossAlign;
-use silka_core::view::{column, row, View};
+use silka_core::view::{column, expanded, row, View};
 use silka_theme::Theme;
 use silka_widgets::{
     button, combo_box, date_picker, icon_button, text, ButtonVariant, ComboBox, DatePicker,
@@ -156,16 +156,15 @@ fn form_section(t: &Theme, state: BookingState, room: &ComboBox, date: &DatePick
                 .single_line(),
         ),
         View::from(
-            row([room.field(), info_trigger(state)])
+            row([View::from(expanded(room.field())), info_trigger(state)])
                 .spacing(t.space(2.0))
                 .cross(CrossAlign::End),
         ),
         date.field(),
-        View::from(
-            button(SUBMIT)
-                .variant(ButtonVariant::Primary)
-                .on_press(move || submit(state)),
-        ),
+        // In a row, so the button is as wide as its label rather than the page.
+        View::from(row([button(SUBMIT)
+            .variant(ButtonVariant::Primary)
+            .on_press(move || submit(state))])),
     ])
     .spacing(t.space(3.0))
     .cross(CrossAlign::Stretch)

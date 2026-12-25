@@ -33,11 +33,13 @@ use silka_core::tree::{
     BoxConstraints, CrossAlign, LayoutCtx, MainAlign, NodeId, PaintCtx, RenderNode, RenderTree,
 };
 use silka_core::view::{column, expanded, row, stack, Builder, View, ViewNode};
-use silka_paint::{Insets, Point, Quad, Size};
-use silka_theme::{ColorToken, FontToken, SpaceToken, Theme};
+use silka_paint::{Color, Insets, Point, Quad, Size};
+use silka_platform::WindowButtonsInset;
+use silka_theme::{FontToken, SpaceToken, Theme};
 use silka_widgets::menu::{cmd, item, menu, separator, MenuEntry, MenuState};
 use silka_widgets::overlay::overlay_layer;
-use silka_widgets::{button, divider, spacer, text, ButtonVariant};
+use silka_widgets::sidebar::content_background;
+use silka_widgets::{button, divider, spacer, text, title_bar, ButtonVariant};
 
 use crate::frame::internal_frame;
 use crate::model::{FrameId, Mdi};
@@ -87,6 +89,11 @@ pub fn taskbar_label(title: &str) -> String {
 pub struct DesktopCanvas {
     /// The size from the last layout.
     size: Size,
+    /// The floor's colour.
+    ///
+    /// A prop rather than the ambient theme: that one is only set during a
+    /// build, and paint runs after it.
+    floor: Color,
 }
 
 impl DesktopCanvas {
@@ -121,8 +128,7 @@ impl RenderNode for DesktopCanvas {
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         // One quad on the sunken token: the desktop is the floor windows sit
         // on, so it has to read as *below* every surface around it.
-        let t = silka_widgets::active_theme();
-        ctx.quad(Quad::new(ctx.local_bounds()).background(t.color.surface_sunken));
+        ctx.quad(Quad::new(ctx.local_bounds()).background(self.floor));
     }
 
     fn access(&self, node: &mut AccessNode) {
@@ -139,17 +145,30 @@ impl core::fmt::Debug for DesktopCanvas {
     }
 }
 
-/// The props of [`DesktopCanvas`] — it has none; its whole state is its size.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct CanvasProps;
+/// The props of [`DesktopCanvas`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CanvasProps {
+    /// See [`DesktopCanvas`].
+    floor: Color,
+}
 
 impl ViewNode for CanvasProps {
     fn build(&self) -> Box<dyn RenderNode> {
-        Box::new(DesktopCanvas { size: Size::ZERO })
+        Box::new(DesktopCanvas {
+            size: Size::ZERO,
+            floor: self.floor,
+        })
     }
 
-    fn update(&self, _node: &mut dyn RenderNode) -> Dirty {
-        Dirty::NONE
+    fn update(&self, node: &mut dyn RenderNode) -> Dirty {
+        let n = node
+            .downcast_mut::<DesktopCanvas>()
+            .expect("same view type means same render node type");
+        if n.floor == self.floor {
+            return Dirty::NONE;
+        }
+        n.floor = self.floor;
+        Dirty::PAINT
     }
 }
 
@@ -356,6 +375,7 @@ pub fn activate(m: &mut Mdi, row: &str) {
 /// whole window.
 pub fn toolbar(
     t: &Theme,
+    inset: WindowButtonsInset,
     state: Signal<Mdi>,
     menu_state: Signal<MenuState>,
 ) -> (View, Vec<silka_widgets::overlay::OverlayBuilder>) {
@@ -369,37 +389,35 @@ pub fn toolbar(
             state.update(|m| activate(m, &row));
         });
 
-    let bar = row([
-        View::from(
-            button(NEW_WINDOW)
-                .key("new-window")
-                .variant(ButtonVariant::Primary)
-                .on_press(move || {
-                    state.update(|m| {
-                        let n = m.len() + 1;
-                        m.open(
-                            format!("Window {n}"),
-                            "A window opened at runtime. Everything about it — \
+    let bar = title_bar(
+        inset.0,
+        [
+            View::from(
+                button(NEW_WINDOW)
+                    .key("new-window")
+                    .variant(ButtonVariant::Primary)
+                    .on_press(move || {
+                        state.update(|m| {
+                            let n = m.len() + 1;
+                            m.open(
+                                format!("Window {n}"),
+                                "A window opened at runtime. Everything about it — \
                              chrome, drag, resize, focus — comes from this \
                              example, not from the widget catalogue.",
-                        );
-                    });
-                }),
-        ),
-        window_menu.trigger(WINDOW_MENU),
-        View::from(expanded(spacer())),
-        View::from(
-            text(status(&m))
-                .font(FontToken::Footnote)
-                .color(t.color.secondary_label)
-                .single_line(),
-        ),
-    ])
-    .cross(CrossAlign::Center)
-    .spacing(t.space(2.0))
-    .padding(Insets::symmetric(t.space(3.0), t.space(2.0)))
-    .bg(ColorToken::Surface)
-    .into();
+                            );
+                        });
+                    }),
+            ),
+            window_menu.trigger(WINDOW_MENU),
+            View::from(expanded(spacer())),
+            View::from(
+                text(status(&m))
+                    .font(FontToken::Footnote)
+                    .color(t.color.secondary_label)
+                    .single_line(),
+            ),
+        ],
+    );
 
     (bar, window_menu.overlays())
 }
@@ -453,7 +471,7 @@ pub fn taskbar(t: &Theme, state: Signal<Mdi>) -> View {
         .into(),
     ])
     .cross(CrossAlign::Stretch)
-    .bg(ColorToken::Surface)
+    .background(content_background(t))
     .into()
 }
 
@@ -466,7 +484,9 @@ pub fn taskbar(t: &Theme, state: Signal<Mdi>) -> View {
 /// a drag keeps the pointer capture it grabbed a moment ago.
 pub fn desktop(t: &Theme, state: Signal<Mdi>) -> View {
     let m = state.get();
-    let mut layer = overlay_layer(Builder::new(CanvasProps));
+    let mut layer = overlay_layer(Builder::new(CanvasProps {
+        floor: t.color.surface_sunken,
+    }));
     for f in m.frames() {
         layer = layer.overlay(internal_frame(
             t,
@@ -486,10 +506,11 @@ pub fn desktop(t: &Theme, state: Signal<Mdi>) -> View {
 /// Toolbar, desktop, taskbar — the whole application surface below the menus.
 pub fn surface(
     t: &Theme,
+    inset: WindowButtonsInset,
     state: Signal<Mdi>,
     menu_state: Signal<MenuState>,
 ) -> (View, Vec<silka_widgets::overlay::OverlayBuilder>) {
-    let (bar, panels) = toolbar(t, state, menu_state);
+    let (bar, panels) = toolbar(t, inset, state, menu_state);
     let body = column([
         bar,
         divider().into(),
@@ -497,7 +518,7 @@ pub fn surface(
         taskbar(t, state),
     ])
     .cross(CrossAlign::Stretch)
-    .bg(ColorToken::Background)
+    .background(content_background(t))
     .p(SpaceToken::None)
     .into();
     (body, panels)

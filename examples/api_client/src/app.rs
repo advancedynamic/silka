@@ -47,10 +47,12 @@ use silka_core::view::{column, expanded, row, View};
 use silka_paint::Insets;
 use silka_platform::{headless_app, PlatformError, WindowConfig};
 use silka_text::FontWeight;
-use silka_theme::{SpaceToken, Theme};
+use silka_theme::{ControlToken, Density, SpaceToken, Theme};
+use silka_widgets::sidebar::content_background;
 use silka_widgets::{
     active_fonts, button_variant, card_padded, divider, overlay_layer, split_view, tab, tabs, text,
-    ButtonVariant, CardVariant, SelectState, TabsVariant, TreeState,
+    title_bar, ButtonVariant, CardVariant, SelectState, TabsStyle, TabsVariant, TreeState,
+    TITLE_BAR_HEIGHT,
 };
 
 use crate::request;
@@ -161,7 +163,8 @@ impl Shell {
     /// Assemble the application, with the sample requests pointing at `base`.
     pub fn new(theme: Theme, base: impl Into<String>) -> Shell {
         let base = base.into();
-        let ui = headless_app(theme, shell)
+        // Compact: a desktop window, drawn at the size of the native ones beside it.
+        let ui = headless_app(theme.with_density(Density::Compact), shell)
             .with_env(move |rt| Store::install(rt, base.clone()))
             .with_env(Chrome::install);
         let store = ui.env::<Store>().expect("the shell puts a Store in Env");
@@ -248,7 +251,10 @@ pub fn apply(shortcut: Shortcut, tasks: &silka_core::task::Tasks, store: &Store,
 
 /// Open the window and run the application.
 pub fn run(config: WindowConfig, theme: Theme, base: String) -> Result<(), PlatformError> {
-    let shell = Shell::new(theme, base);
+    let config = config.unified_titlebar(TITLE_BAR_HEIGHT);
+    let inset = config.window_buttons_inset();
+    let mut shell = Shell::new(theme, base);
+    shell.ui = shell.ui.with_env(move |_| inset);
     let scale = shell.ui.env::<Signal<ScaleFactor>>();
     let theme_signal = shell
         .ui
@@ -337,7 +343,17 @@ pub fn shell(cx: &BuildCtx) -> View {
         ),
     };
 
-    let body = split_view(sidebar::view(store, chrome.outline), panes.0)
+    let main = column([
+        toolbar(&t, store, chrome, &tasks),
+        divider().into(),
+        tab_row(&t, store, &open, active),
+        divider().into(),
+        View::from(expanded(panes.0)),
+    ])
+    .cross(CrossAlign::Stretch);
+
+    // The sidebar is as tall as the window, with the bar beside it.
+    let body = split_view(sidebar::view(store, chrome.outline), main)
         .horizontal()
         .fraction(chrome.outline_width.get())
         .min_leading(t.space(44.0))
@@ -345,15 +361,9 @@ pub fn shell(cx: &BuildCtx) -> View {
         .label(OUTER_SPLIT)
         .on_resize(move |f| chrome.outline_width.set(f));
 
-    let content = column([
-        toolbar(&t, store, chrome, &tasks),
-        divider().into(),
-        tab_row(&t, store, &open, active),
-        divider().into(),
-        View::from(expanded(body)),
-    ])
-    .cross(CrossAlign::Stretch)
-    .background(t.color.background);
+    let content = column([View::from(expanded(body))])
+        .cross(CrossAlign::Stretch)
+        .background(content_background(&t));
 
     // Content first, floating panels after: the order written here **is** the
     // stacking order.
@@ -367,14 +377,6 @@ pub fn shell(cx: &BuildCtx) -> View {
 /// The strip along the top of the window.
 fn toolbar(t: &Theme, store: Store, chrome: Chrome, tasks: &silka_core::task::Tasks) -> View {
     let mut items = vec![
-        View::from(
-            text("API Client")
-                .size(t.typography.headline.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.headline.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
         View::from(
             text(store.base.get())
                 .size(t.typography.caption1.size)
@@ -407,11 +409,7 @@ fn toolbar(t: &Theme, store: Store, chrome: Chrome, tasks: &silka_core::task::Ta
         ));
     }
 
-    row(items)
-        .cross(CrossAlign::Center)
-        .spacing(t.space(3.0))
-        .padding(Insets::symmetric(t.space(4.0), t.space(2.0)))
-        .into()
+    title_bar(0.0, items)
 }
 
 /// The tab row, plus what the showing tab is currently doing.
@@ -419,8 +417,13 @@ fn tab_row(t: &Theme, store: Store, open: &[state::RequestTab], active: usize) -
     let items = open
         .iter()
         .map(|open_tab| tab(open_tab.label()).key(open_tab.id.to_string()));
+    // Part of the window's chrome, not a control on a page: the row is as tall
+    // as what is drawn of it.
+    let mut style = TabsStyle::from_theme(t, TabsVariant::Enclosed);
+    style.min_height = t.control_of(ControlToken::Lg);
     let row_view = tabs(items)
         .variant(TabsVariant::Enclosed)
+        .style(style)
         .selected(active)
         .label(TABS_LABEL)
         .on_select(move |i| state::activate(&store, i));
@@ -442,7 +445,10 @@ fn tab_row(t: &Theme, store: Store, open: &[state::RequestTab], active: usize) -
     ])
     .cross(CrossAlign::Center)
     .spacing(t.space(3.0))
-    .padding(Insets::symmetric(t.space(3.0), t.space(1.0)))
+    .padding(Insets {
+        top: t.space(1.0),
+        ..Insets::symmetric(t.space(3.0), 0.0)
+    })
     .into()
 }
 

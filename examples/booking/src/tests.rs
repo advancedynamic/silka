@@ -13,7 +13,7 @@ use silka_core::input::{
 use silka_core::locale::Locale;
 use silka_core::signals::Signal;
 use silka_paint::{Point, Rect, Size};
-use silka_theme::{Appearance, Preset, Theme};
+use silka_theme::{Appearance, ControlToken, Preset, Theme};
 
 use crate::app::{self, AppearanceMode};
 use crate::data::TODAY;
@@ -367,7 +367,19 @@ fn jan(day: u32) -> String {
 /// stays inside the window. The calendar's own arrows stand in for the
 /// panel's rect, which the accessibility tree does not expose on its own.
 fn assert_panel_under_field(screen: &Screen, when: &str) {
-    let field = screen.rect(form::DATE_FIELD);
+    // The tree reports the hit target; the panel hangs from the field that is
+    // drawn centred in it.
+    let target = screen.rect(form::DATE_FIELD);
+    let slack = screen
+        .theme()
+        .drawn_height_of(ControlToken::Md)
+        .map_or(0.0, |drawn| (target.size.height - drawn) * 0.5);
+    let field = Rect::new(
+        target.min_x(),
+        target.min_y() + slack,
+        target.size.width,
+        target.size.height - slack * 2.0,
+    );
     let prev = screen.rect("Previous month, December 2025");
     let next = screen.rect("Next month, February 2026");
     assert!(
@@ -438,11 +450,17 @@ fn each_keystroke_in_the_room_field_costs_one_frame_not_a_cascade() {
     // and a key that starts needing dozens would be.
     let mut screen = Screen::new(theme());
     screen.click(form::ROOM_FIELD);
-    for ch in "ced".chars() {
+    for (i, ch) in "ced".chars().enumerate() {
         screen.ui.dispatch(&Event::Key(KeyEvent::pressed(
             KeyCode::Character(ch),
             Duration::ZERO,
         )));
+        if i == 0 {
+            // The first key also opens the suggestions, and a panel arriving
+            // on a spring is motion the user is meant to see, not typing cost.
+            screen.quiesce();
+            continue;
+        }
         let mut frames = 0;
         while !screen.ui.is_idle() || frames == 0 {
             screen.frame();

@@ -25,11 +25,11 @@
 
 use silka_core::app::{component, BuildCtx, ScaleFactor};
 use silka_core::signals::{use_signal, Signal};
-use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
-use silka_core::view::{column, constrained, row, View};
+use silka_core::tree::{CrossAlign, MainAlign};
+use silka_core::view::{column, expanded, row, View};
 use silka_paint::Insets;
 use silka_text::FontWeight;
-use silka_theme::Theme;
+use silka_theme::{ControlToken, Theme};
 use silka_widgets::{
     active_fonts, button, button_variant, list, spacer, text, use_list_state, ButtonVariant,
     ListState,
@@ -48,15 +48,8 @@ pub const TOMBOL_TENGAH: &str = "Jump to row 50,000";
 /// The back-to-the-start button.
 pub const TOMBOL_AWAL: &str = "Back to top";
 
-/// One row's height — which is also the HIG's minimum hit target.
-const TINGGI_BARIS: f32 = 44.0;
 /// The column-heading row's height, in spacing-scale steps (§2.6).
 const TINGGI_HEADER_LANGKAH: f32 = 9.0;
-/// The list viewport's height, in spacing-scale steps.
-const TINGGI_LANGKAH: f32 = 92.0;
-/// The list's maximum width, in spacing-scale steps.
-const LEBAR_LANGKAH: f32 = 140.0;
-
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
 pub fn halaman(cx: &BuildCtx) -> View {
@@ -71,35 +64,24 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let dibuka = use_signal(|| None::<usize>);
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "A hundred thousand rows, and only a dozen or so of them ever \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "A hundred thousand rows, and only a dozen or so of them ever \
                  become nodes. Scroll as far as you like: what gets built is \
                  always just what fits on screen. Click a row and press ↓ — the \
                  highlight glides, and the list scrolls itself when the row \
                  leaves the screen.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(LEBAR_LANGKAH)),
         ),
         daftar(&t, daftar_state, dibuka),
         kendali(&t, daftar_state),
         status(daftar_state, dibuka),
     ])
-    .spacing(t.space(5.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Stretch)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
@@ -110,20 +92,15 @@ pub fn halaman(cx: &BuildCtx) -> View {
 fn daftar(t: &Theme, state: ListState, dibuka: Signal<Option<usize>>) -> View {
     let theme = *t;
 
-    constrained(
-        BoxConstraints::new(
-            0.0,
-            t.space(LEBAR_LANGKAH),
-            t.space(TINGGI_LANGKAH),
-            t.space(TINGGI_LANGKAH),
-        ),
+    expanded(
         list(state, BARIS, move |i| baris(&theme, i))
-            .item_extent(TINGGI_BARIS)
+            .item_extent(t.control_of(ControlToken::Row))
+            .dense()
             .sticky_header(t.space(TINGGI_HEADER_LANGKAH), move || judul_kolom(&theme))
             .separators(t.space(0.25))
             .label(NAMA_DAFTAR)
-            .background(t.color.surface_sunken)
-            .corners(t.corners(t.radius.lg))
+            .background(silka_widgets::sidebar::content_background(t))
+            .corners(t.corners(t.radius.md))
             .border(t.space(0.25), t.color.separator)
             .on_activate(move |i| dibuka.set(Some(i))),
     )

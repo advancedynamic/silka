@@ -447,6 +447,8 @@ impl Menu {
                 indicator: 0.0,
                 indicator_color: bening,
                 min_height: 0.0,
+                // A context region is as big as what it wraps.
+                drawn_height: None,
             };
         }
         let radius = if self.chip {
@@ -483,6 +485,7 @@ impl Menu {
             min_height: t
                 .control_of(ControlToken::Md)
                 .max(t.hit_target_of(ControlToken::Md)),
+            drawn_height: t.drawn_height_of(ControlToken::Md),
         }
     }
 
@@ -893,7 +896,7 @@ fn layer_of(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
 /// from inside the frame pass because that is the only place that may look at
 /// another node's geometry (`silka_core::tree`: a node never knows its own
 /// position).
-fn rect_lokal(tree: &RenderTree, id: NodeId) -> Rect {
+pub(crate) fn rect_lokal(tree: &RenderTree, id: NodeId) -> Rect {
     let asal = layer_of(tree, id)
         .map(|l| tree.global_offset(l))
         .unwrap_or(Point::ZERO);
@@ -936,7 +939,7 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
         if let Some(p) = tertunda {
             let kotak = rect_lokal(tree, id);
             let anchor = match p {
-                trigger::Pending::Rect => Anchor::Rect(kotak),
+                trigger::Pending::Rect => Anchor::Rect(crate::overlay::drawn_part(tree, id, kotak)),
                 // A context menu opens where the cursor is, not where the
                 // region is.
                 trigger::Pending::At(lokal) => {

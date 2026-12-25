@@ -55,6 +55,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let label = use_signal(|| LABEL.map(String::from).to_vec());
 
     kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

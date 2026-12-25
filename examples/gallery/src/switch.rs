@@ -26,7 +26,6 @@ use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{CrossAlign, MainAlign};
 use silka_core::view::{column, row, View};
 use silka_paint::Insets;
-use silka_text::FontWeight;
 use silka_theme::Theme;
 use silka_widgets::{active_fonts, switch, switch_only, text};
 
@@ -64,34 +63,22 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let radio = use_signal(|| [true, false, true]);
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                // Negative tracking at large sizes — an SF habit (§3.6).
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Do not just click it — press the thumb and drag. It follows the \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Do not just click it — press the thumb and drag. It follows the \
                  finger 1:1, the colour flips exactly as it passes the middle, \
                  and on release the finger's velocity is handed to the spring \
                  rather than thrown away.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(120.0)),
         ),
         kelompok(radio),
         mati(&t),
     ])
-    .spacing(t.space(6.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
@@ -136,10 +123,8 @@ fn kelompok(radio: Signal<[bool; RADIO.len()]>) -> View {
                 .into(),
         );
 
-        column(anak)
-            .spacing(t.space(2.0))
-            .cross(CrossAlign::Start)
-            .into()
+        // No gap: each row is already as tall as its hit target.
+        column(anak).cross(CrossAlign::Start).into()
     })
 }
 

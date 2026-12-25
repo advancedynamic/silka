@@ -32,7 +32,7 @@ use silka_core::signals::{use_signal, Key, Signal};
 use silka_core::tree::BoxConstraints;
 use silka_core::view::{constrained, div, expanded, View};
 use silka_platform::{run_app_with, window, PlatformError};
-use silka_theme::{ColorToken, FontToken, Preset, ShadowToken, Theme};
+use silka_theme::{ColorToken, Density, FontToken, Preset, ShadowToken, Theme};
 use silka_widgets::{
     active_fonts, advance, button, button_variant, checkbox, install_fonts, text, text_field,
     ButtonVariant, Fonts,
@@ -58,7 +58,7 @@ pub const KOSONG: &str = "Belum ada tugas. Tulis satu di atas, lalu tekan Enter.
 
 /// The card's width, in steps of the 4pt spacing scale (§2.6): never a raw
 /// pixel count, so a preset with a different unit moves it along.
-const LEBAR_KARTU: f32 = 110.0;
+const LEBAR_KARTU: f32 = 120.0;
 
 // ---------------------------------------------------------------------------
 // The model: plain Rust, no framework in sight
@@ -176,6 +176,8 @@ fn main() -> Result<(), PlatformError> {
         .size(520.0, 640.0)
         .min_size(380.0, 420.0)
         .preset(preset_dari_argumen(std::env::args().skip(1)))
+        // Drawn at the size of the native windows beside it.
+        .density(Density::Compact)
         // Without an argument the app follows OS dark mode live
         // (INTEGRASI-NATIVE §6).
         .follow_system_appearance()
@@ -236,7 +238,12 @@ pub fn aplikasi(cx: &BuildCtx) -> View {
         .items_center()
         .p_8()
         .child(constrained(
-            BoxConstraints::new(0.0, t.space(LEBAR_KARTU), 0.0, f32::INFINITY),
+            BoxConstraints::new(
+                t.space(LEBAR_KARTU),
+                t.space(LEBAR_KARTU),
+                0.0,
+                f32::INFINITY,
+            ),
             kartu(daftar, masukan),
         ))
         .into()

@@ -134,6 +134,18 @@ pub(crate) fn load(options: FontOptions) -> LoadedFonts {
             .and_then(|id| db.face(*id))
             .and_then(|face| face.families.first())
             .map(|(name, _)| name.clone());
+        // The file covers every weight, but a face is listed under one, and the
+        // matcher only takes a family for certain when the weight agrees too.
+        // Under 400 alone, bold text goes to whichever system font has a bold
+        // face (Menlo, on macOS).
+        if let Some(face) = ids.first().and_then(|id| db.face(*id)).cloned() {
+            for weight in (100..=900).step_by(100).filter(|w| *w != face.weight.0) {
+                db.push_face_info(fontdb::FaceInfo {
+                    weight: fontdb::Weight(weight),
+                    ..face.clone()
+                });
+            }
+        }
         if let Some(name) = ui_family.clone() {
             // Generic sans-serif points at our UI font too, so text never falls
             // back to cosmic-text's default ("Open Sans"), which may not exist
@@ -163,6 +175,20 @@ pub(crate) fn family_for<'a>(family: &'a FontFamily, ui_family: Option<&'a str>)
 mod tests {
     use super::*;
 
+    /// Every weight comes out of the bundled font even with system fonts loaded.
+    #[test]
+    fn no_weight_falls_through_to_a_system_font() {
+        use crate::{FontWeight, TextConstraints, TextEngine, TextStyle};
+        let mut bundled = TextEngine::bundled_only();
+        let mut with_system = TextEngine::with_fonts(FontOptions::default());
+        for weight in [400, 500, 600, 700, 800, 900] {
+            let style = TextStyle::new().size(20.0).weight(FontWeight(weight));
+            let expected = bundled.measure("Illustration", &style, TextConstraints::UNBOUNDED);
+            let got = with_system.measure("Illustration", &style, TextConstraints::UNBOUNDED);
+            assert_eq!(got, expected, "weight {weight}");
+        }
+    }
+
     #[test]
     fn font_bundel_ikut_ke_binary_dan_berbentuk_truetype() {
         assert!(
@@ -179,11 +205,16 @@ mod tests {
     }
 
     #[test]
-    fn mode_bundel_saja_hanya_memuat_satu_face() {
+    fn bundled_only_loads_one_family_at_nine_weights() {
         let loaded = load(FontOptions::bundled_only());
-        assert_eq!(loaded.system.db().len(), 1);
-        let nama = loaded.ui_family.expect("nama keluarga terbaca dari font");
-        assert!(nama.contains("Inter"), "nama keluarga tak terduga: {nama}");
+        let family = loaded.ui_family.expect("the bundled font names itself");
+        let mut weights: Vec<u16> = Vec::new();
+        for face in loaded.system.db().faces() {
+            assert_eq!(face.families[0].0, family);
+            weights.push(face.weight.0);
+        }
+        weights.sort_unstable();
+        assert_eq!(weights, [100, 200, 300, 400, 500, 600, 700, 800, 900]);
     }
 
     #[test]

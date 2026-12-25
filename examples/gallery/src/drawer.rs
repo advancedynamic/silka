@@ -70,6 +70,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let dipilih = use_signal(|| String::from(BELUM_DIPILIH));
 
     let isi = kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

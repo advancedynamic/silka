@@ -203,6 +203,10 @@ accesskit_winit   = "0.33"
 # spends queueing behind it.
 [profile.dev]
 debug = "line-tables-only"
+# Off on purpose, matching CI: the incremental cache grows target/ on every
+# build. `profile.test` inherits this; `release` and `dist` are off by default.
+# The cost is that an edited crate is recompiled whole.
+incremental = false
 
 # Dependencies are compiled once and rarely re-linked, so they carry no
 # debuginfo at all: their internals are not what we step through.

@@ -44,7 +44,9 @@ use silka_core::view::{column, constrained, row, View};
 use silka_paint::Insets;
 use silka_text::FontWeight;
 use silka_theme::Theme;
-use silka_widgets::{active_fonts, overlay_layer, select, text, Select, SelectState};
+use silka_widgets::{
+    active_fonts, combo_box, overlay_layer, select, text, MenuState, Select, SelectState,
+};
 
 /// The page title.
 pub const JUDUL: &str = "Select";
@@ -56,6 +58,13 @@ pub const LABEL_MATA_UANG: &str = "Currency";
 pub const LABEL_NEGARA: &str = "Country";
 /// The name of the deliberately disabled control.
 pub const LABEL_MATI: &str = "Period (locked)";
+
+/// The autocomplete field's name.
+pub const LABEL_AUTOCOMPLETE: &str = "Find a country";
+
+/// The most suggestions shown at once: past this, typing one more letter is
+/// quicker than reading on.
+pub const MAX_SUGGESTIONS: usize = 8;
 
 /// The currency options.
 pub const MATA_UANG: [&str; 5] = ["Rupiah", "US dollar", "Euro", "Yen", "Singapore dollar"];
@@ -95,6 +104,19 @@ pub fn negara() -> Vec<String> {
     .collect()
 }
 
+/// The countries that match what was typed: names that start with it first, then
+/// names that merely contain it.
+pub fn suggestions(query: &str) -> Vec<String> {
+    let query = query.trim().to_lowercase();
+    let (mut starts, contains): (Vec<_>, Vec<_>) = negara()
+        .into_iter()
+        .filter(|name| name.to_lowercase().contains(&query))
+        .partition(|name| name.to_lowercase().starts_with(&query));
+    starts.extend(contains);
+    starts.truncate(MAX_SUGGESTIONS);
+    starts
+}
+
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
 pub fn halaman(cx: &BuildCtx) -> View {
@@ -127,10 +149,32 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .key("periode")
         .bind(periode);
 
+    // Autocomplete: the page decides what matches, the component does the rest.
+    let query = use_signal(String::new);
+    let found = use_signal(|| None::<String>);
+    let search_state = use_signal(MenuState::default);
+    let search = combo_box(query.get())
+        .key("autocomplete")
+        .label(LABEL_AUTOCOMPLETE)
+        .placeholder("Type a few letters…")
+        .suggestions(suggestions(&query.get()))
+        .bind(search_state)
+        .on_change(move |s| query.set(s.to_string()))
+        .on_select(move |_, name| {
+            query.set(name.to_string());
+            found.set(Some(name.to_string()));
+        });
+    let search_width = t.space(56.0);
+    let search_field = constrained(
+        BoxConstraints::new(search_width, search_width, 0.0, f32::INFINITY),
+        search.field(),
+    );
+
     // Content first, popups after: the order written here **is** the stacking
     // order (`silka_widgets::overlay`), and not one panel computes its own
     // position.
-    overlay_layer(konten(
+    let mut page = overlay_layer(konten(
+        cx,
         &t,
         [
             (LABEL_MATA_UANG, &s_mata_uang),
@@ -138,11 +182,28 @@ pub fn halaman(cx: &BuildCtx) -> View {
             (LABEL_MATI, &s_periode),
         ],
         ringkasan(&s_mata_uang, &s_negara),
+        column([
+            crate::kepala::bagian(&t, "Autocomplete"),
+            baris_form(&t, LABEL_AUTOCOMPLETE, search_field.into()),
+            crate::kepala::catatan(
+                &t,
+                match found.get() {
+                    Some(name) => format!("Found: {name}"),
+                    None => "Type to filter, arrows to walk the list, Return to pick.".into(),
+                },
+            ),
+        ])
+        .spacing(t.space(4.0))
+        .cross(CrossAlign::Start)
+        .into(),
     ))
     .overlay(s_mata_uang.popup())
     .overlay(s_negara.popup())
-    .overlay(s_periode.popup())
-    .into()
+    .overlay(s_periode.popup());
+    for panel in search.overlays() {
+        page = page.overlay(panel);
+    }
+    page.into()
 }
 
 /// The summary text of the current selection — proof that what was clicked
@@ -157,32 +218,28 @@ pub fn ringkasan(mata_uang: &Select, negara: &Select) -> String {
 
 /// The content behind the overlay layer: title, three form rows, and the
 /// summary.
-fn konten(t: &Theme, kontrol: [(&str, &Select); 3], ringkasan: String) -> View {
-    let judul = text(JUDUL)
-        .size(t.typography.body_size * 2.0)
-        .weight(FontWeight::SEMIBOLD)
-        // Negative tracking at large sizes — an SF habit (§3.6).
-        .tracking(-0.02)
-        .color(t.color.label)
-        .single_line();
-
-    let keterangan = text(
+fn konten(
+    cx: &BuildCtx,
+    t: &Theme,
+    kontrol: [(&str, &Select); 3],
+    ringkasan: String,
+    autocomplete: View,
+) -> View {
+    let pembuka = crate::kepala::pembuka(
+        cx,
+        t,
+        JUDUL,
         "Click the box, or Tab to it and press Space. Arrows walk the \
          options, typing a letter jumps to the matching one, Esc closes.",
-    )
-    .size(t.typography.body_size)
-    .line_height(t.typography.body_line_height)
-    .color(t.color.secondary_label)
-    .max_width(t.space(112.0));
+    );
 
     let baris: Vec<View> = kontrol
         .iter()
-        .map(|(nama, s)| baris_form(t, nama, s))
+        .map(|(nama, s)| baris_form(t, nama, s.trigger()))
         .collect();
 
     column([
-        View::from(judul),
-        View::from(keterangan),
+        pembuka,
         View::from(column(baris).spacing(t.space(4.0))),
         View::from(
             text(ringkasan)
@@ -191,11 +248,12 @@ fn konten(t: &Theme, kontrol: [(&str, &Select); 3], ringkasan: String) -> View {
                 .color(t.color.accent)
                 .single_line(),
         ),
+        autocomplete,
     ])
-    .spacing(t.space(6.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
@@ -205,7 +263,7 @@ fn konten(t: &Theme, kontrol: [(&str, &Select); 3], ringkasan: String) -> View {
 /// The name column's width is pinned via `constrained` so all three controls
 /// **line up**; that is the macOS Settings layout, and the layout engine is
 /// what computes it, not arithmetic on this page (§3.4).
-fn baris_form(t: &Theme, nama: &str, s: &Select) -> View {
+fn baris_form(t: &Theme, nama: &str, control: View) -> View {
     let lebar_nama = t.space(38.0);
     row([
         View::from(constrained(
@@ -217,7 +275,7 @@ fn baris_form(t: &Theme, nama: &str, s: &Select) -> View {
                 // The name is already announced from the select's own node.
                 .role(AccessRole::Container),
         )),
-        s.trigger(),
+        control,
     ])
     .spacing(t.space(4.0))
     .cross(CrossAlign::Center)
@@ -308,6 +366,15 @@ mod tests {
                 .iter()
                 .filter(|e| e.node.role == AccessRole::MenuItem)
                 .count()
+        }
+
+        /// The text in a field, which shares its name with the group around it.
+        fn typed(&self, label: &str) -> Option<String> {
+            let tree = self.pohon();
+            let field = tree.entries().iter().find(|e| {
+                e.node.role == AccessRole::TextInput && e.node.label.as_deref() == Some(label)
+            });
+            field.and_then(|e| e.node.value.clone())
         }
 
         fn klik(&mut self, titik: Point) {
@@ -412,6 +479,41 @@ mod tests {
         layar.tekan(KeyCode::Named(NamedKey::Enter));
         assert_eq!(layar.nilai(LABEL_NEGARA).as_deref(), Some("China"));
         assert_eq!(layar.baris_menu(), 0);
+    }
+
+    #[test]
+    fn typing_filters_and_return_picks_while_the_field_keeps_focus() {
+        let mut page = Layar::baru(Theme::cupertino(Appearance::Light));
+        page.klik_label(LABEL_AUTOCOMPLETE);
+        for c in "in".chars() {
+            page.tekan(KeyCode::Character(c));
+        }
+        // Two start with "in"; the others only contain it.
+        assert_eq!(suggestions("in")[..2], ["Indonesia", "India"]);
+        assert_eq!(page.baris_menu(), suggestions("in").len());
+        let field = page.kotak(LABEL_AUTOCOMPLETE);
+        let first = page.kotak("Indonesia");
+        assert!(
+            (first.min_x() - field.min_x()).abs() < 24.0
+                && first.min_y() >= field.max_y() - 1.0
+                && first.min_y() < field.max_y() + 30.0,
+            "field {field:?}, first suggestion {first:?}"
+        );
+
+        page.tekan(KeyCode::Character('d'));
+        page.tekan(KeyCode::Named(NamedKey::ArrowDown));
+        page.tekan(KeyCode::Named(NamedKey::ArrowDown));
+        page.tekan(KeyCode::Named(NamedKey::Enter));
+        assert_eq!(page.typed(LABEL_AUTOCOMPLETE).as_deref(), Some("India"));
+        assert_eq!(page.baris_menu(), 0);
+
+        // Still typing in the same field, and Escape only closes the list.
+        page.tekan(KeyCode::Named(NamedKey::Backspace));
+        assert_eq!(page.typed(LABEL_AUTOCOMPLETE).as_deref(), Some("Indi"));
+        assert!(page.baris_menu() > 0);
+        page.tekan(KeyCode::Named(NamedKey::Escape));
+        assert_eq!(page.baris_menu(), 0);
+        assert_eq!(page.typed(LABEL_AUTOCOMPLETE).as_deref(), Some("Indi"));
     }
 
     #[test]

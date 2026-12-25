@@ -76,6 +76,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     jangkar::lacak(KUNCI_BANTUAN, j_bantuan);
 
     let isi = kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

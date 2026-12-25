@@ -7,7 +7,7 @@
 //!
 //! | What it proves | How to try it in the window |
 //! |---|---|
-//! | Every mark | Line, area, grouped bars, stacked horizontal bars, and sparklines, all on one page |
+//! | Every mark | Lines, areas, bars, dots, candles, cells, rings and tiles, grouped by the question they answer |
 //! | Spring data transitions | "New data" — the marks **travel** to their new values instead of jumping, carrying their velocity if you click again mid-flight |
 //! | The tooltip rides the overlay system | Hover any chart: the panel is placed, flipped at the window edge, and sprung by `silka_widgets::overlay` — this page computes no positions |
 //! | Colorblind-safe categorical palette | The series keep their hues across light/dark and both presets; slot order never shifts when a series is added |
@@ -29,15 +29,20 @@
 
 use silka_chart::format::{Locale, NumberFormat};
 use silka_chart::tooltip::{tooltip_overlay, ChartHover};
-use silka_chart::{area_chart, bar_chart, line_chart, sparkline, ChartStyle, Date};
+use silka_chart::{
+    area_chart, bar_chart, candlestick_chart, donut_chart, gauge_chart, heatmap_chart, histogram,
+    line_chart, scatter_chart, sparkline, treemap_chart, Candle, ChartBuilder, ChartStyle, Date,
+};
 use silka_core::app::{BuildCtx, ScaleFactor};
 use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
-use silka_core::view::{column, constrained, row, View};
+use silka_core::view::{column, constrained, expanded, row, View};
 use silka_paint::Insets;
 use silka_text::FontWeight;
-use silka_theme::Theme;
-use silka_widgets::{active_fonts, button, button_variant, overlay_layer, text, ButtonVariant};
+use silka_theme::{ColorToken, Theme};
+use silka_widgets::{
+    active_fonts, button, button_variant, overlay_layer, scroll_view, text, ButtonVariant,
+};
 
 /// The page title.
 pub const JUDUL: &str = "Chart";
@@ -50,6 +55,22 @@ pub const NAMA_AREA: &str = "Cash balance";
 pub const NAMA_BATANG: &str = "Revenue per quarter";
 /// The stacked horizontal bar chart's name.
 pub const NAMA_TUMPUK: &str = "Cost breakdown";
+
+/// The charts below the first four, in page order.
+pub const MORE_CHARTS: [&str; 12] = [
+    "Energy mix",
+    "Average temperature",
+    "Profit and loss by region",
+    "Response time",
+    "Weight by height",
+    "Income and life expectancy",
+    "Household budget",
+    "Disk usage",
+    "Visits by hour",
+    "Share price",
+    "Processor load",
+    "Storage used (GB)",
+];
 
 /// The button that regenerates the dataset.
 pub const TOMBOL_DATA: &str = "New data";
@@ -64,9 +85,7 @@ pub const TOMBOL_LOCALE: &str = "Switch locale";
 pub const KOSONG: &str = "No data for this period";
 
 /// A chart's height, in spacing-scale steps (§2.6 — never a raw number).
-const TINGGI_LANGKAH: f32 = 56.0;
-/// One chart column's width, in spacing-scale steps.
-const LEBAR_LANGKAH: f32 = 108.0;
+const TINGGI_LANGKAH: f32 = 72.0;
 /// How many days the line chart covers.
 const HARI: usize = 120;
 
@@ -207,31 +226,49 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let benih = if terisi.get() { seed.get() } else { 0 };
     let kosong = !terisi.get();
 
+    let shown = Shown {
+        theme: t,
+        locale: l,
+        seed: benih,
+        empty: kosong,
+        hover,
+    };
+    let pair = |a: View, b: View| -> View { row([a, b]).spacing(t.space(4.0)).into() };
+    let heading = |name: &str| crate::kepala::bagian(&t, name);
+
     let konten = column([
-        judul(&t),
+        judul(cx, &t),
         kendali(&t, seed, terisi, idx_locale, l),
-        row([
+        heading("Change over time"),
+        pair(
             garis(&t, l, benih, kosong, hover),
             area(&t, l, benih, kosong, hover),
-        ])
-        .spacing(t.space(6.0))
-        .into(),
-        row([
+        ),
+        pair(shown.energy_mix(), shown.temperature()),
+        percikan(&t, l, benih, kosong),
+        heading("Comparison"),
+        pair(
             batang(&t, l, benih, kosong, hover),
             tumpuk(&t, l, benih, kosong, hover),
-        ])
-        .spacing(t.space(6.0))
-        .into(),
-        percikan(&t, l, benih, kosong),
+        ),
+        pair(shown.profit_and_loss(), shown.response_time()),
+        heading("Relationship"),
+        pair(shown.weight_by_height(), shown.income_and_life()),
+        heading("Parts of a whole"),
+        pair(shown.budget(), shown.disk_usage()),
+        heading("One value"),
+        pair(shown.processor_load(), shown.storage_used()),
+        heading("Patterns"),
+        pair(shown.visits(), shown.share_price()),
     ])
-    .spacing(t.space(5.0))
+    .spacing(t.space(4.0))
     .main(MainAlign::Start)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(6.0)));
+    .cross(CrossAlign::Stretch)
+    .padding(Insets::all(t.space(5.0)));
 
     // Content first, the tooltip after: this order **is** the stacking order,
     // and the panel's position belongs entirely to the overlay system.
-    overlay_layer(konten)
+    overlay_layer(scroll_view(konten).label(JUDUL))
         .overlay(tooltip_overlay(
             &ChartStyle::from_theme(&t),
             hover.get().as_ref(),
@@ -240,33 +277,15 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .into()
 }
 
-fn judul(t: &Theme) -> View {
-    column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Four kinds of mark on one page, all riding the same theme \
-                 tokens and the same overlay system. Point anywhere inside the \
-                 plot box — not exactly on the line — then press \"New data\" \
-                 a few times to watch the values move while carrying their \
-                 velocity.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(LEBAR_LANGKAH * 2.0)),
-        ),
-    ])
-    .spacing(t.space(2.0))
-    .cross(CrossAlign::Center)
-    .into()
+fn judul(cx: &BuildCtx, t: &Theme) -> View {
+    crate::kepala::pembuka(
+        cx,
+        t,
+        JUDUL,
+        "Every chart in silka-chart, grouped by the question it answers. \
+                 Point at one to read its values, then press \"New data\" a \
+                 few times to watch them move.",
+    )
 }
 
 fn kendali(
@@ -304,19 +323,20 @@ fn kendali(
 /// A chart's box: every chart on this page gets the same one, so the row
 /// heights line up without a single hand-computed number.
 fn kotak(t: &Theme, isi: impl Into<View>) -> View {
-    constrained(
+    let kotak = constrained(
         BoxConstraints::new(
-            t.space(LEBAR_LANGKAH),
-            t.space(LEBAR_LANGKAH),
+            0.0,
+            f32::INFINITY,
             t.space(TINGGI_LANGKAH),
             t.space(TINGGI_LANGKAH),
         ),
-        isi,
+        silka_core::view::pad(Insets::all(t.space(3.0)), isi),
     )
     .background(t.color.surface)
-    .corners(t.corners_of(silka_theme::RadiusToken::Lg))
-    .border(t.space_of(silka_theme::SpaceToken::Px), t.color.separator)
-    .into()
+    .corners(t.corners_of(silka_theme::RadiusToken::Md))
+    .border(t.space_of(silka_theme::SpaceToken::Px), t.color.separator);
+    // Two boxes share a row equally, so the page fills whatever pane it is in.
+    expanded(kotak).into()
 }
 
 /// The line chart: two series over a **time** axis.
@@ -467,6 +487,329 @@ fn percikan(t: &Theme, l: Locale, seed: u64, kosong: bool) -> View {
         .into()
 }
 
+/// What every chart on the page needs to know.
+#[derive(Clone, Copy)]
+struct Shown {
+    theme: Theme,
+    locale: Locale,
+    seed: u64,
+    empty: bool,
+    hover: Signal<Option<ChartHover>>,
+}
+
+/// One dot: which group it belongs to, where it is, how large.
+struct Dot {
+    group: usize,
+    x: f64,
+    y: f64,
+    size: f64,
+    name: String,
+}
+
+/// Roughly normal noise around zero, from three draws of the stream.
+fn noise(seed: u64, i: u64) -> f64 {
+    (0..3).map(|k| acak(seed, i * 3 + k + 5_000)).sum::<f64>() / 1.5 - 1.0
+}
+
+impl Shown {
+    /// The rows, or none while the page is cleared.
+    fn rows<T>(&self, rows: impl IntoIterator<Item = T>) -> Vec<T> {
+        if self.empty {
+            return Vec::new();
+        }
+        rows.into_iter().collect()
+    }
+
+    /// The finishing every chart shares: name, locale, empty state, tooltip.
+    fn frame<T>(&self, name: &str, chart: ChartBuilder<T>) -> View {
+        let hover = self.hover;
+        kotak(
+            &self.theme,
+            chart
+                .key(name)
+                .title(name)
+                .legend(true)
+                .locale(self.locale)
+                .empty(KOSONG)
+                .on_hover(move |h| hover.set(h)),
+        )
+    }
+
+    /// A stacked area: parts and their total, over time.
+    fn energy_mix(&self) -> View {
+        let start = Date::new(2024, 1, 1).to_days();
+        let months = self.rows((0..24u64).map(|m| {
+            let sun = (m as f64 / 12.0 * std::f64::consts::TAU).cos();
+            let wobble = |k: u64| acak(self.seed, 300 + m * 4 + k) * 9.0;
+            (
+                (start + m as i64 * 30) as f64,
+                62.0 + wobble(0),
+                34.0 + 8.0 * sun + wobble(1),
+                26.0 - 14.0 * sun + wobble(2) + m as f64,
+            )
+        }));
+        self.frame(
+            MORE_CHARTS[0],
+            area_chart(months)
+                .x(|m| m.0)
+                .y_named("Hydro", |m| m.1)
+                .y_named("Wind", |m| m.2)
+                .y_named("Solar", |m| m.3)
+                .time()
+                .stacked()
+                .value_format(NumberFormat::Fixed(0)),
+        )
+    }
+
+    /// Several lines with markers, one of them with a gap where nobody measured.
+    fn temperature(&self) -> View {
+        const MONTHS: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        let rows = self.rows((0..12usize).map(|m| {
+            let season = ((m as f64 - 6.5) / 12.0 * std::f64::consts::TAU).cos();
+            let n = |k: u64| noise(self.seed, 400 + m as u64 * 3 + k) * 1.5;
+            (
+                MONTHS[m],
+                27.5 + 0.8 * season + n(0) * 0.4,
+                15.5 + 10.5 * season + n(1),
+                (!(4..6).contains(&m)).then_some(9.0 + 11.0 * season + n(2)),
+            )
+        }));
+        self.frame(
+            MORE_CHARTS[1],
+            line_chart(rows)
+                .category()
+                .x_label(|r| r.0.to_string())
+                .y_named("Jakarta", |r| r.1)
+                .y_named("Tokyo", |r| r.2)
+                .y_opt("Berlin", |r| r.3)
+                .markers(true)
+                .value_format(NumberFormat::Fixed(0)),
+        )
+    }
+
+    /// Diverging bars: two series sharing one baseline, one on each side of it.
+    fn profit_and_loss(&self) -> View {
+        const REGIONS: [&str; 6] = ["Java", "Sumatra", "Bali", "Borneo", "Celebes", "Papua"];
+        let rows = self.rows(REGIONS.iter().enumerate().map(|(i, name)| {
+            let trend = 42.0 - i as f64 * 15.0;
+            (*name, trend + noise(self.seed, 500 + i as u64) * 24.0)
+        }));
+        self.frame(
+            MORE_CHARTS[2],
+            bar_chart(rows)
+                .x_label(|r| r.0.to_string())
+                .y_opt("Profit", |r| (r.1 >= 0.0).then_some(r.1))
+                .y_opt("Loss", |r| (r.1 < 0.0).then_some(r.1))
+                .stacked()
+                .horizontal()
+                .value_format(NumberFormat::Fixed(0)),
+        )
+    }
+
+    /// A histogram, with the long tail that response times have.
+    fn response_time(&self) -> View {
+        let times = self.rows((0..600u64).map(|i| {
+            let n = noise(self.seed, 600 + i);
+            120.0 * (n * 0.9).exp()
+        }));
+        self.frame(MORE_CHARTS[3], histogram(times, 16))
+    }
+
+    fn dots(&self) -> Vec<Dot> {
+        // Center, spread and lean of three groups that overlap a little.
+        const GROUPS: [(f64, f64); 3] = [(158.0, 54.0), (170.0, 68.0), (182.0, 84.0)];
+        self.rows((0..120u64).map(|i| {
+            let group = (i % 3) as usize;
+            let (height, weight) = GROUPS[group];
+            let taller = noise(self.seed, 1_300 + i) * 11.0;
+            Dot {
+                group,
+                x: height + taller,
+                y: weight + taller * 0.7 + noise(self.seed, 1_700 + i) * 9.0,
+                size: 0.0,
+                name: String::new(),
+            }
+        }))
+    }
+
+    /// A scatter plot of three groups.
+    fn weight_by_height(&self) -> View {
+        let of = |group: usize| move |d: &Dot| (d.group == group).then_some(d.y);
+        self.frame(
+            MORE_CHARTS[4],
+            scatter_chart(self.dots())
+                .x(|d| d.x)
+                .y_opt("Gymnasts", of(0))
+                .y_opt("Swimmers", of(1))
+                .y_opt("Rowers", of(2))
+                .value_format(NumberFormat::Fixed(0))
+                .category_format(NumberFormat::Fixed(0)),
+        )
+    }
+
+    /// A bubble chart: income across, life expectancy up, population as area.
+    fn income_and_life(&self) -> View {
+        // Invented countries: the shape is the example, not the figures.
+        const NAMES: [&str; 14] = [
+            "Arda", "Belmar", "Corvia", "Dorne", "Elbonia", "Freland", "Genosha", "Hyrule",
+            "Istan", "Jurai", "Kasnia", "Latveria", "Myrkr", "Novac",
+        ];
+        let rows = self.rows(NAMES.iter().enumerate().map(|(i, name)| {
+            let n = i as u64;
+            let income = 4.0 + i as f64 * 4.2 + noise(self.seed, 2_100 + n) * 3.0;
+            Dot {
+                group: usize::from(i >= 7),
+                x: income,
+                y: 52.0 + income.ln() * 7.4 + noise(self.seed, 2_200 + n) * 3.0,
+                size: 2.0e6 + acak(self.seed, 2_300 + n).powi(2) * 2.4e8,
+                name: (*name).to_string(),
+            }
+        }));
+        self.frame(
+            MORE_CHARTS[5],
+            scatter_chart(rows)
+                .x(|d| d.x)
+                .x_label(|d| d.name.clone())
+                .y_opt("South", |d| (d.group == 0).then_some(d.y))
+                .y_opt("North", |d| (d.group == 1).then_some(d.y))
+                .size_named("Population", |d| d.size)
+                .value_format(NumberFormat::Fixed(0))
+                .category_format(NumberFormat::Fixed(0)),
+        )
+    }
+
+    /// A donut, with its total in the middle.
+    fn budget(&self) -> View {
+        const PARTS: [(&str, f64); 5] = [
+            ("Housing", 3.4e6),
+            ("Food", 2.6e6),
+            ("Transport", 1.3e6),
+            ("Savings", 1.8e6),
+            ("Leisure", 0.8e6),
+        ];
+        let rows = self.rows(PARTS.iter().enumerate().map(|(i, (name, usual))| {
+            (
+                *name,
+                usual * (0.7 + acak(self.seed, 2_400 + i as u64) * 0.6),
+            )
+        }));
+        self.frame(
+            MORE_CHARTS[6],
+            donut_chart(rows)
+                .x_label(|p| p.0.to_string())
+                .y_named("Spent", |p| p.1)
+                .value_format(NumberFormat::Compact),
+        )
+    }
+
+    /// A treemap in three groups.
+    fn disk_usage(&self) -> View {
+        const FILES: [(usize, &str, f64); 14] = [
+            (0, "Photos", 86.0),
+            (0, "Videos", 124.0),
+            (0, "Music", 38.0),
+            (0, "Podcasts", 9.0),
+            (1, "Projects", 64.0),
+            (1, "Containers", 47.0),
+            (1, "Toolchains", 28.0),
+            (1, "Logs", 7.0),
+            (1, "Cache", 18.0),
+            (2, "macOS", 34.0),
+            (2, "Library", 26.0),
+            (2, "Fonts", 5.0),
+            (2, "Swap", 12.0),
+            (2, "Updates", 8.0),
+        ];
+        let rows = self.rows(FILES.iter().enumerate().map(|(i, (group, name, usual))| {
+            let factor = 0.6 + acak(self.seed, 2_500 + i as u64) * 0.8;
+            (*group, *name, usual * factor)
+        }));
+        let of = |group: usize| move |r: &(usize, &'static str, f64)| (r.0 == group).then_some(r.2);
+        self.frame(
+            MORE_CHARTS[7],
+            treemap_chart(rows)
+                .x_label(|r| r.1.to_string())
+                .y_opt("Media", of(0))
+                .y_opt("Development", of(1))
+                .y_opt("System", of(2))
+                .value_format(NumberFormat::Fixed(0)),
+        )
+    }
+
+    /// A gauge with zones: the value takes the color of the zone it is in.
+    fn processor_load(&self) -> View {
+        let load = 20.0 + acak(self.seed, 2_500) * 78.0;
+        self.frame(
+            MORE_CHARTS[10],
+            gauge_chart(if self.empty { f64::NAN } else { load.round() })
+                .zone(60.0, "Normal", ColorToken::Success)
+                .zone(85.0, "Busy", ColorToken::Warning)
+                .zone(100.0, "Overloaded", ColorToken::Destructive)
+                .value_format(NumberFormat::Fixed(0)),
+        )
+    }
+
+    /// A plain gauge on a scale of its own.
+    fn storage_used(&self) -> View {
+        let used = 90.0 + acak(self.seed, 2_510) * 400.0;
+        self.frame(
+            MORE_CHARTS[11],
+            gauge_chart(if self.empty { f64::NAN } else { used.round() })
+                .range(0.0, 512.0)
+                .value_format(NumberFormat::Fixed(0)),
+        )
+    }
+
+    /// A heatmap: when during the week people visit.
+    fn visits(&self) -> View {
+        const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        let mut chart = heatmap_chart(self.rows(0..24u64)).x_label(|h| format!("{h:02}"));
+        for (d, day) in DAYS.iter().enumerate() {
+            let seed = self.seed;
+            chart = chart.y_named(*day, move |hour| {
+                let h = *hour as f64;
+                let bump = |at: f64, width: f64| (-((h - at) / width).powi(2)).exp();
+                let shape = if d < 5 {
+                    bump(10.0, 2.6) + 0.8 * bump(15.0, 2.8)
+                } else {
+                    0.6 * bump(20.0, 3.4)
+                };
+                let extra = acak(seed, 2_600 + d as u64 * 24 + hour) * 70.0;
+                (20.0 + shape * 420.0 + extra).round()
+            });
+        }
+        self.frame(MORE_CHARTS[8], chart.value_format(NumberFormat::Fixed(0)))
+    }
+
+    /// Candlesticks: a price wandering through eight weeks.
+    fn share_price(&self) -> View {
+        let start = Date::new(2026, 9, 1).to_days();
+        let mut price = 1_480.0;
+        let days = self.rows((0..40u64).map(|i| {
+            let open = price;
+            let close = open + noise(self.seed, 2_900 + i) * 48.0 + 2.0;
+            price = close;
+            let reach = |k: u64| 4.0 + acak(self.seed, 3_100 + i * 2 + k) * 22.0;
+            let candle = Candle {
+                open,
+                high: open.max(close) + reach(0),
+                low: open.min(close) - reach(1),
+                close,
+            };
+            (start + i as i64, candle)
+        }));
+        let locale = self.locale;
+        self.frame(
+            MORE_CHARTS[9],
+            candlestick_chart(days, |d| d.1)
+                .x_label(move |d| locale.date(d.0 as f64, silka_chart::TimeUnit::Day))
+                .value_format(NumberFormat::Fixed(0)),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -528,7 +871,8 @@ mod tests {
         let mut ui = aplikasi(Preset::Cupertino, Appearance::Dark);
         ui.frame();
         let a11y = ui.tree().access_tree(None);
-        for nama in [NAMA_GARIS, NAMA_AREA, NAMA_BATANG, NAMA_TUMPUK] {
+        let first = [NAMA_GARIS, NAMA_AREA, NAMA_BATANG, NAMA_TUMPUK];
+        for nama in first.iter().chain(&MORE_CHARTS) {
             let e = a11y
                 .find_label(nama)
                 .unwrap_or_else(|| panic!("{nama} tidak ada di pohon a11y:\n{}", a11y.dump()));
@@ -538,6 +882,35 @@ mod tests {
                 "{nama} harus punya ringkasan"
             );
         }
+    }
+
+    /// Inside the shell the page is beside a sidebar and below a toolbar; the
+    /// tooltip still belongs next to what the pointer is on.
+    #[test]
+    fn the_tooltip_opens_next_to_the_pointer_inside_the_shell() {
+        let theme = Theme::cupertino(Appearance::Light);
+        let mut ui = crate::shell::aplikasi(theme, crate::catalog::Halaman::Chart, false)
+            .sized(1200.0, 750.0);
+        let mut now = std::time::Instant::now();
+        let mut run = |ui: &mut AppRuntime, frames: usize| {
+            for _ in 0..frames {
+                now += std::time::Duration::from_millis(16);
+                ui.animate_at(now, crate::shell::maju);
+                ui.frame();
+            }
+        };
+        run(&mut ui, 200);
+        let chart = kotak_chart(&ui, NAMA_GARIS);
+        let at = Point::new(chart.min_x() + chart.size.width * 0.3, chart.center().y);
+        let move_to = PointerEvent::new(PointerPhase::Move, at, std::time::Duration::ZERO);
+        ui.dispatch(&Event::Pointer(move_to));
+        run(&mut ui, 60);
+        let tree = ui.tree();
+        let id = silka_widgets::overlay::topmost(tree).expect("a tooltip");
+        let entry: &silka_widgets::overlay::OverlayEntry = tree.node_ref(id).expect("an entry");
+        let tip = entry.panel_rect().translated(tree.global_offset(id));
+        let sideways = (tip.center().x - at.x).abs();
+        assert!(sideways < 30.0, "pointer {at:?}, tooltip {tip:?}");
     }
 
     #[test]

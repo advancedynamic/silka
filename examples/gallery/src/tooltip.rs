@@ -80,6 +80,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let samping = pemicu(KUNCI_SAMPING, SABAR);
 
     let isi = kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

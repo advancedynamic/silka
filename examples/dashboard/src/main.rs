@@ -17,14 +17,14 @@
 //! | A virtualized table reached by navigating | [`transactions`] |
 //! | Locale-aware money and dates | [`data`] — `Rp 121.000.000` and `28 Jul 2026` both come from `silka_chart::format` |
 //! | The components the framework is still missing | [`kit`] — every one of them, with a note on why it hurts |
-//! | A dense admin table, from the same tokens as the roomy one | [`transactions`] under `--density compact` — the row height is [`silka_theme::ControlToken::Row`], not a literal, so `Density` reaches it without the table knowing |
+//! | A dense admin table, from the same tokens as the roomy one | [`transactions`] by default, roomier under `--density comfortable` — the row height is [`silka_theme::ControlToken::Row`], not a literal, so `Density` reaches it without the table knowing |
 //! | Pagination on a table too large to hand-roll a page picker for | [`transactions`] — 2,500 rows, [`silka_widgets::pagination()`] |
 //!
 //! ```text
 //! cargo run -p silka-dashboard
 //! cargo run -p silka-dashboard -- --preset tailwind --appearance dark
 //! cargo run -p silka-dashboard -- --page transactions
-//! cargo run -p silka-dashboard -- --density compact
+//! cargo run -p silka-dashboard -- --density comfortable
 //! ```
 //!
 //! `--preset`, `--appearance`, and `--density` set the **starting** theme;
@@ -88,7 +88,7 @@ impl Options {
         let mut options = Options {
             preset: Preset::Cupertino,
             appearance: None,
-            density: Density::Comfortable,
+            density: Density::Compact,
             start: None,
         };
         let args: Vec<String> = args.collect();
@@ -117,8 +117,8 @@ impl Options {
                 "--density" => {
                     if let Some(v) = args.get(i + 1) {
                         options.density = match v.as_str() {
-                            "compact" => Density::Compact,
-                            _ => Density::Comfortable,
+                            "comfortable" => Density::Comfortable,
+                            _ => Density::Compact,
                         };
                         i += 1;
                     }
@@ -177,27 +177,33 @@ mod arg_tests {
         );
         assert_eq!(
             options(&["--preset", "tailwind", "--appearance", "dark"]).theme(),
-            Theme::tailwind(Appearance::Dark)
+            Theme::tailwind(Appearance::Dark).with_density(Density::Compact)
         );
     }
 
     #[test]
-    fn without_density_it_is_comfortable() {
+    fn without_density_it_is_compact() {
         let o = options(&[]);
-        assert_eq!(o.density, Density::Comfortable);
-        assert_eq!(o.theme(), Theme::cupertino(Appearance::Light));
+        assert_eq!(o.density, Density::Compact);
+        assert_eq!(
+            o.theme(),
+            Theme::cupertino(Appearance::Light).with_density(Density::Compact)
+        );
     }
 
     #[test]
-    fn density_can_be_pinned_and_an_unknown_value_stays_comfortable() {
-        assert_eq!(options(&["--density", "compact"]).density, Density::Compact);
+    fn density_can_be_pinned_and_an_unknown_value_stays_compact() {
         assert_eq!(
-            options(&["--density", "nonsense"]).density,
+            options(&["--density", "comfortable"]).density,
             Density::Comfortable
         );
-        let padat = options(&["--density", "compact"]).theme();
-        assert_eq!(padat.density, Density::Compact);
-        assert!(padat.spacing.unit < Theme::cupertino(Appearance::Light).spacing.unit);
+        assert_eq!(
+            options(&["--density", "nonsense"]).density,
+            Density::Compact
+        );
+        let roomy = options(&["--density", "comfortable"]).theme();
+        assert_eq!(roomy, Theme::cupertino(Appearance::Light));
+        assert!(options(&[]).theme().spacing.unit < roomy.spacing.unit);
     }
 
     #[test]

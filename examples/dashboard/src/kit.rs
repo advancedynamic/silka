@@ -14,9 +14,9 @@
 //!   [`mod@silka_widgets::divider`] — with an inset that mirrors in RTL and an
 //!   AccessKit `Separator` role the hand-rolled version never had;
 //! - the flex child of zero size that pushed things to the far edge is now
-//!   [`silka_widgets::spacer()`], and the icon-only button below draws a real
-//!   [`silka_widgets::icon()`] instead of a text glyph, so it no longer has to
-//!   apologise for announcing "☀" to a screen reader;
+//!   [`silka_widgets::spacer()`], and the icon-only button is
+//!   [`silka_widgets::icon_button()`], which has a sentence for a name instead
+//!   of announcing "☀" to a screen reader;
 //! - the status pill is now [`mod@silka_widgets::badge`], and what is left in
 //!   [`badge`] is two lines mapping this application's own `Status` onto a
 //!   *tone*. The framework version gained four things the local one never had:
@@ -52,21 +52,17 @@
 
 use silka_chart::ChartPalette;
 use silka_core::access::AccessRole;
-use silka_core::tree::{BoxConstraints, CrossAlign};
-use silka_core::view::{column, constrained, interactive, row, View};
-use silka_paint::{Color, Insets};
+use silka_core::tree::CrossAlign;
+use silka_core::view::{column, row, View};
+use silka_paint::Insets;
 use silka_text::FontWeight;
-use silka_theme::{ColorToken, RadiusToken, SpaceToken, Theme};
+use silka_theme::{SpaceToken, Theme};
 use silka_widgets::{
-    button_variant, card_padded, center, icon, spacer, text, BadgeTone, ButtonVariant, CardStyle,
+    button_variant, card_padded, icon, spacer, text, BadgeTone, ButtonVariant, CardStyle,
     CardSurface, CardVariant, IconName,
 };
 
 use crate::data::Status;
-
-/// The HIG minimum hit target, in points — the floor every control here has to
-/// clear (`KOMPONEN.md` Definition of Done).
-pub const MIN_HIT: f32 = 44.0;
 
 // ---------------------------------------------------------------------------
 // Typography helpers
@@ -75,9 +71,9 @@ pub const MIN_HIT: f32 = 44.0;
 /// The page's own heading.
 pub fn page_title(t: &Theme, title: &str) -> View {
     text(title)
-        .size(t.typography.title1.size)
+        .size(t.typography.title2.size)
         .weight(FontWeight::BOLD)
-        .tracking(t.typography.title1.tracking)
+        .tracking(t.typography.title2.tracking)
         .color(t.color.label)
         .single_line()
         .into()
@@ -297,44 +293,6 @@ pub fn kpi_tile(
 }
 
 // ---------------------------------------------------------------------------
-// Icon button
-// ---------------------------------------------------------------------------
-
-/// A square, icon-only button.
-///
-/// **Still missing from the framework** as a component (`icon_button` is Tier
-/// 2), but no longer missing its *contents*: the symbol is a real
-/// [`silka_widgets::icon()`], sized and coloured by tokens and rasterised at
-/// the screen's resolution, rather than a text glyph borrowed from the UI font.
-///
-/// [`silka_widgets::button()`] takes exactly one string and uses it as both the
-/// visible label *and* the a11y name, so an icon-only button built from it
-/// would announce itself to VoiceOver as "☀". Built from `interactive` instead,
-/// the icon is **decorative** (the framework's default for an unnamed icon) and
-/// the name is a sentence — which is what the a11y contract actually asks for
-/// (§3.8).
-pub fn icon_button(
-    t: &Theme,
-    symbol: IconName,
-    label: &str,
-    on_press: impl Fn() + 'static,
-) -> View {
-    interactive(constrained(
-        BoxConstraints::new(MIN_HIT, MIN_HIT, MIN_HIT, MIN_HIT),
-        center(icon(symbol).md().color(ColorToken::SecondaryLabel)),
-    ))
-    .label(label)
-    .role(AccessRole::Button)
-    .corners(t.corners_of(RadiusToken::Md))
-    .background(Color::TRANSPARENT)
-    .hover(|s| s.bg(ColorToken::SurfaceHover))
-    .pressed(|s| s.bg(ColorToken::SurfacePressed))
-    .focus_ring(t.space(0.5), t.color.focus_ring)
-    .on_press(on_press)
-    .into()
-}
-
-// ---------------------------------------------------------------------------
 // Action tile
 // ---------------------------------------------------------------------------
 
@@ -488,10 +446,5 @@ mod tests {
             t.color.warning,
             "a soft pill is a tint, not the tone at full strength"
         );
-    }
-
-    #[test]
-    fn a_hit_target_of_44_is_what_the_icon_button_reserves() {
-        const { assert!(MIN_HIT >= silka_widgets::MIN_HIT_TARGET) };
     }
 }

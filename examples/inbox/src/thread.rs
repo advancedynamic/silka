@@ -31,7 +31,7 @@ use silka_core::signals::use_signal;
 use silka_core::tree::{CrossAlign, MainAlign};
 use silka_core::view::{column, expanded, row, View};
 use silka_theme::Theme;
-use silka_widgets::{avatar, button, list_in, text, text_field, use_list_state, ButtonVariant};
+use silka_widgets::{button, list_in, text, text_field, use_list_state, ButtonVariant};
 
 use crate::data::{self, Conversation};
 
@@ -117,7 +117,6 @@ pub fn pane(t: &Theme, conv: Conversation) -> View {
     .empty(move || empty_thread(&theme));
 
     column([
-        header(t, conv),
         View::from(expanded(body)),
         composer(t, draft, sent, state, history_count),
     ])
@@ -143,25 +142,6 @@ fn send_message(
     sent.update(|s| s.push(text));
     let new_count = history_count + sent.peek().len();
     state.scroll_to_item(new_count.saturating_sub(1), new_count);
-}
-
-fn header(t: &Theme, conv: Conversation) -> View {
-    row([
-        View::from(avatar(conv.name).md()),
-        View::from(
-            text(conv.name)
-                .size(t.typography.headline.size)
-                .weight(silka_text::FontWeight::SEMIBOLD)
-                .color(t.color.label)
-                .single_line(),
-        ),
-    ])
-    .spacing(t.space(2.5))
-    .cross(CrossAlign::Center)
-    .px_5()
-    .py_3()
-    .bg(silka_theme::ColorToken::Surface)
-    .into()
 }
 
 /// One message bubble, right-aligned and accent-toned when it is mine,
@@ -216,13 +196,13 @@ fn composer(
     history_count: usize,
 ) -> View {
     row([
-        View::from(
+        View::from(expanded(
             text_field(draft.get())
                 .label(COMPOSE_LABEL)
                 .placeholder("Message…")
                 .on_change(move |s| draft.set(s.to_string()))
                 .on_submit(move |_| send_message(draft, sent, state, history_count)),
-        ),
+        )),
         View::from(
             button(SEND)
                 .variant(ButtonVariant::Primary)
@@ -233,6 +213,5 @@ fn composer(
     .cross(CrossAlign::Center)
     .px_5()
     .py_3()
-    .bg(silka_theme::ColorToken::Surface)
     .into()
 }

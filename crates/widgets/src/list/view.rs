@@ -209,6 +209,7 @@ pub struct ListBuilder {
     sticky: bool,
     empty: Option<Rc<dyn Fn() -> View>>,
     extent: f32,
+    dense: bool,
     overscan: usize,
     selectable: bool,
     label: Option<String>,
@@ -295,6 +296,7 @@ where
         sticky: true,
         empty: None,
         extent: theme.control_of(ControlToken::Row),
+        dense: false,
         overscan: DEFAULT_OVERSCAN,
         selectable: true,
         label: None,
@@ -312,6 +314,7 @@ where
             separator: theme.color.separator,
             separator_width: 0.0,
             focus_ring: Some(FocusRing::new(theme.space(0.5), theme.color.focus_ring)),
+            glide: true,
         },
         container: Decoration {
             corners: theme.corners(theme.radius.md),
@@ -344,6 +347,33 @@ impl ListBuilder {
     pub fn item_extent(mut self, extent: f32) -> Self {
         self.extent = extent.max(1.0);
         self
+    }
+
+    /// Let interactive rows be shorter than [`MIN_HIT_TARGET`].
+    ///
+    /// For a pointer-driven desktop view, where a row is content rather than a
+    /// control and its hit target is its own height (`silka_theme::control`).
+    /// Off by default: a view that may be used by touch keeps the 44pt floor.
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
+        self
+    }
+
+    /// The source-list look of a desktop sidebar: dense rows, the chosen one
+    /// filled with the accent whether or not the list has focus.
+    ///
+    /// The row height stays yours: unlike a tree's, a list's rows are often
+    /// taller than one line. Text on the highlight picks its own colour from
+    /// [`ListState::selected`].
+    pub fn source_list(mut self) -> Self {
+        let t = self.theme;
+        self.style.row_corners = t.corners(t.radius.sm);
+        self.style.selection = t.color.accent;
+        self.style.selection_idle = t.color.accent;
+        self.style.glide = false;
+        self.container.background = crate::sidebar::sidebar_background(&t);
+        self.container.corners = Corners::SHARP;
+        self.dense()
     }
 
     /// Spare rows outside the viewport, above and below.
@@ -467,7 +497,7 @@ impl ListBuilder {
 
     /// The row height actually used, after the HIG hit target rule.
     pub fn extent_final(&self) -> f32 {
-        if self.interaktif() {
+        if !self.dense && self.interaktif() {
             self.extent.max(MIN_HIT_TARGET)
         } else {
             self.extent

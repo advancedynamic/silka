@@ -243,6 +243,9 @@ pub struct TreeRow {
     /// Bit `d` set = a vertical guide line runs through level `d` on this row,
     /// because some ancestor at that level still has siblings below.
     pub guides: u32,
+    /// The row is selected **right now**, for content that changes colour on
+    /// the highlight. Only set on the row handed to the item builder.
+    pub selected: bool,
 }
 
 impl TreeRow {
@@ -396,6 +399,7 @@ fn turun<S: TreeSource + ?Sized>(
             siblings: jumlah,
             descendants: 0,
             guides,
+            selected: false,
         });
         // A node in the middle of closing keeps its children on stage until the
         // spring is done; its chevron, though, already points sideways.
@@ -642,6 +646,7 @@ mod tests {
                 siblings: 5,
                 descendants: 0,
                 guides: 0,
+                selected: false,
             })
             .collect();
         assert_eq!(find_prefix(&baris, 0, "a"), Some(0));

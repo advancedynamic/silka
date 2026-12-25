@@ -332,6 +332,10 @@ fn hit_target_baris_minimal_44pt_walau_diminta_lebih_rapat() {
         .selectable(false);
     assert_eq!(padat.extent_final(), 20.0);
 
+    // A selectable list packs too, but only when it says so out loud.
+    let dense = list_in(&t, st, 50, baris).item_extent(20.0).dense();
+    assert_eq!(dense.extent_final(), 20.0);
+
     // And what the node actually uses is the same number.
     let u = uji(t, 50, |b| b.item_extent(20.0));
     assert_eq!(u.list().metrics().extent, crate::MIN_HIT_TARGET);

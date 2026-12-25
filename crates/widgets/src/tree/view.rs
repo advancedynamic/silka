@@ -39,7 +39,7 @@ use silka_core::signals::Key;
 use silka_core::tree::{Decoration, FocusRing, RenderNode};
 use silka_core::view::{pad, Builder, View, ViewNode};
 use silka_paint::{Color, Corners, Insets, ShadowPair};
-use silka_theme::Theme;
+use silka_theme::{ControlToken, Theme};
 
 use crate::button::MIN_HIT_TARGET;
 use crate::list::ListMetrics;
@@ -278,6 +278,9 @@ pub struct TreeBuilder {
     empty: Option<Rc<dyn Fn() -> View>>,
     data_version: u64,
     extent: f32,
+    dense: bool,
+    /// See [`TreeBuilder::source_list`].
+    source_list: bool,
     overscan: usize,
     mode: SelectionMode,
     label: Option<String>,
@@ -351,6 +354,8 @@ where
         empty: None,
         data_version: 0,
         extent: DEFAULT_ROW_EXTENT,
+        dense: false,
+        source_list: false,
         overscan: DEFAULT_OVERSCAN,
         mode: SelectionMode::Single,
         label: None,
@@ -374,6 +379,7 @@ where
             indent: theme.space(5.0),
             padding: theme.space(2.0),
             focus_ring: Some(FocusRing::new(theme.space(0.5), theme.color.focus_ring)),
+            glide: true,
         },
         container: Decoration {
             corners: theme.corners(theme.radius.md),
@@ -406,6 +412,35 @@ impl TreeBuilder {
     pub fn row_extent(mut self, extent: f32) -> Self {
         self.extent = extent.max(1.0);
         self
+    }
+
+    /// Let interactive rows be shorter than [`MIN_HIT_TARGET`].
+    ///
+    /// For a pointer-driven desktop view, where a row is content rather than a
+    /// control and its hit target is its own height (`silka_theme::control`).
+    /// Off by default: a view that may be used by touch keeps the 44pt floor.
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
+        self
+    }
+
+    /// The source-list look of a desktop sidebar: dense rows at control height,
+    /// the chosen one filled with the accent whether or not the tree has focus.
+    ///
+    /// The counterpart of
+    /// [`SidebarStyle::source_list`](crate::sidebar::SidebarStyle::source_list).
+    /// Text on the highlight reads [`TreeRow::selected`] to pick its colour.
+    pub fn source_list(mut self) -> Self {
+        let t = self.theme;
+        self.source_list = true;
+        self.extent = t.control_of(ControlToken::Md);
+        self.style.row_corners = t.corners(t.radius.sm);
+        self.style.selection = t.color.accent;
+        self.style.selection_idle = t.color.accent;
+        self.style.glide = false;
+        self.container.background = crate::sidebar::sidebar_background(&t);
+        self.container.corners = Corners::SHARP;
+        self.dense()
     }
 
     /// Horizontal step per nesting level.
@@ -563,7 +598,7 @@ impl TreeBuilder {
 
     /// The row height actually used, after the HIG hit-target rule.
     pub fn extent_final(&self) -> f32 {
-        if self.mode.is_selectable() || self.on_activate.is_some() {
+        if !self.dense && (self.mode.is_selectable() || self.on_activate.is_some()) {
             self.extent.max(MIN_HIT_TARGET)
         } else {
             self.extent
@@ -639,6 +674,20 @@ impl TreeBuilder {
 
         let baris = |i: usize| -> Option<View> {
             let row = flat.get(i)?;
+            let selected = bisa_pilih && selection.contains(i);
+            // The chevron sits on the highlight as much as the label does.
+            let mut style = self.style;
+            if selected && self.source_list {
+                style.chevron = self.theme.color.on_accent;
+            }
+            let content = if selected {
+                (self.item)(&TreeRow {
+                    selected,
+                    ..row.clone()
+                })
+            } else {
+                (self.item)(row)
+            };
             Some(
                 Builder::new(TreeRowProps {
                     index: i,
@@ -651,16 +700,16 @@ impl TreeBuilder {
                     position: row.position,
                     siblings: row.siblings,
                     label: row.label.clone(),
-                    selected: bisa_pilih.then(|| selection.contains(i)),
+                    selected: bisa_pilih.then_some(selected),
                     activatable: self.on_activate.is_some(),
-                    style: self.style,
+                    style,
                     spring: self.spring,
                 })
                 // Keyed by **identity**, not by row number: a node keeps its
                 // chevron rotation when something above it opens and pushes it
                 // down the list.
                 .key(Key::num(row.key as i64))
-                .child((self.item)(row))
+                .child(content)
                 .into(),
             )
         };

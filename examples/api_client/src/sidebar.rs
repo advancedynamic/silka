@@ -18,11 +18,13 @@ use std::rc::Rc;
 use silka_core::app::component;
 use silka_core::signals::Signal;
 use silka_core::tree::CrossAlign;
-use silka_core::view::{column, expanded, row, View};
+use silka_core::view::{column, expanded, pad, row, View};
 use silka_paint::Insets;
+use silka_platform::WindowButtonsInset;
 use silka_text::FontWeight;
-use silka_theme::{RadiusToken, Theme};
-use silka_widgets::{text, tree, TreeKey, TreeNode, TreeRow, TreeState};
+use silka_theme::Theme;
+use silka_widgets::sidebar::sidebar_background;
+use silka_widgets::{text, title_bar, title_bar_text, tree, TreeKey, TreeNode, TreeRow, TreeState};
 
 use crate::http::RequestSpec;
 use crate::state::{self, HistoryEntry, Store, SAMPLE_NAMES};
@@ -38,7 +40,7 @@ pub const SAMPLE_BASE: TreeKey = 1_000;
 /// Where the history rows' keys start.
 pub const HISTORY_BASE: TreeKey = 2_000;
 
-/// Row height — a full hit target, with room for the focus ring.
+/// Row height: two lines of text, which density leaves alone.
 const ROW: f32 = 34.0;
 
 /// What activating a row means.
@@ -156,12 +158,12 @@ pub fn view(store: Store, outline: TreeState) -> View {
             move |parent| source.children(parent),
             move |r| row_view(&theme, &rows, r),
         )
+        .source_list()
+        // Two lines of text, which density leaves alone.
         .row_extent(ROW)
         .indent(t.space(3.0))
         .guides(t.space(0.25))
-        .row_corners(t.corners_of(RadiusToken::Md))
         .label(OUTLINE_LABEL)
-        .background(t.color.surface)
         .data_version(catalog.version())
         .on_activate(move |key| {
             if let Some(Pick::Open(spec)) = activated.pick(key) {
@@ -170,27 +172,20 @@ pub fn view(store: Store, outline: TreeState) -> View {
         });
 
         column([
-            header(&t),
-            View::from(expanded(outline_view)),
+            title_bar(
+                cx.expect_env::<WindowButtonsInset>().0,
+                [title_bar_text("API Client")],
+            ),
+            View::from(expanded(pad(
+                Insets::symmetric(t.space(2.0), 0.0),
+                outline_view,
+            ))),
             footer(&t, store),
         ])
         .cross(CrossAlign::Stretch)
-        .background(t.color.surface)
+        .background(sidebar_background(&t))
         .into()
     })
-}
-
-/// The title over the outline.
-fn header(t: &Theme) -> View {
-    row([View::from(
-        text("Workspace")
-            .size(t.typography.footnote.size)
-            .weight(FontWeight::SEMIBOLD)
-            .color(t.color.secondary_label)
-            .single_line(),
-    )])
-    .padding(Insets::symmetric(t.space(3.0), t.space(2.0)))
-    .into()
 }
 
 /// One row: its name, and under it either the request or how it went.
@@ -198,7 +193,12 @@ fn row_view(t: &Theme, catalog: &Rc<Catalog>, r: &TreeRow) -> View {
     let (weight, color) = if r.expandable {
         (FontWeight::SEMIBOLD, t.color.secondary_label)
     } else {
-        (FontWeight::MEDIUM, t.color.label)
+        (FontWeight::REGULAR, t.color.label)
+    };
+    let (color, detail_color) = if r.selected {
+        (t.color.on_accent, t.color.on_accent)
+    } else {
+        (color, t.color.tertiary_label)
     };
     let title = View::from(
         text(r.label.to_string())
@@ -214,7 +214,7 @@ fn row_view(t: &Theme, catalog: &Rc<Catalog>, r: &TreeRow) -> View {
             View::from(
                 text(detail)
                     .size(t.typography.caption1.size)
-                    .color(t.color.tertiary_label)
+                    .color(detail_color)
                     .single_line(),
             ),
         ])

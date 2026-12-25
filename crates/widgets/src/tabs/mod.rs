@@ -65,6 +65,7 @@ use silka_core::signals::Key;
 use silka_core::tree::{AccessRole, CrossAlign, MainAlign, NodeId, RenderTree};
 use silka_core::view::{row, Builder, View};
 use silka_core::Callback;
+use silka_paint::Insets;
 use silka_text::FontWeight;
 use silka_theme::Theme;
 
@@ -401,6 +402,16 @@ fn tab_view(t: &Tabs, style: &TabsStyle, index: usize, item: &Tab, selected: boo
         style.label
     };
 
+    // A row that hangs from its bottom edge is centred in what is drawn of it,
+    // not in its whole hit target.
+    let (drawn_height, top_slack) = match style.variant {
+        TabsVariant::Segmented => (
+            style.drawn_height.map(|h| h - style.padding.vertical()),
+            0.0,
+        ),
+        TabsVariant::Underline | TabsVariant::Enclosed => (None, style.slack(style.min_height).top),
+    };
+
     // The label sits in a flex container that centers it — no arithmetic here
     // (§3.4). Its role is `Container` so a screen reader does not announce the
     // tab's name twice: once from the tab node, once from its text.
@@ -416,7 +427,10 @@ fn tab_view(t: &Tabs, style: &TabsStyle, index: usize, item: &Tab, selected: boo
         .role(AccessRole::Container)])
     .main(MainAlign::Center)
     .cross(CrossAlign::Center)
-    .padding(style.tab_padding);
+    .padding(Insets {
+        top: style.tab_padding.top + top_slack,
+        ..style.tab_padding
+    });
 
     let on_press = t.on_select.clone().map(|cb| {
         Callback::new(move || {
@@ -430,6 +444,8 @@ fn tab_view(t: &Tabs, style: &TabsStyle, index: usize, item: &Tab, selected: boo
         selected,
         disabled: item.disabled,
         corners: style.tab_corners,
+        drawn_height,
+        top_slack,
         hover: style.hover,
         pressed: style.pressed,
         on_press,

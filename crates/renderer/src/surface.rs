@@ -26,11 +26,15 @@ use crate::gpu::Gpu;
 pub enum FrameOutcome {
     /// The frame was drawn and presented.
     Presented,
-    /// The frame was deliberately skipped: the window is empty/minimized,
-    /// occluded by another window, or the swapchain is timing out. Not an
-    /// error — the scheduler simply waits for the next event (§3.5: render
-    /// only when dirty).
+    /// The frame was skipped: the window is empty/minimized, or the swapchain
+    /// is timing out or was just reconfigured. Not an error, but nothing
+    /// reached the screen: whoever asked for this frame still needs one.
     Skipped,
+    /// The OS says nobody can see the window, so there was nothing to draw
+    /// into. Like [`FrameOutcome::Skipped`], except that trying again is
+    /// pointless until the OS reports the window visible. macOS answers this
+    /// for the first moments of every new window.
+    Occluded,
 }
 
 /// The swapchain for one window.
@@ -230,9 +234,8 @@ impl WindowSurface {
                 self.reconfigure(gpu);
                 return Ok(FrameOutcome::Skipped);
             }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return Ok(FrameOutcome::Skipped);
-            }
+            wgpu::CurrentSurfaceTexture::Timeout => return Ok(FrameOutcome::Skipped),
+            wgpu::CurrentSurfaceTexture::Occluded => return Ok(FrameOutcome::Occluded),
             wgpu::CurrentSurfaceTexture::Validation => {
                 self.reconfigure(gpu);
                 return Ok(FrameOutcome::Skipped);

@@ -45,6 +45,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let ditekan = use_signal(|| 0u32);
 
     kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

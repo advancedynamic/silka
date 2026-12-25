@@ -17,14 +17,23 @@ use silka_core::tree::{CrossAlign, MainAlign};
 use silka_core::view::{column, View};
 use silka_paint::Insets;
 use silka_text::FontWeight;
-use silka_theme::Theme;
+use silka_theme::{SpaceToken, Theme};
 use silka_widgets::{active_fonts, text};
 
-/// How wide a paragraph is allowed to get, in spacing steps.
+use crate::shell::InsideShell;
+
+/// How wide a paragraph is allowed to get, in multiples of its type size.
 ///
-/// Roughly 70 characters at the body size: past that the eye loses the start of
-/// the next line, which is a typographic fact rather than a design opinion.
-pub const LEBAR_PARAGRAF: f32 = 120.0;
+/// Roughly 80 characters: past that the eye loses the start of the next line,
+/// which is a typographic fact rather than a design opinion. Counted in type
+/// size, not in spacing steps, because density scales the steps and leaves the
+/// type alone — a paragraph must not get narrower when the padding does.
+pub const PARAGRAPH_EM: f32 = 40.0;
+
+/// The widest a paragraph on this theme may be, in logical points.
+pub fn paragraph_width(t: &Theme) -> f32 {
+    t.typography.body_size * PARAGRAPH_EM
+}
 
 /// The theme for this build pass, with the glyph atlas already told which
 /// screen it is rasterising for.
@@ -53,10 +62,25 @@ pub fn judul(t: &Theme, teks: &str) -> View {
 /// The paragraph under the title: what to look at, and what to try.
 pub fn keterangan(t: &Theme, teks: &str) -> View {
     text(teks)
-        .size(t.typography.body.size)
-        .line_height(t.typography.body.line_height)
+        .size(t.typography.callout.size)
+        .line_height(t.typography.callout.line_height)
         .color(t.color.secondary_label)
-        .max_width(t.space(LEBAR_PARAGRAF))
+        .max_width(paragraph_width(t))
+        .into()
+}
+
+/// How a page opens: its title and the paragraph under it.
+///
+/// Inside the shell the toolbar already says which page this is, so only the
+/// paragraph is left; a page shown on its own (`--solo`, or a test) has nothing
+/// above it and keeps the title.
+pub fn pembuka(cx: &BuildCtx, t: &Theme, nama: &str, ringkasan: &str) -> View {
+    if cx.env::<InsideShell>().is_some() {
+        return keterangan(t, ringkasan);
+    }
+    column([judul(t, nama), keterangan(t, ringkasan)])
+        .spacing(t.space(2.0))
+        .cross(CrossAlign::Start)
         .into()
 }
 
@@ -65,7 +89,7 @@ pub fn bagian(t: &Theme, teks: &str) -> View {
     text(teks)
         .size(t.typography.subheadline.size)
         .weight(FontWeight::SEMIBOLD)
-        .color(t.color.tertiary_label)
+        .color(t.color.secondary_label)
         .single_line()
         .into()
 }
@@ -75,37 +99,42 @@ pub fn bagian(t: &Theme, teks: &str) -> View {
 pub fn catatan(t: &Theme, teks: impl Into<String>) -> View {
     text(teks)
         .size(t.typography.callout.size)
-        .color(t.color.tertiary_label)
-        .max_width(t.space(LEBAR_PARAGRAF))
+        .color(t.color.secondary_label)
+        .max_width(paragraph_width(t))
         .into()
 }
 
 /// Title, paragraph, then the specimens — the shape of every Tier 4/5 page.
 pub fn halaman(
+    cx: &BuildCtx,
     t: &Theme,
     nama: &str,
     ringkasan: &str,
     isi: impl IntoIterator<Item = View>,
 ) -> View {
-    let mut anak = vec![judul(t, nama), keterangan(t, ringkasan)];
+    let mut anak = vec![pembuka(cx, t, nama, ringkasan)];
     anak.extend(isi);
     column(anak)
-        .spacing(t.space(6.0))
-        // The alignment is the layout engine's job, not arithmetic on the page
-        // (§3.4).
-        .main(MainAlign::Center)
-        .cross(CrossAlign::Center)
-        .padding(Insets::all(t.space(8.0)))
+        .spacing(t.space(4.0))
+        // A desktop page starts at the top left and its panels share both
+        // edges; the alignment is the layout engine's job (§3.4).
+        .main(MainAlign::Start)
+        .cross(CrossAlign::Stretch)
+        .padding(Insets::all(t.space(5.0)))
         .into()
 }
 
-/// One specimen: its heading, then whatever it is showing off.
+/// One specimen: a hairline panel with its heading, then whatever it is
+/// showing off.
 pub fn spesimen(t: &Theme, nama: &str, isi: impl IntoIterator<Item = View>) -> View {
     let mut anak = vec![bagian(t, nama)];
     anak.extend(isi);
     column(anak)
         .spacing(t.space(3.0))
         .cross(CrossAlign::Start)
+        .padding(Insets::all(t.space(4.0)))
+        .corners(t.corners(t.radius.md))
+        .border(t.space_of(SpaceToken::Px), t.color.separator)
         .into()
 }
 
@@ -132,9 +161,12 @@ mod tests {
         }
     }
 
+    /// Density is about padding: a denser gallery must not re-wrap its prose.
     #[test]
-    fn lebar_paragraf_adalah_kelipatan_langkah_bukan_piksel_ajaib() {
+    fn paragraph_width_ignores_density() {
         let t = Theme::cupertino(Appearance::Dark);
-        assert_eq!(t.space(LEBAR_PARAGRAF), t.space(1.0) * LEBAR_PARAGRAF);
+        let compact = t.with_density(silka_theme::Density::Compact);
+        assert!(compact.space(1.0) < t.space(1.0));
+        assert_eq!(paragraph_width(&compact), paragraph_width(&t));
     }
 }

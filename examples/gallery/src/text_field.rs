@@ -28,9 +28,10 @@ use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
 use silka_core::view::{column, constrained, row, View};
 use silka_paint::Insets;
-use silka_text::FontWeight;
-use silka_theme::Theme;
-use silka_widgets::{active_fonts, text, text_field};
+use silka_theme::{ColorToken, SpaceToken, Theme};
+use silka_widgets::{
+    active_fonts, icon, icon_button, number_field, parse_number, text, text_field, IconName,
+};
 
 /// The page title.
 pub const JUDUL: &str = "Text Field";
@@ -44,6 +45,15 @@ pub const KOLOM_KUNCI: &str = "Licence key";
 pub const KOLOM_MATI: &str = "Customer number";
 /// The read-only field's fixed content.
 pub const KUNCI: &str = "SILKA-2026-XYZ7";
+
+/// The whole-number field's name.
+pub const FIELD_QUANTITY: &str = "Quantity";
+/// The currency field's name.
+pub const FIELD_PRICE: &str = "Price";
+/// The search field's name.
+pub const FIELD_SEARCH: &str = "Search";
+/// The button inside the search field.
+pub const CLEAR_SEARCH: &str = "Clear search";
 
 /// The field width in spacing-scale steps (4pt) — 80 steps = 320pt.
 const LEBAR: f32 = 80.0;
@@ -61,42 +71,37 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let terkirim = use_signal(|| 0u32);
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "The caret and the selection move by grapheme cluster, a double \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "The caret and the selection move by grapheme cluster, a double \
                  click selects a word, and IME composition is rendered inline \
                  and underlined — the text only reaches the application once \
                  the IME commits.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(120.0)),
         ),
         formulir(&t, nama, surel, terkirim),
         gema(nama, surel, terkirim),
+        crate::kepala::bagian(&t, "Numbers"),
+        numbers(&t),
+        crate::kepala::bagian(&t, "Prefix and suffix"),
+        sections(&t),
     ])
-    .spacing(t.space(6.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
 /// One form row: label on the left, field on the right — the macOS Settings
 /// layout (`KOMPONEN.md` Tier 2 `label` + `form`).
 fn baris(t: &Theme, label: &str, kolom: View) -> View {
+    // Measured in type size: the label has to fit whatever the density is.
+    let lebar_label = t.typography.body_size * 9.0;
     row([
         View::from(constrained(
-            BoxConstraints::new(t.space(28.0), t.space(28.0), 0.0, f32::INFINITY),
+            BoxConstraints::new(lebar_label, lebar_label, 0.0, f32::INFINITY),
             text(label)
                 .size(t.typography.body_size)
                 .color(t.color.secondary_label)
@@ -207,6 +212,142 @@ fn gema(nama: Signal<String>, surel: Signal<String>, terkirim: Signal<u32>) -> V
     })
 }
 
+/// Fields for numbers: ↑ and ↓ step, letters are refused, and Return brings the
+/// value back into range.
+fn numbers(t: &Theme) -> View {
+    let theme = *t;
+    component("numbers", move |cx| {
+        let t: Theme = cx.env::<Signal<Theme>>().map(|s| s.get()).unwrap_or(theme);
+        let quantity = use_signal(|| String::from("2"));
+        let price = use_signal(|| String::from("125000"));
+        let weight = use_signal(|| String::from("1.5"));
+        let discount = use_signal(|| String::from("10"));
+
+        let read = |s: Signal<String>| parse_number(&s.get()).unwrap_or(0.0);
+        let total = read(quantity) * read(price) * (1.0 - read(discount) / 100.0);
+        column([
+            baris(
+                &t,
+                FIELD_QUANTITY,
+                number_field(quantity.get())
+                    .key("quantity")
+                    .label(FIELD_QUANTITY)
+                    .range(1.0, 99.0)
+                    .on_change(move |s| quantity.set(s.to_string()))
+                    .into(),
+            ),
+            baris(
+                &t,
+                FIELD_PRICE,
+                number_field(price.get())
+                    .key("price")
+                    .label(FIELD_PRICE)
+                    .prefix("Rp")
+                    .range(0.0, 10_000_000.0)
+                    .step(5_000.0)
+                    .on_change(move |s| price.set(s.to_string()))
+                    .into(),
+            ),
+            baris(
+                &t,
+                "Weight",
+                number_field(weight.get())
+                    .key("weight")
+                    .label("Weight")
+                    .suffix("kg")
+                    .range(0.0, 50.0)
+                    .step(0.1)
+                    .decimals(1)
+                    .on_change(move |s| weight.set(s.to_string()))
+                    .into(),
+            ),
+            baris(
+                &t,
+                "Discount",
+                number_field(discount.get())
+                    .key("discount")
+                    .label("Discount")
+                    .suffix("%")
+                    .stepper(false)
+                    .range(0.0, 100.0)
+                    .on_change(move |s| discount.set(s.to_string()))
+                    .into(),
+            ),
+            crate::kepala::catatan(&t, format!("Total: Rp {total:.0}")),
+        ])
+        .spacing(t.space(3.0))
+        .cross(CrossAlign::Start)
+        .into()
+    })
+}
+
+/// What can sit inside a field's frame: words, units, icons, a button.
+fn sections(t: &Theme) -> View {
+    let theme = *t;
+    component("sections", move |cx| {
+        let t: Theme = cx.env::<Signal<Theme>>().map(|s| s.get()).unwrap_or(theme);
+        let site = use_signal(String::new);
+        let user = use_signal(String::new);
+        let phone = use_signal(String::new);
+        let query = use_signal(|| String::from("silka"));
+
+        let mut search = text_field(query.get())
+            .key("search")
+            .label(FIELD_SEARCH)
+            .placeholder("Search")
+            .leading(icon(IconName::Search).color(ColorToken::SecondaryLabel))
+            .on_change(move |s| query.set(s.to_string()));
+        if !query.get().is_empty() {
+            search = search.trailing(
+                icon_button(IconName::Close, CLEAR_SEARCH)
+                    .size(SpaceToken::S3)
+                    .on_press(move || query.set(String::new())),
+            );
+        }
+        column([
+            baris(
+                &t,
+                "Website",
+                text_field(site.get())
+                    .key("site")
+                    .label("Website")
+                    .prefix("https://")
+                    .suffix(".com")
+                    .section_dividers(true)
+                    .on_change(move |s| site.set(s.to_string()))
+                    .into(),
+            ),
+            baris(
+                &t,
+                "Username",
+                text_field(user.get())
+                    .key("user")
+                    .label("Username")
+                    .prefix("@")
+                    .on_change(move |s| user.set(s.to_string()))
+                    .into(),
+            ),
+            baris(
+                &t,
+                "Phone",
+                text_field(phone.get())
+                    .key("phone")
+                    .label("Phone")
+                    .prefix("+62")
+                    .section_dividers(true)
+                    .placeholder("812 3456 7890")
+                    .accept(|c| c.is_ascii_digit())
+                    .on_change(move |s| phone.set(s.to_string()))
+                    .into(),
+            ),
+            baris(&t, FIELD_SEARCH, search.into()),
+        ])
+        .spacing(t.space(3.0))
+        .cross(CrossAlign::Start)
+        .into()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +430,45 @@ mod tests {
             };
             ui.dispatch(&Event::Key(e));
         }
+    }
+
+    #[test]
+    fn number_fields_step_and_come_back_into_range() {
+        let mut ui = ui(Theme::cupertino(Appearance::Light));
+        ui.frame();
+        let at = kotak(&ui, FIELD_PRICE).center();
+        klik(&mut ui, at);
+        let press = |ui: &mut AppRuntime, key| {
+            ui.dispatch(&Event::Key(KeyEvent::pressed(
+                KeyCode::Named(key),
+                Duration::from_millis(100),
+            )));
+            ui.frame();
+        };
+        press(&mut ui, NamedKey::ArrowUp);
+        assert_eq!(nilai(&ui, FIELD_PRICE), "130000");
+
+        let at = kotak(&ui, FIELD_QUANTITY).center();
+        klik(&mut ui, at);
+        press(&mut ui, NamedKey::End);
+        ketik(&mut ui, "x55");
+        ui.frame();
+        assert_eq!(nilai(&ui, FIELD_QUANTITY), "255");
+        press(&mut ui, NamedKey::Enter);
+        assert_eq!(nilai(&ui, FIELD_QUANTITY), "99");
+    }
+
+    #[test]
+    fn the_button_inside_the_search_field_clears_it_and_leaves() {
+        let mut ui = ui(Theme::cupertino(Appearance::Light));
+        ui.frame();
+        let field = kotak(&ui, FIELD_SEARCH);
+        let button = kotak(&ui, CLEAR_SEARCH);
+        assert!(button.min_x() > field.center().x && button.max_x() <= field.max_x());
+        klik(&mut ui, button.center());
+        ui.frame();
+        assert_eq!(nilai(&ui, FIELD_SEARCH), "");
+        assert!(ui.access_tree().find_label(CLEAR_SEARCH).is_none());
     }
 
     #[test]

@@ -39,11 +39,13 @@ use std::rc::Rc;
 use silka_core::signals::Key;
 use silka_core::view::{Builder, View, ViewNode};
 use silka_paint::Color;
-use silka_theme::Theme;
+use silka_theme::{ColorToken, Theme};
 use silka_widgets::Fonts;
 
 use crate::format::{Locale, NumberFormat};
-use crate::model::{BarLayout, ChartData, ChartKind, ChartSpec, Orientation, Series, XKind};
+use crate::model::{
+    BarLayout, ChartData, ChartKind, ChartSpec, GaugeZone, Orientation, Series, XKind,
+};
 use crate::node::{ChartBox, HoverCallback};
 use crate::palette::ChartPalette;
 use crate::style::ChartStyle;
@@ -180,6 +182,7 @@ pub struct ChartBuilder<T> {
     sparkline_style: bool,
     on_hover: Option<HoverCallback>,
     key: Option<Key>,
+    sizes: Vec<f64>,
 }
 
 impl<T> ChartBuilder<T> {
@@ -202,7 +205,16 @@ impl<T> ChartBuilder<T> {
             sparkline_style: kind == ChartKind::Sparkline,
             on_hover: None,
             key: None,
+            sizes: Vec::new(),
         }
+    }
+
+    /// Give every dot of a [`scatter_chart`] a size — a bubble chart. `name` is
+    /// what the tooltip calls it. The **area** of the dot follows the value.
+    pub fn size_named(mut self, name: impl Into<String>, f: impl Fn(&T) -> f64) -> Self {
+        self.sizes = self.rows.iter().map(f).collect();
+        self.spec.size_name = name.into();
+        self
     }
 
     /// This chart's identity key among its siblings (§2.5).
@@ -432,6 +444,25 @@ impl<T> ChartBuilder<T> {
 
     // -- finish -------------------------------------------------------------
 
+    /// The least and the most a gauge can show; 0 to 100 unless told otherwise.
+    pub fn range(mut self, least: f64, most: f64) -> Self {
+        self.spec.range = (least, most);
+        self
+    }
+
+    /// Add a zone to a gauge, from the end of the one before it to `up_to`.
+    ///
+    /// The value takes the color of the zone it is in, and the zone's name is
+    /// written under it, so the color is never the only thing saying so.
+    pub fn zone(mut self, up_to: f64, name: impl Into<String>, color: ColorToken) -> Self {
+        self.spec.zones.push(GaugeZone {
+            up_to,
+            name: name.into(),
+            color: self.theme.color_of(color),
+        });
+        self
+    }
+
     /// The resolved style — exposed so a tooltip can be drawn in the same
     /// colors as the marks it explains.
     fn style(&self) -> ChartStyle {
@@ -445,11 +476,22 @@ impl<T> ChartBuilder<T> {
         style
     }
 
-    fn into_props(self) -> (ChartProps, Option<Key>) {
+    fn into_props(mut self) -> (ChartProps, Option<Key>) {
         let style = self.style();
+        for series in &mut self.data.series {
+            series.sizes.clone_from(&self.sizes);
+        }
         let mut spec = self.spec;
+        if !(spec.kind.is_line() || spec.kind.is_bar()) {
+            // Only bars have a sideways form worth reading.
+            spec.orientation = Orientation::Vertical;
+        }
         // A one-entry legend is noise: the title already names the series.
-        if self.data.series.len() < 2 {
+        let named_by_series = !matches!(
+            spec.kind,
+            ChartKind::Donut | ChartKind::Candlestick | ChartKind::Gauge
+        );
+        if named_by_series && self.data.series.len() < 2 {
             spec.legend = false;
         }
         (
@@ -680,6 +722,322 @@ pub fn sparkline_in(
     ChartBuilder::new(ChartKind::Sparkline, fonts, theme, rows)
         .numeric()
         .y_named("Sparkline", |v: &f64| *v)
+}
+
+/// A scatter plot: one dot per row, at `.x` and `.y_named`.
+///
+/// For groups, give each its own series with [`ChartBuilder::y_opt`]. Keep it to
+/// three: unlike lines, any two dots can end up side by side, and past three
+/// the palette cannot keep every pair apart. [`ChartBuilder::size_named`] turns
+/// the dots into bubbles.
+///
+/// Use [`scatter_chart_in`] outside a build pass.
+pub fn scatter_chart<T>(data: impl IntoIterator<Item = T>) -> ChartBuilder<T> {
+    scatter_chart_in(
+        &silka_widgets::active_fonts(),
+        &silka_widgets::active_theme(),
+        data,
+    )
+}
+
+/// [`scatter_chart`] with an explicit engine and theme.
+///
+/// ```
+/// use silka_chart::scatter_chart_in;
+/// use silka_theme::{Appearance, Theme};
+/// use silka_widgets::Fonts;
+///
+/// let (fonts, theme) = (Fonts::bundled_only(), Theme::cupertino(Appearance::Light));
+/// let chart = scatter_chart_in(&fonts, &theme, [(1.0, 4.0, 10.0), (2.0, 7.0, 40.0)])
+///     .x(|p| p.0)
+///     .y_named("Height", |p| p.1)
+///     .size_named("Weight", |p| p.2);
+/// # let _ = chart;
+/// ```
+pub fn scatter_chart_in<T>(
+    fonts: &Fonts,
+    theme: &Theme,
+    data: impl IntoIterator<Item = T>,
+) -> ChartBuilder<T> {
+    ChartBuilder::new(ChartKind::Scatter, fonts, theme, data.into_iter().collect())
+}
+
+/// A heatmap: every row of data is a **column** of cells, every series a row, and
+/// the value is the color. One hue, faint to strong.
+///
+/// Use [`heatmap_chart_in`] outside a build pass.
+pub fn heatmap_chart<T>(data: impl IntoIterator<Item = T>) -> ChartBuilder<T> {
+    heatmap_chart_in(
+        &silka_widgets::active_fonts(),
+        &silka_widgets::active_theme(),
+        data,
+    )
+}
+
+/// [`heatmap_chart`] with an explicit engine and theme.
+///
+/// ```
+/// use silka_chart::heatmap_chart_in;
+/// use silka_theme::{Appearance, Theme};
+/// use silka_widgets::Fonts;
+///
+/// let (fonts, theme) = (Fonts::bundled_only(), Theme::cupertino(Appearance::Light));
+/// let chart = heatmap_chart_in(&fonts, &theme, [("Mon", 3.0, 9.0), ("Tue", 5.0, 1.0)])
+///     .x_label(|d| d.0.to_string())
+///     .y_named("Morning", |d| d.1)
+///     .y_named("Evening", |d| d.2);
+/// # let _ = chart;
+/// ```
+pub fn heatmap_chart_in<T>(
+    fonts: &Fonts,
+    theme: &Theme,
+    data: impl IntoIterator<Item = T>,
+) -> ChartBuilder<T> {
+    ChartBuilder::new(ChartKind::Heatmap, fonts, theme, data.into_iter().collect())
+}
+
+/// A donut: the parts of one whole, with the total in the middle.
+///
+/// For a handful of parts whose rough share is the message; past six, or when
+/// the reader has to compare them, use [`bar_chart`].
+///
+/// Use [`donut_chart_in`] outside a build pass.
+pub fn donut_chart<T>(data: impl IntoIterator<Item = T>) -> ChartBuilder<T> {
+    donut_chart_in(
+        &silka_widgets::active_fonts(),
+        &silka_widgets::active_theme(),
+        data,
+    )
+}
+
+/// [`donut_chart`] with an explicit engine and theme.
+///
+/// ```
+/// use silka_chart::donut_chart_in;
+/// use silka_theme::{Appearance, Theme};
+/// use silka_widgets::Fonts;
+///
+/// let (fonts, theme) = (Fonts::bundled_only(), Theme::cupertino(Appearance::Light));
+/// let chart = donut_chart_in(&fonts, &theme, [("Rent", 60.0), ("Food", 40.0)])
+///     .x_label(|p| p.0.to_string())
+///     .y_named("Spent", |p| p.1)
+///     .legend(true);
+/// # let _ = chart;
+/// ```
+pub fn donut_chart_in<T>(
+    fonts: &Fonts,
+    theme: &Theme,
+    data: impl IntoIterator<Item = T>,
+) -> ChartBuilder<T> {
+    ChartBuilder::new(ChartKind::Donut, fonts, theme, data.into_iter().collect())
+}
+
+/// A gauge: one value on a dial, for a number whose limits everybody knows.
+///
+/// It takes the room of a whole chart to show one number, so keep it for the
+/// one that matters; for several side by side, use [`bar_chart`].
+///
+/// Use [`gauge_chart_in`] outside a build pass.
+pub fn gauge_chart(value: f64) -> ChartBuilder<f64> {
+    gauge_chart_in(
+        &silka_widgets::active_fonts(),
+        &silka_widgets::active_theme(),
+        value,
+    )
+}
+
+/// [`gauge_chart`] with an explicit engine and theme.
+///
+/// ```
+/// use silka_chart::gauge_chart_in;
+/// use silka_theme::{Appearance, ColorToken, Theme};
+/// use silka_widgets::Fonts;
+///
+/// let (fonts, theme) = (Fonts::bundled_only(), Theme::cupertino(Appearance::Light));
+/// let chart = gauge_chart_in(&fonts, &theme, 72.0)
+///     .title("Processor load")
+///     .range(0.0, 100.0)
+///     .zone(60.0, "Normal", ColorToken::Success)
+///     .zone(85.0, "Busy", ColorToken::Warning)
+///     .zone(100.0, "Overloaded", ColorToken::Destructive);
+/// # let _ = chart;
+/// ```
+pub fn gauge_chart_in(fonts: &Fonts, theme: &Theme, value: f64) -> ChartBuilder<f64> {
+    ChartBuilder::new(ChartKind::Gauge, fonts, theme, vec![value]).y(|v| *v)
+}
+
+/// A treemap: many parts of one whole, each as large as its value.
+///
+/// Series are groups: give each one with [`ChartBuilder::y_opt`], and its tiles
+/// stay together and share a color.
+///
+/// Use [`treemap_chart_in`] outside a build pass.
+pub fn treemap_chart<T>(data: impl IntoIterator<Item = T>) -> ChartBuilder<T> {
+    treemap_chart_in(
+        &silka_widgets::active_fonts(),
+        &silka_widgets::active_theme(),
+        data,
+    )
+}
+
+/// [`treemap_chart`] with an explicit engine and theme.
+///
+/// ```
+/// use silka_chart::treemap_chart_in;
+/// use silka_theme::{Appearance, Theme};
+/// use silka_widgets::Fonts;
+///
+/// let (fonts, theme) = (Fonts::bundled_only(), Theme::cupertino(Appearance::Light));
+/// let chart = treemap_chart_in(&fonts, &theme, [("src", 60.0), ("docs", 40.0)])
+///     .x_label(|p| p.0.to_string())
+///     .y_named("Size", |p| p.1);
+/// # let _ = chart;
+/// ```
+pub fn treemap_chart_in<T>(
+    fonts: &Fonts,
+    theme: &Theme,
+    data: impl IntoIterator<Item = T>,
+) -> ChartBuilder<T> {
+    ChartBuilder::new(ChartKind::Treemap, fonts, theme, data.into_iter().collect())
+}
+
+/// What one candle of a [`candlestick_chart`] stands on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Candle {
+    /// The first price of the period.
+    pub open: f64,
+    /// The highest.
+    pub high: f64,
+    /// The lowest.
+    pub low: f64,
+    /// The last.
+    pub close: f64,
+}
+
+/// A candlestick chart: where each period opened, closed, and how far it went.
+///
+/// Rising and falling are told apart by color **and** by fill (a rising body is
+/// hollow), so the difference survives any color vision.
+///
+/// Use [`candlestick_chart_in`] outside a build pass.
+pub fn candlestick_chart<T>(
+    data: impl IntoIterator<Item = T>,
+    candle: impl Fn(&T) -> Candle,
+) -> ChartBuilder<T> {
+    candlestick_chart_in(
+        &silka_widgets::active_fonts(),
+        &silka_widgets::active_theme(),
+        data,
+        candle,
+    )
+}
+
+/// [`candlestick_chart`] with an explicit engine and theme.
+///
+/// ```
+/// use silka_chart::candlestick_chart_in;
+/// use silka_theme::{Appearance, Theme};
+/// use silka_widgets::Fonts;
+///
+/// let (fonts, theme) = (Fonts::bundled_only(), Theme::cupertino(Appearance::Light));
+/// let chart = candlestick_chart_in(&fonts, &theme, [(9.0, 14.0, 8.0, 12.0)], |d| {
+///     silka_chart::Candle { open: d.0, high: d.1, low: d.2, close: d.3 }
+/// });
+/// # let _ = chart;
+/// ```
+pub fn candlestick_chart_in<T>(
+    fonts: &Fonts,
+    theme: &Theme,
+    data: impl IntoIterator<Item = T>,
+    candle: impl Fn(&T) -> Candle,
+) -> ChartBuilder<T> {
+    let rows = data.into_iter().collect();
+    // The order is the contract with `ChartBox::candle`.
+    ChartBuilder::new(ChartKind::Candlestick, fonts, theme, rows)
+        .y_named("Open", |r| candle(r).open)
+        .y_named("High", |r| candle(r).high)
+        .y_named("Low", |r| candle(r).low)
+        .y_named("Close", |r| candle(r).close)
+}
+
+/// One bar of a [`histogram`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bin {
+    /// The smallest value that belongs here.
+    pub start: f64,
+    /// The first value that belongs to the next bin.
+    pub end: f64,
+    /// How many values fell in between.
+    pub count: usize,
+}
+
+/// Sort `values` into about `target` bins with round edges.
+///
+/// ```
+/// use silka_chart::bins;
+///
+/// let b = bins([1.0, 2.0, 2.5, 9.0], 5);
+/// assert_eq!((b[0].start, b[0].end, b[0].count), (0.0, 2.0, 1));
+/// assert_eq!(b.iter().map(|b| b.count).sum::<usize>(), 4);
+/// ```
+pub fn bins(values: impl IntoIterator<Item = f64>, target: usize) -> Vec<Bin> {
+    let values: Vec<f64> = values.into_iter().filter(|v| v.is_finite()).collect();
+    let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if lo > hi {
+        return Vec::new();
+    }
+    let step = if hi > lo {
+        crate::ticks::nice_step((hi - lo) / target.max(1) as f64)
+    } else {
+        1.0
+    };
+    let first = (lo / step).floor();
+    let count = ((hi / step).floor() - first) as usize + 1;
+    let mut out: Vec<Bin> = (0..count)
+        .map(|i| Bin {
+            start: (first + i as f64) * step,
+            end: (first + i as f64 + 1.0) * step,
+            count: 0,
+        })
+        .collect();
+    for v in values {
+        let i = ((v / step).floor() - first) as usize;
+        out[i.min(count - 1)].count += 1;
+    }
+    out
+}
+
+/// A histogram: how often values fall into each range — a [`bar_chart`] of
+/// [`bins`] with the gaps closed up, because the ranges touch.
+///
+/// Use [`histogram_in`] outside a build pass.
+pub fn histogram(values: impl IntoIterator<Item = f64>, target: usize) -> ChartBuilder<Bin> {
+    histogram_in(
+        &silka_widgets::active_fonts(),
+        &silka_widgets::active_theme(),
+        values,
+        target,
+    )
+}
+
+/// [`histogram`] with an explicit engine and theme.
+pub fn histogram_in(
+    fonts: &Fonts,
+    theme: &Theme,
+    values: impl IntoIterator<Item = f64>,
+    target: usize,
+) -> ChartBuilder<Bin> {
+    let mut chart = bar_chart_in(fonts, theme, bins(values, target))
+        .x_label(|b| {
+            let step = b.end - b.start;
+            let edge = |v| NumberFormat::Auto.format_tick(v, step, &Locale::EN_US);
+            format!("{}–{}", edge(b.start), edge(b.end))
+        })
+        .y_named("Count", |b| b.count as f64)
+        .value_format(NumberFormat::Fixed(0));
+    chart.spec.band_gap = Some(0.06);
+    chart
 }
 
 #[cfg(test)]

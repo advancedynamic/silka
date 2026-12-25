@@ -161,6 +161,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .on_activate(move |id| terakhir.set(id.to_string()));
 
     let konten = konten(
+        cx,
         &t,
         row([
             m_tampilan.trigger(LABEL_TAMPILAN),
@@ -221,29 +222,19 @@ fn kanvas(t: &Theme) -> View {
 
 /// The content behind the overlay layer: title, the two triggers, the canvas,
 /// and the "last chosen" line that proves a click really ran something.
-fn konten(t: &Theme, pemicu: View, kanvas: View, terakhir: String) -> View {
-    let judul = text(JUDUL)
-        .size(t.typography.body_size * 2.0)
-        .weight(FontWeight::SEMIBOLD)
-        // Negative tracking at large sizes — an SF habit (§3.6).
-        .tracking(-0.02)
-        .color(t.color.label)
-        .single_line();
-
-    let keterangan = text(
+fn konten(cx: &BuildCtx, t: &Theme, pemicu: View, kanvas: View, terakhir: String) -> View {
+    let pembuka = crate::kepala::pembuka(
+        cx,
+        t,
+        JUDUL,
         "An in-application menu: drawn by us, themed, spring-animated. The \
          global macOS menu and the tray menu are not this — those belong to \
          silka-platform. Arrows walk the rows, → opens a submenu, ← goes back, \
          Esc closes one level, and typing a letter jumps to the matching row.",
-    )
-    .size(t.typography.body_size)
-    .line_height(t.typography.body_line_height)
-    .color(t.color.secondary_label)
-    .max_width(t.space(120.0));
+    );
 
     column([
-        View::from(judul),
-        View::from(keterangan),
+        pembuka,
         pemicu,
         kanvas,
         View::from(
@@ -256,10 +247,10 @@ fn konten(t: &Theme, pemicu: View, kanvas: View, terakhir: String) -> View {
                 .role(AccessRole::Label),
         ),
     ])
-    .spacing(t.space(6.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
@@ -365,6 +356,37 @@ mod tests {
             )));
             self.diamkan();
         }
+    }
+
+    #[test]
+    fn the_context_menu_and_its_submenu_open_where_the_pointer_is_inside_the_shell() {
+        // The page alone starts at the window's corner, where layer and window
+        // coordinates agree; only the shell's sidebar pulls them apart.
+        let theme = Theme::cupertino(Appearance::Light);
+        let mut screen = Layar {
+            ui: crate::shell::aplikasi(theme, crate::catalog::Halaman::MenuHalaman, false)
+                .sized(1200.0, 750.0),
+            jam: Instant::now(),
+        };
+        screen.diamkan();
+        let at = screen.kotak(LABEL_KANVAS).center();
+        screen.klik(at, PointerButton::Secondary);
+        let first = screen.kotak("Cut");
+        assert!(
+            (first.min_x() - at.x).abs() < 20.0 && (first.min_y() - at.y).abs() < 20.0,
+            "pointer {at:?}, first row {first:?}"
+        );
+
+        let parent = screen.kotak("Arrange");
+        let over = PointerEvent::new(PointerPhase::Move, parent.center(), Duration::ZERO);
+        screen.ui.dispatch(&Event::Pointer(over));
+        screen.diamkan();
+        let child = screen.kotak("Bring to front");
+        assert!(
+            (child.min_x() - parent.max_x()).abs() < 20.0
+                && (child.min_y() - parent.min_y()).abs() < 20.0,
+            "parent row {parent:?}, submenu row {child:?}"
+        );
     }
 
     #[test]

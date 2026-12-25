@@ -442,6 +442,7 @@ impl Select {
             min_height: t
                 .control_of(ControlToken::Md)
                 .max(t.hit_target_of(ControlToken::Md)),
+            drawn_height: t.drawn_height_of(ControlToken::Md),
         }
     }
 

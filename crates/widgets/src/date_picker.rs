@@ -266,6 +266,9 @@ pub struct DateFieldStyle {
     pub padding: Insets,
     /// Floor on the field's height.
     pub min_height: f32,
+    /// Height actually drawn, centred in the box; `None` fills it. See
+    /// [`Theme::drawn_height_of`](silka_theme::Theme::drawn_height_of).
+    pub drawn_height: Option<f32>,
     /// Focus ring thickness; 0 = no ring.
     pub focus_ring_width: f32,
     /// Focus ring colour.
@@ -295,6 +298,7 @@ impl DateFieldStyle {
             min_height: theme
                 .control_of(ControlToken::Md)
                 .max(theme.hit_target_of(ControlToken::Md)),
+            drawn_height: theme.drawn_height_of(ControlToken::Md),
             focus_ring_width: theme.space(0.5),
             focus_ring: theme.color_of(ColorToken::FocusRing),
         }
@@ -459,13 +463,14 @@ impl RenderNode for DateFieldBox {
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let mut d = self.style.decoration;
         d.background = self.bg.position();
-        d.corners = d.corners.clamp_to(ctx.size());
-        ctx.decorate(&d);
+        let bounds = crate::button::drawn_rect(ctx.local_bounds(), self.style.drawn_height);
+        d.corners = d.corners.clamp_to(bounds.size);
+        ctx.decorate_rect(bounds, &d);
         ctx.paint_children();
 
         let ring = self.ring.position().clamp(0.0, 1.0) * self.style.focus_ring_width;
         if ring > 0.01 && self.style.focus_ring.a > 0.0 && !self.disabled {
-            let kotak = ctx.local_bounds().deflate(Insets::all(-ring));
+            let kotak = bounds.deflate(Insets::all(-ring));
             ctx.quad(
                 Quad::new(kotak)
                     .corners(Corners::new(

@@ -88,9 +88,9 @@ pub fn millis(value: f32) -> String {
 /// The page's own heading.
 pub fn page_title(t: &Theme, title: &str) -> View {
     text(title)
-        .size(t.typography.title1.size)
+        .size(t.typography.title2.size)
         .weight(FontWeight::BOLD)
-        .tracking(t.typography.title1.tracking)
+        .tracking(t.typography.title2.tracking)
         .color(t.color.label)
         .single_line()
         .into()

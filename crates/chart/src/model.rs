@@ -80,7 +80,7 @@
 //! assert!(long.y > short.y);
 //! ```
 
-use silka_paint::{Point, Rect, Size};
+use silka_paint::{Color, Point, Rect, Size};
 
 use crate::format::{Locale, NumberFormat};
 use crate::scale::{BandScale, LinearScale};
@@ -115,6 +115,30 @@ pub enum ChartKind {
     Bar,
     /// A word-sized line with no axes, no labels, and no legend.
     Sparkline,
+    /// One dot per row at (x, y); with a size per row, a bubble chart.
+    Scatter,
+    /// Open, high, low and close per category, as a body on a wick.
+    Candlestick,
+    /// A grid of cells whose color is the value: columns are the rows of data,
+    /// rows are the series.
+    Heatmap,
+    /// Parts of a whole around a ring.
+    Donut,
+    /// Parts of a whole as nested rectangles, one group per series.
+    Treemap,
+    /// One value on a dial that runs from a least to a most.
+    Gauge,
+}
+
+/// A named stretch of a gauge: from the end of the zone before it to `up_to`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GaugeZone {
+    /// Where the zone ends.
+    pub up_to: f64,
+    /// What it means to be in it, shown under the value.
+    pub name: String,
+    /// Its color on the dial.
+    pub color: Color,
 }
 
 impl ChartKind {
@@ -130,6 +154,20 @@ impl ChartKind {
             self,
             ChartKind::Line | ChartKind::Area | ChartKind::Sparkline
         )
+    }
+
+    /// True when the marks need no axes at all: they divide a whole, or sit on
+    /// a dial of their own.
+    pub fn is_partition(self) -> bool {
+        matches!(
+            self,
+            ChartKind::Donut | ChartKind::Treemap | ChartKind::Gauge
+        )
+    }
+
+    /// True when each mark is hovered on its own rather than a whole column.
+    pub(crate) fn has_single_marks(self) -> bool {
+        self.is_partition() || matches!(self, ChartKind::Scatter | ChartKind::Heatmap)
     }
 }
 
@@ -242,6 +280,9 @@ pub struct Series {
     pub values: Vec<f64>,
     /// An explicit color, overriding the palette slot.
     pub color: Option<silka_paint::Color>,
+    /// What the size of each dot stands for, in a bubble chart. Empty when every
+    /// dot is the same size.
+    pub sizes: Vec<f64>,
 }
 
 impl Series {
@@ -251,6 +292,7 @@ impl Series {
             name: name.into(),
             values,
             color: None,
+            sizes: Vec::new(),
         }
     }
 
@@ -457,44 +499,59 @@ pub struct ChartSpec {
     pub title: Option<String>,
     /// What is shown when there is no data.
     pub empty_message: String,
+    /// Space between neighbouring bands as a fraction of a step, when the
+    /// default for the kind is not right (a histogram closes up).
+    pub band_gap: Option<f32>,
+    /// What a bubble chart calls its size in the tooltip.
+    pub size_name: String,
+    /// The least and the most a gauge can show.
+    pub range: (f64, f64),
+    /// The zones of a gauge, in rising order; empty for a plain one.
+    pub zones: Vec<GaugeZone>,
 }
 
 impl ChartSpec {
     /// The default spec for a kind.
     pub fn new(kind: ChartKind) -> Self {
-        let sparkline = kind == ChartKind::Sparkline;
+        let axes = !(kind == ChartKind::Sparkline || kind.is_partition());
         Self {
             kind,
             bar_layout: BarLayout::default(),
             orientation: Orientation::default(),
-            x_kind: if kind.is_bar() {
-                XKind::Category
-            } else {
+            x_kind: if kind.is_line() || kind == ChartKind::Scatter {
                 XKind::Numeric
+            } else {
+                XKind::Category
             },
             value_format: NumberFormat::Auto,
             category_format: NumberFormat::Auto,
             locale: Locale::EN_US,
-            grid: !sparkline,
-            category_axis: !sparkline,
-            value_axis: !sparkline,
+            grid: axes && kind != ChartKind::Heatmap,
+            category_axis: axes,
+            value_axis: axes,
             legend: false,
             markers: false,
             animated: true,
             zero_based: None,
             title: None,
             empty_message: "No data".to_string(),
+            band_gap: None,
+            size_name: String::new(),
+            range: (0.0, 100.0),
+            zones: Vec::new(),
         }
     }
 
     /// Whether the value axis includes zero, after the default is applied.
     pub fn is_zero_based(&self) -> bool {
-        self.zero_based.unwrap_or_else(|| self.kind.is_bar())
+        self.zero_based
+            .unwrap_or_else(|| self.kind.is_bar() || self.is_stacked())
     }
 
     /// Whether the marks stack.
     pub fn is_stacked(&self) -> bool {
-        self.kind.is_bar() && self.bar_layout == BarLayout::Stacked
+        matches!(self.kind, ChartKind::Bar | ChartKind::Area)
+            && self.bar_layout == BarLayout::Stacked
     }
 }
 
@@ -604,6 +661,8 @@ pub struct PlotGeometry {
     pub value_step: f64,
     /// Where zero sits on the value axis, clamped into the plot.
     pub baseline: f32,
+    /// The rows of a heatmap, top to bottom; `None` for every other kind.
+    pub rows: Option<BandScale>,
 }
 
 impl PlotGeometry {
@@ -680,7 +739,11 @@ impl PlotGeometry {
         // stacked and needs only their height. Using one figure for both is the
         // easy mistake, and it shows up as a tall plot with two gridlines.
         let (value_spacing, category_spacing) = if horizontal {
-            (MIN_TICK_SPACING, MIN_STACKED_TICK_SPACING)
+            // Names are not gridlines: a bar without its name says nothing, so
+            // they are only thinned out once they would touch.
+            let names = spec.x_kind == XKind::Category;
+            let share = if names { 0.6 } else { 1.0 };
+            (MIN_TICK_SPACING, MIN_STACKED_TICK_SPACING * share)
         } else {
             (MIN_STACKED_TICK_SPACING, MIN_TICK_SPACING * 1.4)
         };
@@ -688,13 +751,16 @@ impl PlotGeometry {
         // -- value axis ----------------------------------------------------
         let (raw_lo, raw_hi) = data.value_domain(spec.is_stacked());
         let target = ticks::tick_count_for(value_extent, value_spacing);
-        let (lo, hi) = if spec.is_zero_based() {
-            ticks::zero_based_domain(raw_lo, raw_hi, target)
+        let (raw_lo, raw_hi) = if spec.is_zero_based() {
+            (raw_lo.min(0.0), raw_hi.max(0.0))
         } else {
-            ticks::nice_domain(raw_lo, raw_hi, target)
+            (raw_lo, raw_hi)
         };
+        let (lo, hi) = ticks::nice_domain(raw_lo, raw_hi, target);
         let value = LinearScale::new(lo, hi, value_start, value_end);
-        let nilai_tick = ticks::nice_ticks(lo, hi, target);
+        // From the data's own range, not from the widened one: rounding twice
+        // can pick a larger step, whose ticks then lie outside the axis.
+        let nilai_tick = ticks::nice_ticks(raw_lo, raw_hi, target);
         let value_step = nilai_tick
             .windows(2)
             .map(|w| w[1] - w[0])
@@ -721,15 +787,45 @@ impl PlotGeometry {
                     // Grouped bars split the band between them; without a
                     // little extra room the groups touch across categories and
                     // the reader cannot see where one category ends.
-                    .padding_inner(if spec.is_stacked() { 0.2 } else { 0.25 }),
+                    .padding_inner(match spec.band_gap {
+                        Some(gap) => gap,
+                        None if spec.is_stacked() => 0.2,
+                        None => 0.25,
+                    }),
             ),
             XKind::Numeric | XKind::Time => {
-                let (x_lo, x_hi) = data.x_domain();
+                let (mut x_lo, mut x_hi) = data.x_domain();
+                if spec.kind == ChartKind::Scatter && spec.x_kind == XKind::Numeric {
+                    // A line may start at the edge; a dot there loses half of
+                    // itself.
+                    let target = ticks::tick_count_for(cat_extent, category_spacing);
+                    (x_lo, x_hi) = ticks::nice_domain(x_lo, x_hi, target);
+                }
                 CategoryScale::Linear(LinearScale::new(x_lo, x_hi, cat_start, cat_end))
             }
         };
         let category_ticks =
             build_category_ticks(spec, data, &category, cat_extent, category_spacing);
+
+        // A heatmap's value is its color, so the axis beside it names the rows.
+        let rows = (spec.kind == ChartKind::Heatmap).then(|| {
+            BandScale::new(data.series.len(), plot.min_y(), plot.max_y())
+                .padding_inner(0.0)
+                .padding_outer(0.0)
+        });
+        let value_ticks = match &rows {
+            Some(rows) => data
+                .series
+                .iter()
+                .enumerate()
+                .map(|(i, s)| Tick {
+                    value: i as f64,
+                    position: rows.center(i),
+                    label: s.name.clone(),
+                })
+                .collect(),
+            None => value_ticks,
+        };
 
         Self {
             plot,
@@ -740,6 +836,7 @@ impl PlotGeometry {
             category_ticks,
             value_step,
             baseline: value.map_clamped(0.0f64.clamp(lo, hi)),
+            rows,
         }
     }
 

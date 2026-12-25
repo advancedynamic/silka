@@ -89,6 +89,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let setelan = use_signal(Vec::<usize>::new);
 
     kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

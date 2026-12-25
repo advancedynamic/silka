@@ -778,6 +778,19 @@ impl CardHeader {
         self
     }
 
+    /// No inset at the sides, for a header inside [`card_padded()`]: the card
+    /// has already moved it in, and a second inset would push the title out of
+    /// line with what is under it.
+    pub fn flush(self) -> Self {
+        let inset = Insets {
+            left: 0.0,
+            right: 0.0,
+            top: 0.0,
+            ..self.resolved_inset()
+        };
+        self.inset(inset)
+    }
+
     /// The inset this band will use.
     pub fn resolved_inset(&self) -> Insets {
         self.inset.unwrap_or_else(|| {

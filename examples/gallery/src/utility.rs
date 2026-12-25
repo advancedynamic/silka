@@ -23,7 +23,8 @@
 
 use silka_core::app::{BuildCtx, ScaleFactor};
 use silka_core::signals::Signal;
-use silka_core::view::{div, fixed, interactive, View};
+use silka_core::tree::BoxConstraints;
+use silka_core::view::{constrained, div, fixed, interactive, View};
 use silka_theme::{ColorToken, FontToken, Preset, RadiusToken, ShadowToken, SpaceToken, Theme};
 use silka_widgets::{active_fonts, text};
 
@@ -64,21 +65,9 @@ pub fn halaman(cx: &BuildCtx) -> View {
 
     div()
         .items_start()
-        .gap_8()
-        .p_8()
-        .child(
-            text(JUDUL)
-                .font(FontToken::Title2)
-                .font_semibold()
-                .text_color(ColorToken::Label)
-                .single_line(),
-        )
-        .child(
-            text(keterangan(t.preset))
-                .text_base()
-                .text_color(ColorToken::SecondaryLabel)
-                .max_width(t.space(120.0)),
-        )
+        .gap_5()
+        .p_5()
+        .child(crate::kepala::pembuka(cx, &t, JUDUL, &keterangan(t.preset)))
         .child(bagian("Spacing · 4pt scale", spacing()))
         .child(bagian("Radius · per preset", radius()))
         .child(bagian("Shadow · elevation", shadow()))
@@ -110,7 +99,7 @@ fn bagian(judul: &str, isi: View) -> View {
             text(judul)
                 .font(FontToken::Caption1)
                 .font_semibold()
-                .text_color(ColorToken::TertiaryLabel)
+                .text_color(ColorToken::SecondaryLabel)
                 .single_line(),
         )
         .child(isi)
@@ -139,7 +128,12 @@ fn spacing() -> View {
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(nama(token.name()))
+                // One width for every name, so the boxes share a left edge and
+                // only the padding differs from row to row.
+                .child(constrained(
+                    BoxConstraints::new(24.0, 24.0, 0.0, f32::INFINITY),
+                    nama(token.name()),
+                ))
                 .child(
                     div()
                         .p(token)

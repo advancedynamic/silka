@@ -165,6 +165,9 @@ pub struct StepperStyle {
     pub half: f32,
     /// Minimum height of the whole control.
     pub height: f32,
+    /// Height of the drawn frame when it is less than the box — see
+    /// [`Theme::drawn_height_of`](silka_theme::Theme::drawn_height_of).
+    pub drawn_height: Option<f32>,
     /// Corner geometry — and with it the shape of the hit area (§3.6).
     pub corners: Corners,
     /// Width of the frame around the control.
@@ -217,6 +220,7 @@ impl StepperStyle {
         Self {
             half: target,
             height: target,
+            drawn_height: theme.drawn_height_of(ControlToken::Md),
             corners: theme.corners(theme.radius.md),
             border_width: theme.space_of(SpaceToken::Px),
             arm: theme.space(1.5),
@@ -645,7 +649,7 @@ impl RenderNode for StepperNode {
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let s = self.style;
-        let bounds = ctx.local_bounds();
+        let bounds = crate::button::drawn_rect(ctx.local_bounds(), s.drawn_height);
         let frame = if self.disabled {
             s.disabled_border
         } else {
@@ -672,7 +676,10 @@ impl RenderNode for StepperNode {
             (StepperHalf::Decrement, &self.bg_minus),
             (StepperHalf::Increment, &self.bg_plus),
         ] {
-            let rect = self.half_rect(half).deflate(Insets::all(s.border_width));
+            let Some(rect) = self.half_rect(half).intersect(bounds) else {
+                continue;
+            };
+            let rect = rect.deflate(Insets::all(s.border_width));
             if rect.size.is_empty() {
                 continue;
             }
@@ -683,9 +690,12 @@ impl RenderNode for StepperNode {
         }
 
         if !self.value_rect.size.is_empty() && s.value_background.a > 0.0 && !self.disabled {
-            let rect = self
-                .value_rect
-                .deflate(Insets::symmetric(0.0, s.border_width));
+            let rect = Rect::new(
+                self.value_rect.min_x(),
+                bounds.min_y() + s.border_width,
+                self.value_rect.size.width,
+                (bounds.size.height - s.border_width * 2.0).max(0.0),
+            );
             ctx.quad(Quad::new(rect).background(s.value_background));
         }
 
@@ -695,7 +705,7 @@ impl RenderNode for StepperNode {
                 ctx.quad(
                     Quad::new(Rect::new(
                         x - s.border_width * 0.5,
-                        0.0,
+                        bounds.min_y(),
                         s.border_width,
                         bounds.size.height,
                     ))

@@ -27,7 +27,7 @@ use silka_core::scheduler::Dirty;
 use silka_core::tree::{BoxConstraints, LayoutCtx, PaintCtx, RenderNode};
 use silka_core::view::ViewNode;
 use silka_core::Callback;
-use silka_paint::{Color, Corners, Point, Quad, Size};
+use silka_paint::{Color, Corners, Insets, Point, Quad, Size};
 
 /// Render node for a single tab.
 pub struct TabBox {
@@ -42,6 +42,10 @@ pub struct TabBox {
     /// Corner shape of the highlight — **identical** to the hit-test shape
     /// (§3.6).
     pub corners: Corners,
+    /// Height of the highlight, centred in the tab; `None` fills it.
+    pub drawn_height: Option<f32>,
+    /// Hit target above the highlight that is not drawn.
+    pub top_slack: f32,
     /// Hover highlight (token `surface_hover`).
     pub hover: Color,
     /// Pressed highlight (token `surface_pressed`).
@@ -163,9 +167,15 @@ impl RenderNode for TabBox {
         let sorot = self.tint.position();
         if sorot.a > 0.0 {
             ctx.quad(
-                Quad::new(ctx.local_bounds())
-                    .background(sorot)
-                    .corners(self.corners),
+                Quad::new(crate::button::drawn_rect(
+                    ctx.local_bounds().deflate(Insets {
+                        top: self.top_slack,
+                        ..Insets::ZERO
+                    }),
+                    self.drawn_height,
+                ))
+                .background(sorot)
+                .corners(self.corners),
             );
         }
         ctx.paint_children();
@@ -291,6 +301,8 @@ pub struct TabProps {
     pub(super) selected: bool,
     pub(super) disabled: bool,
     pub(super) corners: Corners,
+    pub(super) drawn_height: Option<f32>,
+    pub(super) top_slack: f32,
     pub(super) hover: Color,
     pub(super) pressed: Color,
     pub(super) on_press: Option<Callback>,
@@ -306,6 +318,8 @@ impl ViewNode for TabProps {
             selected: self.selected,
             disabled: self.disabled,
             corners: self.corners,
+            drawn_height: self.drawn_height,
+            top_slack: self.top_slack,
             hover: self.hover,
             pressed_color: self.pressed,
             on_press: self.on_press.clone(),
@@ -339,8 +353,13 @@ impl ViewNode for TabProps {
             n.selected = self.selected;
             dirty |= Dirty::PAINT;
         }
-        if n.corners != self.corners {
+        if n.corners != self.corners
+            || n.drawn_height != self.drawn_height
+            || n.top_slack != self.top_slack
+        {
+            n.top_slack = self.top_slack;
             n.corners = self.corners;
+            n.drawn_height = self.drawn_height;
             dirty |= Dirty::PAINT;
         }
         if n.hover != self.hover || n.pressed_color != self.pressed {

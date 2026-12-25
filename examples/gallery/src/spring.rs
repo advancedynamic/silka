@@ -33,7 +33,6 @@ use silka_core::tree::{
 };
 use silka_core::view::{column, constrained, row, Builder, View, ViewNode};
 use silka_paint::{Color, Corners, Insets, Point, Quad, Rect, ShadowPair, Size};
-use silka_text::FontWeight;
 use silka_theme::Theme;
 use silka_widgets::{active_fonts, button, button_variant, slider, text, ButtonVariant};
 
@@ -175,33 +174,22 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let bounce = use_signal(|| 0.2f32);
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Four lanes, one shared destination. Click anywhere on a lane \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Four lanes, one shared destination. Click anywhere on a lane \
                  — then click again across from it before the puck arrives: it \
                  reverses while carrying its velocity rather than starting over \
                  from zero. Drag to keep the target moving.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(LEBAR_LANGKAH)),
         ),
         arena(target, durasi, bounce),
         kendali(target, durasi, bounce),
     ])
-    .spacing(t.space(5.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
@@ -320,7 +308,7 @@ fn kendali(target: Signal<f32>, durasi: Signal<f32>, bounce: Signal<f32>) -> Vie
             View::from(tombol),
         ])
         .spacing(t.space(3.0))
-        .cross(CrossAlign::Center)
+        .cross(CrossAlign::Start)
         .into()
     })
 }

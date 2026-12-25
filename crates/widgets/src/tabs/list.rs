@@ -89,6 +89,8 @@ pub struct TabListBox {
     indicator: SpringValue<Rect>,
     /// Rect of every tab from the last layout (local coordinates).
     placed: Vec<Rect>,
+    /// Height of the whole row from the last layout.
+    height: f32,
     /// A layout pass has already filled [`TabListBox::placed`].
     ready: bool,
     /// Currently holding keyboard focus.
@@ -103,12 +105,17 @@ pub struct TabListBox {
 impl TabListBox {
     /// The indicator rect painted this frame (local coordinates).
     pub fn indicator_rect(&self) -> Rect {
-        self.style.indicator_rect(self.indicator.position())
+        self.style.indicator_rect(self.active_rect())
     }
 
     /// The active tab's rect as it is currently being animated.
     pub fn active_rect(&self) -> Rect {
-        self.indicator.position()
+        self.shrink_to_drawn(self.indicator.position())
+    }
+
+    /// `rect` without the part of the row that is hit target but not drawn.
+    fn shrink_to_drawn(&self, rect: Rect) -> Rect {
+        rect.deflate(self.style.slack(self.height))
     }
 
     /// Rect of every tab from the last layout.
@@ -265,12 +272,12 @@ impl RenderNode for TabListBox {
             dalam.max_height,
         );
         let mut lebar = Vec::with_capacity(n);
-        let mut tinggi = self.style.min_height;
+        let mut height = self.style.min_height;
         for i in 0..n {
             let anak = ctx.child(i);
             let s = ctx.layout_child_measured(anak, ukur);
             lebar.push(s.width);
-            tinggi = tinggi.max(s.height);
+            height = height.max(s.height);
         }
         if self.style.equal_widths {
             let terlebar = lebar.iter().copied().fold(0.0f32, f32::max);
@@ -281,8 +288,9 @@ impl RenderNode for TabListBox {
         let isi_lebar: f32 = lebar.iter().sum::<f32>() + jarak;
         let size = constraints.constrain(Size::new(
             isi_lebar + pad.horizontal(),
-            tinggi + pad.vertical(),
+            height + pad.vertical(),
         ));
+        self.height = size.height;
         let tinggi_isi = (size.height - pad.vertical()).max(0.0);
 
         // Pass 2 — every tab receives its rect. The tight constraints here
@@ -327,7 +335,7 @@ impl RenderNode for TabListBox {
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        ctx.decorate(&self.style.track);
+        ctx.decorate_rect(self.shrink_to_drawn(ctx.local_bounds()), &self.style.track);
 
         // Hairline across the full row (underline & enclosed) — painted before
         // the indicator so the active enclosed tab covers it.
@@ -476,6 +484,7 @@ impl ViewNode for TabListProps {
             enabled: self.enabled.clone(),
             indicator: SpringValue::new(Rect::new(0.0, 0.0, 0.0, 0.0)).with_spring(self.spring),
             placed: Vec::new(),
+            height: 0.0,
             ready: false,
             focused: false,
             rtl: false,

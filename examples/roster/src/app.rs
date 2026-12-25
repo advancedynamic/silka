@@ -13,11 +13,15 @@ use silka_core::app::{AppRuntime, BuildCtx, ScaleFactor};
 use silka_core::scheduler::Dirty;
 use silka_core::signals::Signal;
 use silka_core::tree::CrossAlign;
-use silka_core::view::{column, row, View};
-use silka_platform::{headless_app, PlatformError, WindowConfig};
-use silka_theme::{Appearance, ColorToken, Theme};
+use silka_core::view::{column, View};
+use silka_platform::{headless_app, PlatformError, WindowButtonsInset, WindowConfig};
+use silka_theme::{Appearance, Density, Theme};
 use silka_widgets::overlay::Side;
-use silka_widgets::{drawer, hover_card, icon_button, spacer, text, Fonts, IconName};
+use silka_widgets::sidebar::content_background;
+use silka_widgets::{
+    divider, drawer, hover_card, icon_button, spacer, title_bar, title_bar_text, ButtonVariant,
+    Fonts, IconName, TITLE_BAR_HEIGHT,
+};
 
 use crate::state::RosterState;
 use crate::{detail, invite, roster};
@@ -76,14 +80,17 @@ pub fn advance(
 /// The application's `AppRuntime`, with everything the shell shares in
 /// [`silka_core::app::Env`].
 pub fn app(theme: Theme) -> AppRuntime {
-    headless_app(theme, shell)
+    // Compact: a desktop window, drawn at the size of the native ones beside it.
+    headless_app(theme.with_density(Density::Compact), shell)
         .with_env(|rt| rt.signal(AppearanceMode::default()))
         .with_env(RosterState::new)
 }
 
 /// Open the window and run the application.
 pub fn run(config: WindowConfig, theme: Theme, fonts: Fonts) -> Result<(), PlatformError> {
-    let ui = app(theme);
+    let config = config.unified_titlebar(TITLE_BAR_HEIGHT);
+    let inset = config.window_buttons_inset();
+    let ui = app(theme).with_env(move |_| inset);
 
     let mode = ui
         .env::<Signal<AppearanceMode>>()
@@ -161,12 +168,12 @@ pub fn shell(cx: &BuildCtx) -> View {
         theme_sig.update(|t| *t = t.with_appearance(next));
     };
 
-    let bar = top_bar(&t, toggle_appearance);
+    let bar = top_bar(&t, cx.expect_env(), toggle_appearance);
     let body = roster::pane(&t, state);
 
-    let page = column([bar, body])
+    let page = column([bar, divider().into(), body])
         .cross(CrossAlign::Stretch)
-        .background(t.color.background);
+        .background(content_background(&t));
 
     silka_widgets::overlay_layer(page)
         .overlay(invite_sheet(state))
@@ -175,7 +182,7 @@ pub fn shell(cx: &BuildCtx) -> View {
         .into()
 }
 
-fn top_bar(t: &Theme, toggle_appearance: impl Fn() + 'static) -> View {
+fn top_bar(t: &Theme, inset: WindowButtonsInset, toggle_appearance: impl Fn() + 'static) -> View {
     let dark = t.appearance == Appearance::Dark;
     let (symbol, label) = if dark {
         (IconName::Sun, TO_LIGHT)
@@ -183,23 +190,18 @@ fn top_bar(t: &Theme, toggle_appearance: impl Fn() + 'static) -> View {
         (IconName::Moon, TO_DARK)
     };
 
-    row([
-        View::from(
-            text("Roster")
-                .size(t.typography.title3.size)
-                .weight(silka_text::FontWeight::SEMIBOLD)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(spacer()),
-        View::from(icon_button(symbol, label).on_press(toggle_appearance)),
-    ])
-    .spacing(t.space(2.0))
-    .cross(CrossAlign::Center)
-    .px_6()
-    .py_3()
-    .bg(ColorToken::Surface)
-    .into()
+    title_bar(
+        inset.0,
+        [
+            title_bar_text("Roster"),
+            View::from(spacer()),
+            View::from(
+                icon_button(symbol, label)
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(toggle_appearance),
+            ),
+        ],
+    )
 }
 
 fn invite_sheet(state: RosterState) -> silka_widgets::Sheet {

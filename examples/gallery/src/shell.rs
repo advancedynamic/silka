@@ -40,19 +40,29 @@ use silka_core::scheduler::Dirty;
 use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{BoxConstraints, CrossAlign, RenderTree};
 use silka_core::view::{column, constrained, expanded, row, View};
-use silka_paint::Insets;
-use silka_platform::{headless_app, PlatformError, WindowConfig};
+use silka_paint::{CornerStyle, Insets, Size};
+use silka_platform::{
+    headless_app, wake_notifier, NativeFlow, PlatformError, WindowButtonsInset, WindowConfig,
+};
 use silka_text::FontWeight;
-use silka_theme::{Appearance, Density, Preset, Theme};
-use silka_widgets::tabs::{tab, tabs, TabsVariant};
+use silka_theme::{Appearance, ControlToken, Density, Preset, Theme};
+use silka_widgets::sidebar::{content_background, SidebarStyle};
+use silka_widgets::switch::SwitchStyle;
+use silka_widgets::tabs::{tab, tabs, Tabs, TabsStyle, TabsVariant};
 use silka_widgets::{
-    active_fonts, button_variant, scroll_view, spacer, switch, text, ButtonVariant, Fonts,
+    active_fonts, divider, icon_button, scroll_view, sidebar, sidebar_item, sidebar_section,
+    spacer, switch, text, ButtonVariant, Fonts, IconName, TITLE_BAR_HEIGHT,
 };
 
 use crate::catalog::{Halaman, Kelompok};
+use crate::file_upload::Uploads;
 
-/// Width of the navigation sidebar, in spacing steps.
-const LEBAR_SISI: f32 = 46.0;
+/// Width of the navigation sidebar, in multiples of the body type size.
+///
+/// Type size rather than spacing steps, because what has to fit is **text**:
+/// density shrinks the spacing scale and leaves the type alone, so a width
+/// counted in steps would start clipping "Menu & context menu" under Compact.
+const SIDEBAR_EM: f32 = 14.0;
 
 /// The a11y name of the sidebar — the tests find it by this name, which is
 /// also what a screen reader announces (§3.8).
@@ -65,6 +75,8 @@ pub const NAMA_TAMPILAN: &str = "View";
 pub const NAMA_KERAPATAN: &str = "Density";
 /// The label of the reduced-motion switch.
 pub const NAMA_GERAK: &str = "Reduce motion";
+/// The a11y name of the button that hides and shows the sidebar.
+pub const FOLD_LABEL: &str = "Toggle sidebar";
 /// The brand shown at the top left.
 pub const MEREK: &str = "silka";
 
@@ -134,8 +146,28 @@ pub struct GerakDikurangi(pub bool);
 /// theme is *applied* from this choice (`tema_berikut`) — the arrow of
 /// information runs the other way, and reading the effect back as the cause
 /// would make the OS appearance override fight the picker on every frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+///
+/// The gallery opens **compact**: it is a desktop tool full of rows, and the
+/// source lists and toolbars it sits next to on a Mac are drawn at that size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Kerapatan(pub Density);
+
+impl Default for Kerapatan {
+    fn default() -> Self {
+        Self(Density::Compact)
+    }
+}
+
+/// Whether the sidebar is folded away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SidebarFolded(pub bool);
+
+/// Present in `Env` when a page is shown inside the shell.
+///
+/// The toolbar already carries the page's name, so [`crate::kepala`] leaves its
+/// own heading out; a `--solo` page has no toolbar and keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InsideShell;
 
 /// The theme the next frame should use.
 ///
@@ -189,7 +221,8 @@ pub fn maju(tree: &mut RenderTree, tick: &Tick) -> Dirty {
 ///
 /// [`Env`]: silka_core::app::Env
 pub fn aplikasi(tema: Theme, awal: Halaman, solo: bool) -> AppRuntime {
-    headless_app(tema, move |cx| {
+    let kerapatan = Kerapatan::default();
+    let ui = headless_app(tema_kerapatan(tema, kerapatan), move |cx| {
         if solo {
             solo_view(cx, awal)
         } else {
@@ -197,8 +230,15 @@ pub fn aplikasi(tema: Theme, awal: Halaman, solo: bool) -> AppRuntime {
         }
     })
     .with_env(|rt| rt.signal(ModeTampilan::default()))
-    .with_env(|rt| rt.signal(Kerapatan::default()))
+    .with_env(|rt| rt.signal(kerapatan))
     .with_env(|rt| rt.signal(GerakDikurangi::default()))
+    .with_env(|rt| rt.signal(SidebarFolded::default()))
+    .with_env(Uploads::new);
+    if solo {
+        ui
+    } else {
+        ui.with_env(|_| InsideShell)
+    }
 }
 
 /// Open the window and run the gallery.
@@ -212,13 +252,21 @@ pub fn jalankan(
     awal: Halaman,
     solo: bool,
 ) -> Result<(), PlatformError> {
-    let ui = aplikasi(tema, awal, solo);
+    // On macOS the sidebar runs to the top of the window and the traffic lights
+    // sit on it.
+    let config = if solo {
+        config
+    } else {
+        config.unified_titlebar(TITLE_BAR_HEIGHT)
+    };
+    let inset = config.window_buttons_inset();
+    let ui = aplikasi(tema, awal, solo).with_env(move |_| inset);
 
     // Read the handles out **before** the runtime moves into the closures:
     // afterwards it lives behind a `RefCell` that the frame callback borrows.
     let mode = ui
         .env::<Signal<ModeTampilan>>()
-        .expect("shell menitipkan mode tampilan");
+        .expect("shell menitipkan mode appearance");
     let tema_sig = ui
         .env::<Signal<Theme>>()
         .expect("headless_app menitipkan Signal<Theme>");
@@ -226,6 +274,10 @@ pub fn jalankan(
         .env::<Signal<GerakDikurangi>>()
         .expect("shell menitipkan mode gerak");
     let skala = ui.env::<Signal<ScaleFactor>>();
+    let uploads = ui.env::<Uploads>().expect("the shell keeps the uploads");
+    let window_uploads = uploads.clone();
+    // A background task that finishes while the window is idle has to wake it.
+    ui.tasks().notify_with(wake_notifier());
 
     let app = Rc::new(RefCell::new(ui));
     let untuk_frame = app.clone();
@@ -243,8 +295,14 @@ pub fn jalankan(
         // The same sentence for bitmaps: without it every `Command::Image`
         // draws nothing, so the icons on the layout page would simply be gone.
         .images(silka_widgets::active_images().shared())
+        .on_native_event(move |event| {
+            window_uploads.window_event(event.winit_event());
+            NativeFlow::Continue
+        })
         .on_frame(move |ctx| {
+            uploads.choose_if_asked(ctx.native());
             let mut ui = untuk_frame.borrow_mut();
+            uploads.accept(&ui);
             ui.resize(ctx.size());
 
             // The window announces the OS appearance; the gallery decides.
@@ -301,12 +359,12 @@ fn solo_view(cx: &BuildCtx, halaman: Halaman) -> View {
     halaman.view(cx)
 }
 
-/// The whole shell: top bar, sidebar, content.
+/// The whole shell: a full-height sidebar beside toolbar, page and status bar.
 ///
 /// The root scope reads the **theme** (every piece of chrome is made of
 /// tokens, so a preset change genuinely does rebuild all of it) but not the
 /// selected page — that lives one level down, so switching pages rebuilds the
-/// sidebar and the content area only (§2.5).
+/// chrome that names the page and the content area only (§2.5).
 fn kerangka(cx: &BuildCtx, awal: Halaman) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
@@ -317,32 +375,44 @@ fn kerangka(cx: &BuildCtx, awal: Halaman) -> View {
 
     let halaman = use_signal(|| awal);
 
-    let badan = row([sisi(halaman), isi(halaman)])
-        // The sidebar is as tall as the window, not as tall as its buttons.
-        .cross(CrossAlign::Stretch);
+    let body = column([
+        toolbar(halaman),
+        divider().into(),
+        isi(halaman),
+        divider().into(),
+        status_bar(halaman),
+    ])
+    .cross(CrossAlign::Stretch);
 
-    column([bilah_atas(), View::from(expanded(badan))])
+    row([sisi(halaman), View::from(expanded(body))])
+        // The sidebar is as tall as the window, not as tall as its rows.
         .cross(CrossAlign::Stretch)
-        .background(t.color.background)
+        .background(content_background(&t))
         .into()
 }
 
-/// The top bar: brand on the reading-start side, switchers on the other.
+/// A segmented control at toolbar size.
+fn segments(t: &Theme, item: impl IntoIterator<Item = &'static str>, height: ControlToken) -> Tabs {
+    tabs(item.into_iter().map(tab))
+        .variant(TabsVariant::Segmented)
+        .style(TabsStyle::toolbar(t, height))
+}
+
+/// The toolbar: sidebar toggle and page name at the start, the two switchers
+/// that change how everything looks at the end.
 ///
 /// Its own component, so flipping a switcher does not rebuild the page that
 /// happens to be open — only the bar and whatever actually reads the theme.
-fn bilah_atas() -> View {
-    component("bilah-atas", move |cx| {
+fn toolbar(halaman: Signal<Halaman>) -> View {
+    component("bilah-top", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
         let tema_sig: Signal<Theme> = cx.expect_env();
         let mode: Signal<ModeTampilan> = cx.expect_env();
-        let gerak: Signal<GerakDikurangi> = cx.expect_env();
-        let kerapatan: Signal<Kerapatan> = cx.expect_env();
+        let folded: Signal<SidebarFolded> = cx.expect_env();
+        let inset: WindowButtonsInset = cx.expect_env();
 
-        let preset_aktif = usize::from(t.preset == Preset::Tailwind);
-        let pemilih_preset = tabs([tab("Cupertino"), tab("Tailwind")])
-            .variant(TabsVariant::Segmented)
-            .selected(preset_aktif)
+        let preset_picker = segments(&t, ["Cupertino", "Tailwind"], ControlToken::Md)
+            .selected(usize::from(t.preset == Preset::Tailwind))
             .label(NAMA_PRESET)
             .on_select(move |i| {
                 let preset = if i == 0 {
@@ -353,25 +423,80 @@ fn bilah_atas() -> View {
                 tema_sig.update(|t| *t = t.with_preset(preset));
             });
 
-        let pemilih_tampilan = tabs(ModeTampilan::SEMUA.map(|m| tab(m.judul())))
-            .variant(TabsVariant::Segmented)
-            .selected(mode.get().indeks())
-            .label(NAMA_TAMPILAN)
-            .on_select(move |i| {
-                let m = ModeTampilan::SEMUA[i];
-                mode.set(m);
-                // Applied here as well as in the frame callback so the
-                // switcher also works in a headless test, where there is no
-                // window to announce anything.
-                if let Some(a) = m.appearance() {
-                    tema_sig.update(|t| *t = t.with_appearance(a));
-                }
-            });
+        let appearance_picker = segments(
+            &t,
+            ModeTampilan::SEMUA.map(ModeTampilan::judul),
+            ControlToken::Md,
+        )
+        .selected(mode.get().indeks())
+        .label(NAMA_TAMPILAN)
+        .on_select(move |i| {
+            let m = ModeTampilan::SEMUA[i];
+            mode.set(m);
+            // Applied here as well as in the frame callback so the
+            // switcher also works in a headless test, where there is no
+            // window to announce anything.
+            if let Some(a) = m.appearance() {
+                tema_sig.update(|t| *t = t.with_appearance(a));
+            }
+        });
 
-        let kerapatan_aktif = usize::from(t.density == Density::Compact);
-        let pemilih_kerapatan = tabs([tab("Comfortable"), tab("Compact")])
-            .variant(TabsVariant::Segmented)
-            .selected(kerapatan_aktif)
+        // With the sidebar folded away the traffic lights sit on this bar, so
+        // it has to make room for them itself.
+        let awal = if folded.get().0 {
+            inset.0.max(t.space(1.0))
+        } else {
+            t.space(1.0)
+        };
+
+        let isi = row([
+            icon_button(IconName::Menu, FOLD_LABEL)
+                .variant(ButtonVariant::Ghost)
+                .md()
+                .toggled(!folded.get().0)
+                .on_press(move || folded.update(|s| s.0 = !s.0))
+                .into(),
+            text(halaman.get().judul())
+                .size(t.typography.headline.size)
+                .weight(FontWeight::SEMIBOLD)
+                .tracking(t.typography.headline.tracking)
+                .color(t.color.label)
+                .single_line()
+                .into(),
+            // The spacer that pushes the switchers to the far side; it is a
+            // flex child with zero size, so the layout engine owns the gap
+            // rather than a hand-computed number.
+            View::from(spacer()),
+            View::from(preset_picker),
+            View::from(appearance_picker),
+        ])
+        .spacing(t.space(2.0))
+        .cross(CrossAlign::Center)
+        .padding(Insets {
+            right: t.space(4.0),
+            left: awal,
+            ..Insets::ZERO
+        });
+
+        constrained(
+            BoxConstraints::new(0.0, f32::INFINITY, TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT),
+            isi,
+        )
+        .into()
+    })
+}
+
+/// The status bar: where you are in the catalogue, and the two settings that
+/// are set once and then left alone.
+fn status_bar(halaman: Signal<Halaman>) -> View {
+    component("status-bar", move |cx| {
+        let t: Theme = cx.expect_env::<Signal<Theme>>().get();
+        let tema_sig: Signal<Theme> = cx.expect_env();
+        let gerak: Signal<GerakDikurangi> = cx.expect_env();
+        let kerapatan: Signal<Kerapatan> = cx.expect_env();
+
+        let density_picker = segments(&t, ["Comfortable", "Compact"], ControlToken::Sm)
+            .selected(usize::from(t.density == Density::Compact))
             .label(NAMA_KERAPATAN)
             .on_select(move |i| {
                 let k = if i == 0 {
@@ -389,49 +514,47 @@ fn bilah_atas() -> View {
         // The switch only writes the signal; the animation driver itself is
         // flipped by the frame callback, because `set_motion` belongs to the
         // runtime and a view callback may only touch signals (§2.5).
+        let mut style = SwitchStyle::from_theme(&t);
+        // The bar is one small control tall in either density, so the switch
+        // is sized to that here rather than taken from the density.
+        let height = t.control_of(ControlToken::Sm);
+        style.track = Size::new(height + t.space(3.0), height - t.space(1.0));
+        style.pill.style = CornerStyle::Arc;
+        style.min_target = height;
         let sakelar_gerak = switch(NAMA_GERAK)
             .on(gerak.get().0)
+            .style(style)
             .on_change(move |v| gerak.set(GerakDikurangi(v)));
 
         row([
-            text(MEREK)
-                .size(t.typography.headline.size)
-                .weight(FontWeight::BOLD)
-                .tracking(t.typography.headline.tracking)
-                .color(t.color.label)
-                .single_line()
-                .into(),
-            text("Gallery")
-                .size(t.typography.headline.size)
-                .color(t.color.tertiary_label)
-                .single_line()
-                .into(),
-            // The spacer that pushes the switchers to the far side; it is a
-            // flex child with zero size, so the layout engine owns the gap
-            // rather than a hand-computed number.
+            text(format!(
+                "{} components  ·  {}",
+                Halaman::SEMUA.len(),
+                halaman.get().kelompok().judul()
+            ))
+            .size(t.typography.subheadline.size)
+            .color(t.color.secondary_label)
+            .single_line()
+            .into(),
             View::from(spacer()),
-            View::from(pemilih_preset),
-            View::from(pemilih_tampilan),
-            View::from(pemilih_kerapatan),
+            View::from(density_picker),
             View::from(sakelar_gerak),
         ])
-        .spacing(t.space(3.0))
+        .spacing(t.space(4.0))
         .cross(CrossAlign::Center)
-        .padding(Insets::symmetric(t.space(4.0), t.space(2.0)))
-        .background(t.color.surface)
-        .border(t.space(0.25), t.color.separator)
+        .padding(Insets::symmetric(t.space(4.0), t.space(1.0)))
         .into()
     })
 }
 
-/// The navigation sidebar: one button per catalogue entry, grouped by tier.
-///
-/// The selected entry is a `primary` button and the rest are `ghost` — the
-/// same trick a source list uses, without inventing a widget for it.
+/// The navigation sidebar: one row per catalogue entry, grouped by tier.
 fn sisi(halaman: Signal<Halaman>) -> View {
     component("navigasi", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
+        let folded: Signal<SidebarFolded> = cx.expect_env();
+        let inset: WindowButtonsInset = cx.expect_env();
         let aktif = halaman.get();
+        let style = SidebarStyle::source_list(&t);
 
         let mut anak: Vec<View> = Vec::with_capacity(Halaman::SEMUA.len() + Kelompok::SEMUA.len());
         for kelompok in Kelompok::SEMUA {
@@ -442,45 +565,73 @@ fn sisi(halaman: Signal<Halaman>) -> View {
             if isi_kelompok.is_empty() {
                 continue;
             }
+            // The caption sits closer to its own rows than to the group above.
+            let top = if anak.is_empty() { 1.0 } else { 4.0 };
             anak.push(
-                text(kelompok.judul())
-                    .size(t.typography.caption1.size)
-                    .weight(FontWeight::SEMIBOLD)
-                    .tracking(t.typography.caption1.tracking)
-                    .color(t.color.tertiary_label)
-                    .single_line()
+                row([sidebar_section(kelompok.judul()).color(t.color.secondary_label)])
+                    .padding(Insets {
+                        top: t.space(top),
+                        bottom: t.space(1.0),
+                        ..Insets::symmetric(t.space(2.5), 0.0)
+                    })
                     .into(),
             );
             for h in isi_kelompok {
-                let variant = if h == aktif {
-                    ButtonVariant::Primary
-                } else {
-                    ButtonVariant::Ghost
-                };
                 anak.push(
-                    button_variant(h.judul(), variant)
+                    sidebar_item(h.judul())
                         .key(h.slug())
+                        .style(style)
+                        .selected(h == aktif)
                         .on_press(move || halaman.set(h))
                         .into(),
                 );
             }
         }
 
-        let daftar = column(anak)
-            .spacing(t.space(1.0))
-            .cross(CrossAlign::Stretch)
-            .padding(Insets::all(t.space(3.0)));
+        // Level with the toolbar, so the hairline under it lines up with
+        // nothing being out of place on this side.
+        let kepala = constrained(
+            BoxConstraints::new(0.0, f32::INFINITY, TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT),
+            row([
+                text(MEREK)
+                    .size(t.typography.headline.size)
+                    .weight(FontWeight::SEMIBOLD)
+                    .tracking(t.typography.headline.tracking)
+                    .color(t.color.label)
+                    .single_line(),
+                text("Gallery")
+                    .size(t.typography.headline.size)
+                    .color(t.color.tertiary_label)
+                    .single_line(),
+            ])
+            .spacing(t.space(1.5))
+            .cross(CrossAlign::Center)
+            .padding(Insets {
+                left: inset.0.max(t.space(4.5)),
+                ..Insets::ZERO
+            }),
+        );
 
-        constrained(
-            // A fixed width, free height: the height comes from the row above,
-            // and the scroll axis must be bounded (the same rule as Flutter's).
-            BoxConstraints::new(t.space(LEBAR_SISI), t.space(LEBAR_SISI), 0.0, f32::INFINITY),
-            scroll_view(daftar)
-                .label(NAMA_SISI)
-                .background(t.color.surface),
-        )
+        let daftar = column(anak).cross(CrossAlign::Stretch).padding(Insets {
+            bottom: t.space(3.0),
+            ..Insets::symmetric(t.space(2.0), 0.0)
+        });
+
+        sidebar([
+            View::from(kepala),
+            View::from(expanded(scroll_view(daftar))),
+        ])
+        .style(style)
+        .width(sidebar_width(&t))
+        .collapsed(folded.get().0)
+        .label(NAMA_SISI)
         .into()
     })
+}
+
+/// The sidebar's expanded width in logical points.
+fn sidebar_width(t: &Theme) -> f32 {
+    t.typography.body_size * SIDEBAR_EM
 }
 
 /// The content area: the page that is currently selected.
@@ -511,6 +662,7 @@ mod tests {
     use super::*;
     use silka_core::access::AccessRole;
     use silka_core::input::{Event, PointerButton, PointerEvent, PointerPhase};
+    use silka_core::tree::NodeId;
     use silka_paint::{Point, Rect, Size};
     use silka_theme::ControlToken;
     use std::time::Duration;
@@ -562,13 +714,13 @@ mod tests {
         let label: Vec<&str> = pohon
             .entries()
             .iter()
-            .filter(|e| e.node.role == AccessRole::Button)
+            .filter(|e| e.node.role == AccessRole::ListItem)
             .filter_map(|e| e.node.label.as_deref())
             .collect();
         for h in Halaman::SEMUA {
             assert!(
                 label.contains(&h.judul()),
-                "komponen '{}' tidak punya tombol navigasi — galeri yang tidak \
+                "komponen '{}' tidak punya baris navigasi — galeri yang tidak \
                  mendaftarkan komponennya adalah galeri yang bohong",
                 h.judul()
             );
@@ -602,11 +754,15 @@ mod tests {
 
     #[test]
     fn pemilih_preset_mengganti_token_seluruh_aplikasi() {
-        let mut ui = ui(Theme::cupertino(Appearance::Light));
-        assert!(menggambar_latar(
-            &ui,
-            Theme::cupertino(Appearance::Light).color.background
-        ));
+        // Dark, because that is where the two presets' content planes differ:
+        // in light both are plain white and the colour would prove nothing.
+        let cupertino = content_background(&Theme::cupertino(Appearance::Dark));
+        let tailwind = content_background(&Theme::tailwind(Appearance::Dark));
+        assert_ne!(cupertino, tailwind);
+
+        let mut ui = ui(tema());
+        assert!(menggambar_latar(&ui, cupertino));
+        assert!(!menggambar_latar(&ui, tailwind));
 
         let tab_tailwind = kotak(&ui, "Tailwind");
         klik(&mut ui, tab_tailwind.center());
@@ -614,7 +770,7 @@ mod tests {
         let tema: Signal<Theme> = ui.env().expect("Signal<Theme>");
         assert_eq!(tema.get().preset, Preset::Tailwind);
         assert!(
-            menggambar_latar(&ui, Theme::tailwind(Appearance::Light).color.background),
+            menggambar_latar(&ui, tailwind),
             "latar belakang harus ikut preset, bukan menempel di nilai lama"
         );
     }
@@ -656,58 +812,53 @@ mod tests {
     #[test]
     fn sakelar_gerak_mengubah_driver_animasi() {
         let mut ui = ui(tema());
-        let sakelar = kotak(&ui, NAMA_GERAK);
-        klik(&mut ui, sakelar.center());
+        let toggle = kotak(&ui, NAMA_GERAK);
+        klik(&mut ui, toggle.center());
 
         let gerak: Signal<GerakDikurangi> = ui.env().expect("Signal<GerakDikurangi>");
-        assert!(gerak.get().0, "sakelar tidak menulis signal gerak");
+        assert!(gerak.get().0, "toggle tidak menulis signal gerak");
     }
 
     /// The density picker changes the **theme the shell serves**, and the
-    /// change is visible in geometry — a control on the open page is shorter
-    /// under Compact. A signal write that never reached the theme would pass
-    /// the picker and fail this.
+    /// change is visible in geometry — a sidebar row grows under Comfortable. A
+    /// signal write that never reached the theme would pass the picker and fail
+    /// this.
     #[test]
-    fn pemilih_kerapatan_mengubah_tinggi_kontrol() {
-        // Comfortable first: the theme ships with it, so nothing else can be
-        // the cause of the second measurement.
+    fn density_picker_changes_row_height() {
         let mut ui = ui(tema());
-        let tombol = kotak(&ui, NAMA_SISI);
-        let tinggi_nyaman = tombol.size.height;
-        assert!(
-            tinggi_nyaman > 0.0,
-            "halaman depan tidak menggambar apa pun"
+        let baris = Halaman::Primitif.judul();
+        let compact = tema().with_density(Density::Compact);
+        let comfortable = tema().with_density(Density::Comfortable);
+
+        // The gallery opens compact, whatever density the theme came with.
+        assert_eq!(
+            kotak(&ui, baris).size.height,
+            compact.control_of(ControlToken::Md)
         );
 
-        let pilih = kotak(&ui, NAMA_KERAPATAN);
-        // Click each **segment's own center** rather than an inset from the
-        // whole control's edge: the segmented tabs are two equal segments, and
-        // an 8pt inset from the left edge lands on the "Comfortable" tab only
-        // if the control is wider than 16pt — true, but the segment center is
-        // the point that is correct by construction.
-        klik(
-            &mut ui,
-            Point::new(pilih.min_x() + pilih.size.width * 0.75, pilih.center().y),
-        );
-
-        let kerapatan: Signal<Kerapatan> = ui.env().expect("Signal<Kerapatan>");
-        assert_eq!(kerapatan.get(), Kerapatan(Density::Compact));
-        let t = ui.env::<Signal<Theme>>().expect("Signal<Theme>").get();
-        assert_eq!(t.density, Density::Compact);
-        // And the theme's numbers moved with it — measured, not assumed.
-        assert!(
-            t.control_of(ControlToken::Md) < tema().control_of(ControlToken::Md),
-            "compact tidak mengubah tinggi kontrol"
-        );
-
-        // Back to Comfortable: the picker is reversible.
-        klik(
-            &mut ui,
-            Point::new(pilih.min_x() + pilih.size.width * 0.25, pilih.center().y),
-        );
-        let t = ui.env::<Signal<Theme>>().expect("Signal<Theme>").get();
-        assert_eq!(t.density, Density::Comfortable);
-        let _ = tinggi_nyaman; // documented above; kept for the narrative
+        // Click each **segment's own center**: the segments are equal, so the
+        // quarter points are correct by construction. The control is measured
+        // again each time, because density moves the status bar it sits in.
+        for (position, density, tema) in [
+            (0.25, Density::Comfortable, comfortable),
+            (0.75, Density::Compact, compact),
+        ] {
+            let picker = kotak(&ui, NAMA_KERAPATAN);
+            klik(
+                &mut ui,
+                Point::new(
+                    picker.min_x() + picker.size.width * position,
+                    picker.center().y,
+                ),
+            );
+            let signal: Signal<Kerapatan> = ui.env().expect("Signal<Kerapatan>");
+            assert_eq!(signal.get(), Kerapatan(density));
+            assert_eq!(
+                kotak(&ui, baris).size.height,
+                tema.control_of(ControlToken::Md),
+                "row height did not follow {density:?}"
+            );
+        }
     }
 
     #[test]
@@ -726,69 +877,65 @@ mod tests {
     // -- layout: the shell has to be *arranged*, not merely present ---------
 
     #[test]
-    fn kerangka_tersusun_bilah_atas_sidebar_lalu_isi() {
+    fn full_height_sidebar_sits_beside_toolbar_content_and_status_bar() {
         let t = tema();
         let mut ui = ui(t);
 
         let sisi = kotak(&ui, NAMA_SISI);
         let preset = kotak(&ui, NAMA_PRESET);
+        let appearance = kotak(&ui, NAMA_TAMPILAN);
+        let kerapatan = kotak(&ui, NAMA_KERAPATAN);
+        let gerak = kotak(&ui, NAMA_GERAK);
 
-        // The sidebar hugs the reading-start edge and keeps the width the
-        // catalogue was laid out for.
+        // The sidebar hugs the reading-start edge, keeps the width the
+        // catalogue was laid out for, and runs the whole height of the window —
+        // on macOS the traffic lights sit on it.
         assert_eq!(sisi.min_x(), 0.0, "sidebar tidak menempel di tepi kiri");
+        assert_eq!(
+            sisi.min_y(),
+            0.0,
+            "the sidebar does not start at the top edge"
+        );
         assert!(
-            (sisi.size.width - t.space(LEBAR_SISI)).abs() < 0.5,
+            (sisi.size.width - sidebar_width(&t)).abs() < 0.5,
             "lebar sidebar {} bukan {}",
             sisi.size.width,
-            t.space(LEBAR_SISI)
+            sidebar_width(&t)
         );
-        // …and it is as tall as what is left of the window, not as tall as its
-        // buttons.
         assert!(
             sisi.max_y() >= VIEWPORT.height - 0.5,
-            "sidebar berhenti di {} padahal jendela setinggi {}",
+            "sidebar berhenti di {} padahal window setinggi {}",
             sisi.max_y(),
             VIEWPORT.height
         );
 
-        // The top bar really is above the body, and its switchers sit on the
-        // far side of the window.
-        assert!(
-            preset.max_y() <= sisi.min_y() + 0.5,
-            "pemilih preset ({}) tidak berada di atas sidebar ({})",
-            preset.max_y(),
-            sisi.min_y()
-        );
-        // The far side of the bar holds four controls now (preset, view,
-        // density, motion). The exact threshold would re-measure the top bar
-        // here, which is this test's job — so the assertion is relative: the
-        // preset switcher starts on the right of the window's horizontal
-        // midpoint *minus* what the added density picker visibly costs. The
-        // real invariant that matters is ordering, checked next.
-        assert!(
-            preset.min_x() > VIEWPORT.width * 0.3,
-            "pemilih preset seharusnya di sisi kanan bilah, bukan di {}",
-            preset.min_x()
-        );
-        // Ordering: preset, view, density, motion — start edges never go
-        // backwards, and every one of them stays on the right half.
-        let tampilan = kotak(&ui, NAMA_TAMPILAN);
-        let kerapatan = kotak(&ui, NAMA_KERAPATAN);
-        let gerak = kotak(&ui, NAMA_GERAK);
-        for (nama, kiri, kanan) in [
-            ("preset", &preset, &tampilan),
-            ("tampilan", &tampilan, &kerapatan),
-            ("kerapatan", &kerapatan, &gerak),
-        ] {
+        // Toolbar: beside the sidebar, inside its band, preset before view, and
+        // pushed to the far side.
+        for (nama, k) in [("preset", preset), ("appearance", appearance)] {
             assert!(
-                kanan.min_x() > kiri.min_x(),
-                "{kanan:?} harus di kanan {nama}: {kiri:?}"
+                k.min_x() > VIEWPORT.width * 0.5,
+                "{nama} slid to the left: {k:?}"
             );
             assert!(
-                kanan.min_x() > VIEWPORT.width * 0.25,
-                "{nama} melorot ke kiri: {kanan:?}"
+                k.min_y() >= 0.0 && k.max_y() <= TITLE_BAR_HEIGHT,
+                "{nama} left the toolbar: {k:?}"
             );
         }
+        assert!(appearance.min_x() >= preset.max_x());
+        assert!(appearance.max_x() <= VIEWPORT.width);
+
+        // Status bar: along the bottom edge, density before motion.
+        for (nama, k) in [("kerapatan", kerapatan), ("gerak", gerak)] {
+            assert!(
+                k.min_x() > sisi.max_x() && k.max_x() <= VIEWPORT.width,
+                "{nama} left the content column: {k:?}"
+            );
+            assert!(
+                k.min_y() > VIEWPORT.height - TITLE_BAR_HEIGHT && k.max_y() <= VIEWPORT.height,
+                "{nama} is not in the status bar: {k:?}"
+            );
+        }
+        assert!(gerak.min_x() >= kerapatan.max_x());
 
         // Every navigation button lives inside the sidebar — the arrangement
         // no unit test would notice if the row above collapsed.
@@ -812,8 +959,8 @@ mod tests {
             sisi.max_x()
         );
         assert!(
-            tambah.min_y() >= preset.max_y() - 0.5,
-            "isi halaman menimpa bilah atas"
+            tambah.min_y() >= TITLE_BAR_HEIGHT && tambah.max_y() <= kerapatan.min_y(),
+            "page content overlaps the toolbar or status bar: {tambah:?}"
         );
     }
 
@@ -903,6 +1050,62 @@ mod tests {
         assert_ne!(h1, h2, "mode gelap tidak mengubah satu piksel pun");
     }
 
+    /// Run the springs until nothing moves, then take one more frame.
+    fn settle(ui: &mut AppRuntime) {
+        // A clock of its own: the loop runs far faster than real time.
+        let mut now = std::time::Instant::now();
+        for _ in 0..240 {
+            now += Duration::from_millis(8);
+            let _ = ui.animate_at(now, maju);
+            ui.frame();
+        }
+    }
+
+    /// Folding the sidebar gives its width to the page, and unfolding brings it
+    /// back — with the traffic lights' space moving onto the toolbar meanwhile.
+    #[test]
+    fn sidebar_folds_and_unfolds() {
+        const INSET: f32 = 80.0;
+        let mut ui = aplikasi(tema(), Halaman::AWAL, false)
+            .with_env(|_| WindowButtonsInset(INSET))
+            .sized(VIEWPORT.width, VIEWPORT.height);
+        ui.frame();
+        let toggle = kotak(&ui, FOLD_LABEL);
+        assert!(toggle.min_x() >= sidebar_width(&tema()));
+
+        klik(&mut ui, toggle.center());
+        settle(&mut ui);
+        let folded = kotak(&ui, FOLD_LABEL);
+        assert!(
+            (folded.min_x() - INSET).abs() < 0.5,
+            "the fold button covers the traffic lights or did not move: {folded:?}"
+        );
+
+        klik(&mut ui, folded.center());
+        settle(&mut ui);
+        assert_eq!(kotak(&ui, FOLD_LABEL), toggle);
+    }
+
+    /// The toolbar names the page, so the page does not say it twice; on its
+    /// own it does.
+    #[test]
+    fn page_title_is_shown_once() {
+        let count = |solo| {
+            let mut ui =
+                aplikasi(tema(), Halaman::Tombol, solo).sized(VIEWPORT.width, VIEWPORT.height);
+            ui.frame();
+            ui.access_tree()
+                .entries()
+                .iter()
+                .filter(|e| e.node.role != AccessRole::ListItem)
+                .filter(|e| e.node.label.as_deref() == Some(Halaman::Tombol.judul()))
+                .count()
+        };
+        // Toolbar title, plus the scroll container that carries the same name.
+        assert_eq!(count(false), 2);
+        assert_eq!(count(true), 1);
+    }
+
     #[test]
     fn solo_tidak_membawa_kerangka() {
         let mut ui =
@@ -912,5 +1115,35 @@ mod tests {
             !ada_label(&ui, NAMA_SISI),
             "mode solo seharusnya tanpa sidebar"
         );
+    }
+
+    /// The cost of opening a page, as a count rather than a time: a page nested
+    /// a level deeper must not multiply the layout work of everything inside it.
+    #[test]
+    fn no_page_lays_its_nodes_out_over_and_over() {
+        fn walk(tree: &RenderTree, id: NodeId, nodes: &mut u32, runs: &mut u32) {
+            *nodes += 1;
+            *runs += tree.layout_count(id);
+            for child in tree.children(id) {
+                walk(tree, *child, nodes, runs);
+            }
+        }
+        for page in Halaman::SEMUA {
+            // A runtime owns its thread's signals, so each page gets a thread.
+            let (nodes, runs) = std::thread::spawn(move || {
+                let mut ui = aplikasi(tema(), page, false).sized(VIEWPORT.width, VIEWPORT.height);
+                ui.frame();
+                let (mut nodes, mut runs) = (0, 0);
+                walk(ui.tree(), ui.tree().root(), &mut nodes, &mut runs);
+                (nodes, runs)
+            })
+            .join()
+            .expect("the page builds");
+            assert!(
+                runs <= nodes * 25,
+                "{}: {runs} layouts for {nodes} nodes",
+                page.slug()
+            );
+        }
     }
 }

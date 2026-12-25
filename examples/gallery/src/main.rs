@@ -76,6 +76,7 @@ pub mod counter;
 pub mod date_picker;
 pub mod dialog;
 pub mod drawer;
+pub mod file_upload;
 pub mod hover_card;
 pub mod jangkar;
 pub mod kepala;
@@ -131,8 +132,8 @@ fn main() -> Result<(), PlatformError> {
     install_fonts(&fonts);
 
     let mut config = window("silka — Gallery")
-        .size(1280.0, 860.0)
-        .min_size(720.0, 520.0)
+        .size(1200.0, 750.0)
+        .min_size(840.0, 520.0)
         .preset(opsi.preset);
 
     config = match opsi.appearance {

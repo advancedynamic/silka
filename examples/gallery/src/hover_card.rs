@@ -96,6 +96,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let terbuka = atas_sebutan.get() || atas_panel.get();
 
     let isi = kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

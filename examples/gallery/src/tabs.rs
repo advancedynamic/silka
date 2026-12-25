@@ -28,7 +28,6 @@ use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{CrossAlign, MainAlign};
 use silka_core::view::{column, View};
 use silka_paint::Insets;
-use silka_text::FontWeight;
 use silka_theme::Theme;
 use silka_widgets::tabs::{tab, tabs, TabsVariant};
 use silka_widgets::{active_fonts, text};
@@ -62,33 +61,21 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let terpilih = use_signal(|| 0usize);
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                // Negative tracking at large sizes — an SF habit (§3.6).
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Three variants, one engine, and the same single signal behind \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Three variants, one engine, and the same single signal behind \
                  all three. Click, or Tab and then ←/→: the indicator glides on \
                  a spring that can be retargeted mid-flight.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(120.0)),
         ),
         deretan(terpilih),
         panel(terpilih),
     ])
-    .spacing(t.space(6.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
@@ -130,8 +117,10 @@ fn deretan(terpilih: Signal<usize>) -> View {
             View::from(underline),
             View::from(enclosed),
         ])
-        .spacing(t.space(6.0))
-        .cross(CrossAlign::Center)
+        // Each row carries hit target that is not drawn, which already
+        // separates it from the next.
+        .spacing(t.space(2.0))
+        .cross(CrossAlign::Start)
         .into()
     })
 }

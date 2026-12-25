@@ -83,7 +83,7 @@ use silka_core::tree::{
 use silka_core::view::{column, expanded, row, Builder, View, ViewNode};
 use silka_paint::{Color, Corners, Insets, Layer, Point, Quad, Rect, Size};
 use silka_text::FontWeight;
-use silka_theme::{SpaceToken, Theme};
+use silka_theme::{Appearance, ControlToken, SpaceToken, Theme};
 
 use crate::button::MIN_HIT_TARGET;
 use crate::fonts::Fonts;
@@ -228,6 +228,57 @@ impl SidebarStyle {
             section_size: theme.typography.footnote.size,
             focus_ring: FocusRing::new(theme.space(0.5), theme.color.focus_ring),
         }
+    }
+
+    /// The source-list look of a desktop window: dense rows, the chosen one
+    /// filled with the accent, on the plane beside [`content_background`].
+    ///
+    /// A row here is content rather than a control (see `silka_theme::control`),
+    /// so it follows the control token instead of the 44pt hit target.
+    ///
+    /// ```
+    /// use silka_theme::{Appearance, ControlToken, Theme};
+    /// use silka_widgets::sidebar::{content_background, SidebarStyle};
+    ///
+    /// for appearance in [Appearance::Light, Appearance::Dark] {
+    ///     let theme = Theme::cupertino(appearance);
+    ///     let style = SidebarStyle::source_list(&theme);
+    ///     assert_eq!(style.row_height, theme.control_of(ControlToken::Md));
+    ///     assert_ne!(style.background, content_background(&theme));
+    /// }
+    /// ```
+    pub fn source_list(theme: &Theme) -> Self {
+        Self {
+            background: sidebar_background(theme),
+            padding: Insets::all(0.0),
+            row_spacing: 0.0,
+            row_height: theme.control_of(ControlToken::Md),
+            row_corners: theme.corners(theme.radius.sm),
+            row_padding: Insets::symmetric(theme.space(2.5), 0.0),
+            selected: theme.color.accent,
+            selected_label: theme.color.on_accent,
+            ..Self::from_theme(theme)
+        }
+    }
+}
+
+/// The plane a source list is painted on.
+///
+/// Always a step away from [`content_background`]: in light the sidebar is the
+/// greyer of the two, in dark the lighter one, which is how a macOS source list
+/// reads.
+pub fn sidebar_background(theme: &Theme) -> Color {
+    match theme.appearance {
+        Appearance::Light => theme.color.surface_sunken,
+        Appearance::Dark => theme.color.surface,
+    }
+}
+
+/// The plane the title bar, the content and the status bar of a window share.
+pub fn content_background(theme: &Theme) -> Color {
+    match theme.appearance {
+        Appearance::Light => theme.color.surface,
+        Appearance::Dark => theme.color.background,
     }
 }
 
@@ -785,11 +836,11 @@ impl RenderNode for SidebarBox {
         true
     }
 
-    fn is_relayout_boundary(&self) -> bool {
-        // The panel's width is its own decision, never its content's, so a
-        // sidebar animating shut never forces the window to relayout (§3.4).
-        true
-    }
+    // Deliberately **not** a relayout boundary. The panel's width is its own
+    // decision, but whatever sits beside it needs that width: with the walk
+    // stopped here, a collapse would slide the content out and leave the empty
+    // column behind. Changes *inside* the panel still stop at its content,
+    // which is laid out through `layout_child_boundary` (§3.4).
 
     fn focus_policy(&self) -> FocusPolicy {
         if self.is_hidden() {
@@ -1484,6 +1535,43 @@ mod tests {
         let s = tree.node_ref::<SidebarBox>(id).expect("node");
         assert!(!s.is_animating());
         assert_eq!(s.current_width(), 0.0);
+    }
+
+    #[test]
+    fn collapsing_gives_its_width_to_the_neighbour() {
+        use silka_core::view::{expanded, fixed, row};
+
+        let fonts = Fonts::bundled_only();
+        let t = theme();
+        let arrange = |collapsed: bool| {
+            row([
+                View::from(nav(&fonts, &t).collapsed(collapsed)),
+                View::from(expanded(fixed(10.0, 10.0).key("neighbour"))),
+            ])
+        };
+        let mut tree = RenderTree::new();
+        reconcile(&mut tree, arrange(false));
+        tree.layout(BoxConstraints::tight(BOX));
+        let id = panel_id(&tree);
+        let neighbour = tree.children(tree.parent(id).expect("the row"))[1];
+        assert_eq!(tree.bounds(neighbour).min_x(), SIDEBAR_WIDTH);
+
+        advance(
+            &mut tree,
+            &Tick::manual(Duration::from_millis(8), Motion::Full),
+        );
+        reconcile(&mut tree, arrange(true));
+        tree.layout(BoxConstraints::tight(BOX));
+        // Frame by frame: only the spring moves here, so the neighbour follows
+        // purely because the panel's own mark reaches the row.
+        for _ in 0..240 {
+            advance(
+                &mut tree,
+                &Tick::manual(Duration::from_millis(8), Motion::Full),
+            );
+            tree.layout(BoxConstraints::tight(BOX));
+        }
+        assert_eq!(tree.bounds(neighbour).min_x(), 0.0);
     }
 
     #[test]

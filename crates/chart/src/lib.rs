@@ -105,12 +105,14 @@ pub mod stroke;
 pub mod style;
 pub mod ticks;
 pub mod tooltip;
+pub mod treemap;
 pub mod view;
 
 pub use date::Date;
 pub use format::{Locale, NumberFormat};
 pub use model::{
-    BarLayout, ChartData, ChartKind, ChartSpec, Orientation, PlotGeometry, Series, Tick, XKind,
+    BarLayout, ChartData, ChartKind, ChartSpec, GaugeZone, Orientation, PlotGeometry, Series, Tick,
+    XKind,
 };
 pub use motion::{advance, is_animating, settle};
 pub use node::ChartBox;
@@ -122,8 +124,11 @@ pub use tooltip::{
     tooltip, tooltip_in, tooltip_overlay, tooltip_overlay_in, ChartHover, HoverEntry,
 };
 pub use view::{
-    area_chart, area_chart_in, bar_chart, bar_chart_in, line_chart, line_chart_in, sparkline,
-    sparkline_in, ChartBuilder, ChartProps,
+    area_chart, area_chart_in, bar_chart, bar_chart_in, bins, candlestick_chart,
+    candlestick_chart_in, donut_chart, donut_chart_in, gauge_chart, gauge_chart_in, heatmap_chart,
+    heatmap_chart_in, histogram, histogram_in, line_chart, line_chart_in, scatter_chart,
+    scatter_chart_in, sparkline, sparkline_in, treemap_chart, treemap_chart_in, Bin, Candle,
+    ChartBuilder, ChartProps,
 };
 
 /// Compiles and runs every Rust example in this crate's `README.md`.

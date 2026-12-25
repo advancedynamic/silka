@@ -94,6 +94,8 @@ pub struct ChartStyle {
     pub label: Color,
     /// Title text style.
     pub title_text: TextStyle,
+    /// The one number a gauge is about.
+    pub figure_text: TextStyle,
     /// Legend label text style.
     pub legend_text: TextStyle,
     /// The empty state's color.
@@ -106,6 +108,8 @@ pub struct ChartStyle {
     pub line_width: f32,
     /// Data point marker diameter.
     pub marker_size: f32,
+    /// Radius of the largest dot in a bubble chart.
+    pub bubble_radius: f32,
     /// The corner geometry of a bar's end.
     pub bar_corners: Corners,
     /// The gap kept between stacked segments so the eye reads them as separate.
@@ -168,12 +172,14 @@ impl ChartStyle {
             tick_text: text_style(caption, FontWeight::REGULAR),
             label: theme.color.label,
             title_text: text_style(theme.typography.headline, FontWeight::SEMIBOLD),
+            figure_text: text_style(theme.typography.title1, FontWeight::SEMIBOLD),
             legend_text: text_style(footnote, FontWeight::MEDIUM),
             empty_label: theme.color.tertiary_label,
             empty_text: text_style(body, FontWeight::REGULAR),
 
             line_width: theme.space(0.5),
             marker_size: theme.space(1.5),
+            bubble_radius: theme.space(4.5),
             // Bar ends are rounded by a *small* radius: a fully rounded end
             // shortens the bar visually, and a bar's length is its value.
             bar_corners: theme.corners_of(silka_theme::RadiusToken::Sm),
@@ -192,6 +198,20 @@ impl ChartStyle {
             title_gap: theme.space(2.0),
             padding: theme.space(1.0),
         }
+    }
+
+    /// A magnitude as a color: `t` from 0 (faint) to 1 (the full hue).
+    ///
+    /// One hue against the surface, so more always means further from the page,
+    /// in light and in dark.
+    pub fn ramp(&self, t: f32) -> Color {
+        let t = if t.is_finite() {
+            t.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.segment_gap_color
+            .lerp(self.palette.slot(0), 0.18 + 0.82 * t)
     }
 
     /// The color of series `index`, honouring an explicit override.

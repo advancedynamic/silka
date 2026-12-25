@@ -32,7 +32,10 @@ use silka_core::view::{column, expanded, row, View};
 use silka_platform::{headless_app, PlatformError, WindowConfig};
 use silka_theme::{Appearance, Theme};
 use silka_widgets::menu::MenuState;
-use silka_widgets::{active_fonts, overlay_layer, scroll_view, text, Fonts, TreeState};
+use silka_widgets::sidebar::content_background;
+use silka_widgets::{
+    active_fonts, overlay_layer, scroll_view, text, Fonts, TreeState, TITLE_BAR_HEIGHT,
+};
 
 use crate::kit;
 use crate::nav::{self, Page};
@@ -121,7 +124,9 @@ pub fn run(
     fonts: Fonts,
     start: Page,
 ) -> Result<(), PlatformError> {
-    let ui = app(theme, start);
+    let config = config.unified_titlebar(TITLE_BAR_HEIGHT);
+    let inset = config.window_buttons_inset();
+    let ui = app(theme, start).with_env(move |_| inset);
 
     // Read the handles out **before** the runtime moves into the closures:
     // afterwards it lives behind a `RefCell` the frame callback borrows.
@@ -227,15 +232,13 @@ fn shell(cx: &BuildCtx) -> View {
 
     let bar = topbar::top_bar(&t, page.get(), menu_state, last_action, toggle);
 
-    let body = row([
-        nav::sidebar(nav_state, page),
-        View::from(expanded(content(nav_state, page))),
-    ])
-    .cross(CrossAlign::Stretch);
+    let main = column([bar.view, View::from(expanded(content(nav_state, page)))])
+        .cross(CrossAlign::Stretch);
 
-    let content = column([bar.view, View::from(expanded(body))])
+    // The sidebar is as tall as the window, with the bar beside it.
+    let content = row([nav::sidebar(nav_state, page), View::from(expanded(main))])
         .cross(CrossAlign::Stretch)
-        .background(t.color.background);
+        .background(content_background(&t));
 
     // Content first, floating panels after: the order written here **is** the
     // stacking order, and not one panel computes its own position.

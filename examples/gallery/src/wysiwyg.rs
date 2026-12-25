@@ -32,7 +32,6 @@ use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
 use silka_core::view::{column, constrained, View};
 use silka_paint::Insets;
-use silka_text::FontWeight;
 use silka_theme::Theme;
 use silka_widgets::wysiwyg::{
     decode, link_dialog, toolbar, wysiwyg, Block, BlockKind, Document, EditorCommand, EditorHandle,
@@ -118,25 +117,14 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .on_close(move || tautan_terbuka.set(false));
 
     let isi = column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Select part of a word and press ⌘B: the style span splits exactly \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Select part of a word and press ⌘B: the style span splits exactly \
                  there. Press ⌘Z after deleting a selection that crosses blocks \
                  — a heading becomes a heading again, a bullet a bullet again. \
                  ⌘K inserts a link; typing inside a link does not widen it.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(LEBAR)),
         ),
         bar.view(),
         editor(
@@ -152,10 +140,10 @@ pub fn halaman(cx: &BuildCtx) -> View {
         ),
         gema(keadaan, naskah),
     ])
-    .spacing(t.space(3.0))
+    .spacing(t.space(4.0))
     .main(MainAlign::Start)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(6.0)));
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)));
 
     // Both the dropdown's popup and the link modal live in the **one** overlay
     // layer, exactly as `KOMPONEN.md` rule #3 demands: this page computes no

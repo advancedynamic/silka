@@ -25,11 +25,16 @@ use std::rc::Rc;
 use silka_core::app::component;
 use silka_core::signals::Signal;
 use silka_core::tree::CrossAlign;
-use silka_core::view::{column, expanded, row, View};
+use silka_core::view::{column, expanded, pad, row, View};
 use silka_paint::Insets;
+use silka_platform::WindowButtonsInset;
 use silka_text::FontWeight;
-use silka_theme::{RadiusToken, Theme};
-use silka_widgets::{text, text_field, tree, Expansion, TreeKey, TreeNode, TreeRow, TreeState};
+use silka_theme::{ControlToken, Theme};
+use silka_widgets::sidebar::sidebar_background;
+use silka_widgets::{
+    text, text_field, title_bar, title_bar_text, tree, Expansion, TreeKey, TreeNode, TreeRow,
+    TreeState,
+};
 
 use crate::app::Ui;
 use crate::state::{Index, Store};
@@ -43,9 +48,9 @@ pub const SEARCH_LABEL: &str = "Search notes";
 /// What the outline says when a search found nothing.
 pub const NO_MATCHES: &str = "No notes match";
 
-/// The row height — a full hit target, so the rows are touchable and the
-/// keyboard focus ring has room.
-const ROW: f32 = 32.0;
+/// The row height while searching: a title and the sentence it was found in.
+/// Two lines of text, which density leaves alone.
+const RESULT_ROW: f32 = 34.0;
 
 // ---------------------------------------------------------------------------
 // The visible shape
@@ -269,12 +274,15 @@ pub fn view(store: Store, chrome: Ui) -> View {
             move |parent| source_shape.children(parent),
             move |r| note_row(&theme, &row_shape, r),
         )
-        .row_extent(ROW)
+        .source_list()
+        .row_extent(if shape.is_searching() {
+            RESULT_ROW
+        } else {
+            t.control_of(ControlToken::Md)
+        })
         .indent(t.space(3.0))
         .guides(t.space(0.25))
-        .row_corners(t.corners_of(RadiusToken::Md))
         .label(OUTLINE_LABEL)
-        .background(t.color.surface)
         .data_version(shape.version)
         .empty(move || {
             View::from(
@@ -291,12 +299,21 @@ pub fn view(store: Store, chrome: Ui) -> View {
         .on_activate(move |key| store.open_note(key));
 
         column([
-            View::from(row([View::from(expanded(field))]).padding(Insets::all(t.space(2.0)))),
-            View::from(expanded(outline_view)),
+            title_bar(
+                cx.expect_env::<WindowButtonsInset>().0,
+                [title_bar_text("Notes")],
+            ),
+            View::from(
+                row([View::from(expanded(field))]).padding(Insets::symmetric(t.space(2.0), 0.0)),
+            ),
+            View::from(expanded(pad(
+                Insets::symmetric(t.space(2.0), 0.0),
+                outline_view,
+            ))),
             footer(&t, &shape, store.index.with(Index::is_ready)),
         ])
         .cross(CrossAlign::Stretch)
-        .background(t.color.surface)
+        .background(sidebar_background(&t))
         .into()
     })
 }
@@ -306,7 +323,12 @@ fn note_row(t: &Theme, shape: &Rc<Outline>, r: &TreeRow) -> View {
     let (weight, color) = if r.expandable {
         (FontWeight::SEMIBOLD, t.color.secondary_label)
     } else {
-        (FontWeight::MEDIUM, t.color.label)
+        (FontWeight::REGULAR, t.color.label)
+    };
+    let (color, detail_color) = if r.selected {
+        (t.color.on_accent, t.color.on_accent)
+    } else {
+        (color, t.color.tertiary_label)
     };
     let title = View::from(
         text(r.label.to_string())
@@ -322,7 +344,7 @@ fn note_row(t: &Theme, shape: &Rc<Outline>, r: &TreeRow) -> View {
             View::from(
                 text(snippet.to_string())
                     .size(t.typography.caption1.size)
-                    .color(t.color.tertiary_label)
+                    .color(detail_color)
                     .single_line(),
             ),
         ])

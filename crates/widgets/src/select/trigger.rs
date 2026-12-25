@@ -89,6 +89,9 @@ pub struct SelectTriggerStyle {
     pub min_width: f32,
     /// Minimum height of the box — the HIG hit target.
     pub min_height: f32,
+    /// Height actually drawn, centred in the box; `None` fills it. See
+    /// [`Theme::drawn_height_of`](silka_theme::Theme::drawn_height_of).
+    pub drawn_height: Option<f32>,
 }
 
 impl SelectTriggerStyle {
@@ -169,6 +172,9 @@ pub struct SelectTrigger {
     /// 0 = triangle points down, 1 = points up.
     open_t: SpringValue<f32>,
 
+    /// The popup was just asked for and its anchor is still in window
+    /// coordinates.
+    anchor_pending: bool,
     hovered: bool,
     pressed: bool,
     focused: bool,
@@ -199,6 +205,7 @@ impl SelectTrigger {
             disabled: props.disabled,
             focus: props.focus,
             on_intent: props.on_intent.clone(),
+            anchor_pending: false,
             hovered: false,
             pressed: false,
             focused: false,
@@ -319,6 +326,22 @@ impl SelectTrigger {
         }
     }
 
+    /// Ask for the popup, and for its anchor to be corrected by the frame pass.
+    fn request_open(&mut self, bounds: Rect) {
+        self.anchor_pending = true;
+        self.kirim(SelectIntent::Open(self.anchor_box(bounds)));
+    }
+
+    /// Publish the anchor in layer coordinates, once per opening.
+    pub(crate) fn take_pending_anchor(&mut self) -> bool {
+        std::mem::take(&mut self.anchor_pending)
+    }
+
+    /// Send the anchor the frame pass worked out.
+    pub(crate) fn send_anchor(&mut self, rect: Rect) {
+        self.kirim(SelectIntent::Anchor(rect));
+    }
+
     /// Move the highlight `delta` steps, clamped to the valid range.
     ///
     /// The highlight is also kept on the node, not merely sent out: two arrow
@@ -366,6 +389,11 @@ impl SelectTrigger {
             return cari_awalan(&self.options, &self.ketikan);
         }
         None
+    }
+
+    /// The popup hangs from the drawn control, not from its hit target.
+    fn anchor_box(&self, bounds: Rect) -> Rect {
+        crate::button::drawn_rect(bounds, self.style.drawn_height)
     }
 
     /// The indicator triangle's rect in local coordinates.
@@ -437,7 +465,7 @@ impl RenderNode for SelectTrigger {
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        let bounds = ctx.local_bounds();
+        let bounds = crate::button::drawn_rect(ctx.local_bounds(), self.style.drawn_height);
         let bg = self.bg.position();
         let border = self.style.border_for(self.disabled);
         let ada_border = self.style.border_width > 0.0 && border.a > 0.0;
@@ -571,15 +599,14 @@ impl RenderNode for SelectTrigger {
                         // Retarget first, then send: the handler is free to
                         // rebuild this node right away.
                         self.retarget();
-                        let niat = if self.open {
-                            SelectIntent::Close
+                        if self.open {
+                            self.kirim(SelectIntent::Close);
                         } else {
                             // The trigger's global rect = the popup's anchor.
                             // A node never knows its own position within the
                             // layout, but the input layer does (`EventCtx`).
-                            SelectIntent::Open(ctx.bounds())
-                        };
-                        self.kirim(niat);
+                            self.request_open(ctx.bounds());
+                        }
                     }
                 }
                 PointerPhase::Cancel if self.pressed => self.pressed = false,
@@ -601,7 +628,7 @@ impl RenderNode for SelectTrigger {
                             self.kirim(SelectIntent::Commit(self.highlight));
                         } else {
                             self.retarget();
-                            self.kirim(SelectIntent::Open(ctx.bounds()));
+                            self.request_open(ctx.bounds());
                         }
                     }
                     KeyCode::Named(NamedKey::ArrowDown) if polos => {
@@ -609,7 +636,7 @@ impl RenderNode for SelectTrigger {
                         if self.open {
                             self.geser_sorotan(1);
                         } else {
-                            self.kirim(SelectIntent::Open(ctx.bounds()));
+                            self.request_open(ctx.bounds());
                         }
                     }
                     KeyCode::Named(NamedKey::ArrowUp) if polos => {
@@ -617,7 +644,7 @@ impl RenderNode for SelectTrigger {
                         if self.open {
                             self.geser_sorotan(-1);
                         } else {
-                            self.kirim(SelectIntent::Open(ctx.bounds()));
+                            self.request_open(ctx.bounds());
                         }
                     }
                     KeyCode::Named(NamedKey::Home) if self.open && polos => {
@@ -720,6 +747,14 @@ impl ViewNode for SelectTriggerProps {
         let keadaan_berubah =
             n.style != self.style || n.open != self.open || n.disabled != self.disabled;
         if n.style != self.style {
+            // Padding and minimum sizes are in here too, so a preset or density
+            // switch needs a relayout and not only a repaint.
+            if n.style.insets(false) != self.style.insets(false)
+                || n.style.min_width != self.style.min_width
+                || n.style.min_height != self.style.min_height
+            {
+                dirty |= Dirty::LAYOUT;
+            }
             n.style = self.style;
         }
         if n.open != self.open {

@@ -40,7 +40,7 @@ use silka_core::tree::{BoxConstraints, CrossAlign, LayoutCtx, MainAlign, RenderN
 use silka_core::view::{
     column, constrained, draggable, draggable_area, expanded, row, Builder, View, ViewNode,
 };
-use silka_paint::{Point, Size};
+use silka_paint::{CornerRadii, Corners, Point, Size};
 use silka_theme::{ColorToken, FontToken, RadiusToken, ShadowToken, SpaceToken, Theme};
 use silka_widgets::overlay::{
     overlay, Align, Anchor, Barrier, Dismiss, OverlayBuilder, Placement, Side,
@@ -452,6 +452,7 @@ fn titlebar(t: &Theme, state: Signal<Mdi>, f: &Frame, active: bool, lit: bool) -
     let id = f.id;
     let title = f.title.clone();
 
+    let frame_corners = t.corners_of(RadiusToken::Lg);
     let bar = row([
         traffic::lights(t, state, f, active, lit),
         View::from(expanded(
@@ -482,7 +483,17 @@ fn titlebar(t: &Theme, state: Signal<Mdi>, f: &Frame, active: bool, lit: bool) -
         ColorToken::SurfaceHover
     } else {
         ColorToken::Surface
-    });
+    })
+    // The window does not clip its content, so the bar follows the frame's top
+    // corners itself.
+    .rounded_raw(Corners::new(
+        CornerRadii {
+            bottom_left: 0.0,
+            bottom_right: 0.0,
+            ..frame_corners.radii
+        },
+        frame_corners.style,
+    ));
 
     // The whole bar is the drag surface; the buttons sit inside it and are
     // offered the pointer first, because they are deeper in the hit path.

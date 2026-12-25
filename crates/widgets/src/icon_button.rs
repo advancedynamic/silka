@@ -337,6 +337,7 @@ impl IconButton {
     pub fn style(&self) -> ButtonStyle {
         ButtonStyle {
             corners: self.corners(),
+            drawn_square: true,
             ..self.variant.style(&self.theme, self.state)
         }
     }

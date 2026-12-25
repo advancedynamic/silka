@@ -119,6 +119,12 @@ pub struct TreeStyle {
     pub padding: f32,
     /// Keyboard focus ring around the active row.
     pub focus_ring: Option<FocusRing>,
+    /// The highlight glides from row to row; `false` puts it straight on the
+    /// next one.
+    ///
+    /// Off for a source list: its text changes colour with the selection, and a
+    /// highlight still on its way would leave that text on the wrong ground.
+    pub glide: bool,
 }
 
 /// A **blank** style: no color, no size, no indentation.
@@ -146,6 +152,7 @@ impl Default for TreeStyle {
             indent: 0.0,
             padding: 0.0,
             focus_ring: None,
+            glide: true,
         }
     }
 }
@@ -449,7 +456,7 @@ impl TreeBody {
         sebelum != self.posisi()
     }
 
-    fn posisi(&self) -> [f32; 6] {
+    pub(super) fn posisi(&self) -> [f32; 6] {
         [
             self.gap_progress.position(),
             self.sel_y.position(),
@@ -529,7 +536,7 @@ impl TreeBody {
         // A highlight that is only appearing does **not** glide in from the
         // last row: it fades in where it belongs. Only moves between rows
         // glide, and only while the highlight is already visible.
-        if self.sel_alpha.position() <= 0.0 || !animasi {
+        if self.sel_alpha.position() <= 0.0 || !animasi || !self.style.glide {
             self.sel_y.jump_to(y);
         } else {
             self.sel_y.set_target(y);
@@ -547,7 +554,7 @@ impl TreeBody {
             return;
         };
         let y = self.metrics().row_top(i);
-        if self.hover_alpha.position() <= 0.0 {
+        if self.hover_alpha.position() <= 0.0 || !self.style.glide {
             self.hover_y.jump_to(y);
         } else {
             self.hover_y.set_target(y);

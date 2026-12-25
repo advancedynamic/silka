@@ -30,7 +30,7 @@ use silka_core::signals::Signal;
 use silka_core::tree::{BoxConstraints, CrossAlign};
 use silka_core::view::{column, constrained, flexible, row, View};
 use silka_theme::Theme;
-use silka_widgets::{card_header, card_padded, divider, progress_bar, text, CardVariant};
+use silka_widgets::{card_header, card_padded, progress_bar, text, CardVariant};
 
 use crate::kit;
 use crate::sample::Point;
@@ -65,7 +65,7 @@ const CHART_STEPS: f32 = 44.0;
 /// A sparkline's height, in spacing steps.
 const SPARK_STEPS: f32 = 9.0;
 /// The narrowest a sparkline tile may get before the row wraps.
-const SPARK_MIN_STEPS: f32 = 26.0;
+const SPARK_MIN_STEPS: f32 = 34.0;
 /// The narrowest a stat tile may get before the row wraps.
 const TILE_MIN_STEPS: f32 = 34.0;
 
@@ -219,6 +219,7 @@ fn memory_card(
 
     let children: Vec<View> = vec![
         card_header(MEMORY_CARD)
+            .flush()
             .subtitle(if history.is_empty() {
                 WAITING.to_string()
             } else {
@@ -270,6 +271,7 @@ fn cpu_card(t: &Theme, history: &crate::sample::History, points: &[Point]) -> Vi
 
     let children: Vec<View> = vec![
         card_header(CPU_CARD)
+            .flush()
             .subtitle(match history.latest() {
                 None => WAITING.to_string(),
                 Some(point) => format!(
@@ -293,7 +295,7 @@ fn cores_card(
     let count = history.core_count();
     if count == 0 {
         let children: Vec<View> = vec![
-            card_header(CORES_HEADER).into(),
+            card_header(CORES_HEADER).flush().into(),
             text(WAITING)
                 .size(t.typography.body_size)
                 .color(t.color.tertiary_label)
@@ -337,9 +339,9 @@ fn cores_card(
 
     let children: Vec<View> = vec![
         card_header(CORES_HEADER)
+            .flush()
             .subtitle(format!("{count} cores"))
             .into(),
-        View::from(divider()),
         row(cells)
             .wrap()
             .gap(t.space(3.0), t.space(2.0))

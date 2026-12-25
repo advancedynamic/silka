@@ -28,9 +28,9 @@ use silka_core::signals::Signal;
 use silka_core::tree::{NodeId, RenderTree};
 use silka_core::view::View;
 use silka_platform::{headless_app, PlatformError, WindowConfig};
-use silka_theme::Theme;
+use silka_theme::{Density, Theme};
 use silka_widgets::menu::MenuState;
-use silka_widgets::{active_fonts, overlay_layer, Fonts};
+use silka_widgets::{active_fonts, overlay_layer, Fonts, TITLE_BAR_HEIGHT};
 
 use crate::desktop;
 use crate::frame::FrameShell;
@@ -143,7 +143,8 @@ fn enclosing_frame(tree: &RenderTree, node: NodeId) -> Option<String> {
 /// Shared by the window and by the tests, so a test can never exercise a
 /// different application than the one that ships.
 pub fn app(theme: Theme, state: Mdi) -> AppRuntime {
-    headless_app(theme, shell)
+    // Compact: a desktop window, drawn at the size of the native ones beside it.
+    headless_app(theme.with_density(Density::Compact), shell)
         .with_env(move |rt| rt.signal(state.clone()))
         .with_env(|rt| rt.signal(MenuState::new()))
         .with_env(|rt| rt.signal(LastFocus::default()))
@@ -159,7 +160,7 @@ pub fn shell(cx: &BuildCtx) -> View {
     let state: Signal<Mdi> = cx.expect_env();
     let menu_state: Signal<MenuState> = cx.expect_env();
 
-    let (body, panels) = desktop::surface(&t, state, menu_state);
+    let (body, panels) = desktop::surface(&t, cx.expect_env(), state, menu_state);
     let mut layer = overlay_layer(desktop::with_commands(state, body));
     for panel in panels {
         layer = layer.overlay(panel);
@@ -174,7 +175,9 @@ pub fn run(
     fonts: Fonts,
     state: Mdi,
 ) -> Result<(), PlatformError> {
-    let ui = app(theme, state);
+    let config = config.unified_titlebar(TITLE_BAR_HEIGHT);
+    let inset = config.window_buttons_inset();
+    let ui = app(theme, state).with_env(move |_| inset);
 
     // Read the handles out before the runtime moves into the closures.
     let mdi = ui

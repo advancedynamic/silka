@@ -1155,3 +1155,48 @@ fn cincin_fokus_hanya_digambar_saat_node_memegang_fokus() {
     tree.settle_motion();
     assert_eq!(kotak_bergaris(&mut tree), 1, "cincin fokus muncul");
 }
+
+/// Scheduling a frame is not enough: the frame lays out and repaints only what
+/// is marked, so a request has to reach the node that made it.
+#[test]
+fn a_layout_request_from_an_event_reaches_the_node() {
+    #[derive(Debug, Default)]
+    struct Grows {
+        width: f32,
+    }
+    impl RenderNode for Grows {
+        fn layout(&mut self, _ctx: &mut LayoutCtx<'_>, c: BoxConstraints) -> Size {
+            c.constrain(Size::new(20.0 + self.width, 20.0))
+        }
+        fn access(&self, node: &mut AccessNode) {
+            node.role = AccessRole::Container;
+        }
+        fn hit_behavior(&self) -> HitBehavior {
+            HitBehavior::Opaque
+        }
+        fn event(&mut self, ctx: &mut EventCtx<'_>, event: &Event) {
+            if matches!(event, Event::Pointer(p) if p.phase == PointerPhase::Down) {
+                self.width += 10.0;
+                ctx.request_layout();
+            }
+        }
+    }
+
+    let mut tree = RenderTree::new();
+    let root = tree.root();
+    let node = tree.insert_child(
+        root,
+        0,
+        None,
+        std::any::TypeId::of::<Grows>(),
+        Box::new(Grows::default()),
+    );
+    let window = BoxConstraints::loose(Size::new(100.0, 100.0));
+    tree.perform_layout(window);
+    assert_eq!(tree.size(node).width, 20.0);
+
+    let press = InputRouter::new().dispatch(&mut tree, &tekan(Point::new(5.0, 5.0), ms(0)));
+    assert_eq!(press.click_count, 1);
+    tree.perform_layout(window);
+    assert_eq!(tree.size(node).width, 30.0);
+}

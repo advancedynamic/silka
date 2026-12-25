@@ -106,7 +106,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
             });
         });
 
-    overlay_layer(konten(&t, &p_tempo, &p_rapat, tempo))
+    overlay_layer(konten(cx, &t, &p_tempo, &p_rapat, tempo))
         // Fields first, panels after: the order written here **is** the
         // stacking order.
         .overlay(p_tempo.panel())
@@ -116,12 +116,14 @@ pub fn halaman(cx: &BuildCtx) -> View {
 
 /// The page behind the panels: two labelled fields and the summary line.
 fn konten(
+    cx: &BuildCtx,
     t: &Theme,
     tempo: &DatePicker,
     rapat: &DatePicker,
     nilai: Signal<DatePickerState>,
 ) -> View {
     kepala::halaman(
+        cx,
         t,
         JUDUL,
         KETERANGAN,

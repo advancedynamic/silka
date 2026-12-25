@@ -64,34 +64,22 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let terkirim = use_signal(|| 0u32);
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                // Negative tracking at large sizes — an SF habit (§3.6).
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Type a long sentence: the text wraps to the width rather than \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Type a long sentence: the text wraps to the width rather than \
                  scrolling sideways. Hold the down arrow past a short line — \
                  the caret returns to the same column (the goal column). Enter \
                  opens a new line, ⌘Enter sends.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(LEBAR)),
         ),
         formulir(&t, catatan, terkirim),
         gema(catatan, terkirim),
     ])
-    .spacing(t.space(5.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 

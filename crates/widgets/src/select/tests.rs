@@ -880,3 +880,64 @@ fn daftar_panjang_dibatasi_tingginya_dan_bisa_digulir() {
         "baris tersorot {terakhir:?} keluar dari panel {panel:?}"
     );
 }
+
+/// A layer that does not start at the window's origin — a page beside a
+/// sidebar. The popup must hang from the trigger, not from the trigger's window
+/// position measured from the layer's corner.
+#[test]
+fn anchor_is_sent_in_layer_coordinates_not_window_ones() {
+    use silka_core::view::{fixed, row};
+
+    let fonts = Fonts::bundled_only();
+    let t = tema();
+    let intents: Rc<RefCell<Vec<SelectIntent>>> = Rc::default();
+    let sink = intents.clone();
+    let s =
+        select_uji(&fonts, &t, SelectState::new()).on_intent(move |i| sink.borrow_mut().push(i));
+    let mut tree = pohon(row([View::from(fixed(120.0, 10.0)), halaman(&s)]));
+    let id = pemicu(&tree);
+    let trigger = tree.bounds(id);
+    assert_eq!(trigger.min_x(), 120.0);
+
+    klik(&mut InputRouter::new(), &mut tree, trigger.center());
+    crate::advance(
+        &mut tree,
+        &Tick::manual(Duration::from_millis(8), Motion::Full),
+    );
+
+    let mut state = SelectState::new();
+    for i in intents.borrow().iter() {
+        state.apply(*i, OPSI.len(), OPSI.len());
+    }
+    assert!(state.open);
+    assert_eq!(
+        state.anchor,
+        Anchor::Rect(Rect::new(
+            0.0,
+            trigger.min_y(),
+            trigger.size.width,
+            trigger.size.height
+        ))
+    );
+}
+
+/// Swapping the preset must resize the trigger and the open rows, exactly as
+/// if the page had been built in the new preset.
+#[test]
+fn a_preset_switch_lays_the_select_out_again() {
+    let fonts = Fonts::bundled_only();
+    let mut state = SelectState::with_selected(1);
+    state.open = true;
+    let page = |t: &Theme| halaman(&select_uji(&fonts, t, state));
+    let sizes = |tree: &RenderTree| {
+        let mut out = vec![tree.size(pemicu(tree))];
+        out.extend(baris(tree).iter().map(|id| tree.size(*id)));
+        out
+    };
+
+    let after = Theme::tailwind(Appearance::Dark);
+    let mut tree = pohon(page(&tema()));
+    reconcile(&mut tree, page(&after));
+    tree.perform_layout(BoxConstraints::tight(RUANG));
+    assert_eq!(sizes(&tree), sizes(&pohon(page(&after))));
+}

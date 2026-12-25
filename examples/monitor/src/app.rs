@@ -46,12 +46,15 @@ use silka_core::app::{component, AppRuntime, BuildCtx, ScaleFactor};
 use silka_core::scheduler::Dirty;
 use silka_core::signals::Signal;
 use silka_core::tree::{CrossAlign, RenderTree};
-use silka_core::view::{column, expanded, row, View};
-use silka_platform::{headless_app, wake_notifier, PlatformError, WindowConfig};
-use silka_theme::Theme;
+use silka_core::view::{column, expanded, View};
+use silka_platform::{
+    headless_app, wake_notifier, PlatformError, WindowButtonsInset, WindowConfig,
+};
+use silka_theme::{Density, Theme};
+use silka_widgets::sidebar::content_background;
 use silka_widgets::{
-    active_fonts, badge, button_variant, card_padded, scroll_view, segment, segmented_control,
-    spacer_flex, ButtonVariant, Fonts,
+    active_fonts, badge, button_variant, divider, scroll_view, segment, segmented_control,
+    spacer_flex, title_bar, title_bar_text, ButtonVariant, Fonts, TITLE_BAR_HEIGHT,
 };
 
 use crate::kit;
@@ -138,7 +141,8 @@ pub fn advance(monitor: &Monitor, tree: &mut RenderTree, tick: &Tick) -> Dirty {
 /// that ships is a test of something nobody uses.
 pub fn app(theme: Theme, start: Page, source_label: impl Into<String>) -> AppRuntime {
     let source_label = SourceLabel(source_label.into());
-    headless_app(theme, shell)
+    // Compact: a desktop window, drawn at the size of the native ones beside it.
+    headless_app(theme.with_density(Density::Compact), shell)
         .with_env(move |rt| rt.signal(start))
         // A plain value rather than a signal: the label is decided once, at
         // startup, and a signal for something that never changes is a
@@ -155,7 +159,9 @@ pub fn run(
     mut source: Box<dyn Source + Send>,
     start: Page,
 ) -> Result<(), PlatformError> {
-    let ui = app(theme, start, source.describe());
+    let config = config.unified_titlebar(TITLE_BAR_HEIGHT);
+    let inset = config.window_buttons_inset();
+    let ui = app(theme, start, source.describe()).with_env(move |_| inset);
 
     // Read the handles out **before** the runtime moves into the closures:
     // afterwards it lives behind a `RefCell` the frame callback borrows.
@@ -282,10 +288,11 @@ fn shell(cx: &BuildCtx) -> View {
 
     column([
         status_bar(cx, &t, page, &monitor),
+        divider().into(),
         View::from(expanded(content(page))),
     ])
     .cross(CrossAlign::Stretch)
-    .background(t.color.background)
+    .background(content_background(&t))
     .into()
 }
 
@@ -310,25 +317,23 @@ fn status_bar(cx: &BuildCtx, t: &Theme, page: Signal<Page>, monitor: &Monitor) -
         (PAUSED_BADGE, silka_widgets::BadgeTone::Neutral)
     };
 
-    let bar: View = row([
-        column([kit::page_title(t, TITLE), kit::subtitle(t, &label.0)])
-            .spacing(t.space(0.5))
-            .cross(CrossAlign::Start)
+    let inset: WindowButtonsInset = cx.expect_env();
+    title_bar(
+        inset.0,
+        [
+            title_bar_text(TITLE),
+            kit::subtitle(t, &label.0),
+            View::from(spacer_flex(1.0)),
+            switcher.into(),
+            badge(badge_text).tone(tone).soft().dot(true).into(),
+            button_variant(
+                if running { PAUSE } else { RESUME },
+                ButtonVariant::Secondary,
+            )
+            .on_press(move || toggle.toggle_running())
             .into(),
-        View::from(spacer_flex(1.0)),
-        switcher.into(),
-        badge(badge_text).tone(tone).soft().dot(true).into(),
-        button_variant(
-            if running { PAUSE } else { RESUME },
-            ButtonVariant::Secondary,
-        )
-        .on_press(move || toggle.toggle_running())
-        .into(),
-    ])
-    .spacing(t.space(3.0))
-    .cross(CrossAlign::Center)
-    .into();
-    card_padded(vec![bar]).into()
+        ],
+    )
 }
 
 /// The content area.
@@ -354,7 +359,7 @@ fn content(page: Signal<Page>) -> View {
             Page::Processes => column([View::from(expanded(inner))])
                 .cross(CrossAlign::Stretch)
                 .p_6()
-                .background(t.color.background)
+                .background(content_background(&t))
                 .into(),
             // The overview is the opposite: its height is whatever its cards
             // add up to, and the scroll view is what makes that fit in a
@@ -363,7 +368,7 @@ fn content(page: Signal<Page>) -> View {
                 column([inner])
                     .cross(CrossAlign::Stretch)
                     .p_6()
-                    .background(t.color.background),
+                    .background(content_background(&t)),
             )
             .label(current.title())
             .into(),

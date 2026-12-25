@@ -16,7 +16,7 @@
 
 use silka_core::app::{component, BuildCtx};
 use silka_core::signals::{use_signal, Signal};
-use silka_core::tree::{CrossAlign, MainAlign};
+use silka_core::tree::CrossAlign;
 use silka_core::view::{column, row, View};
 use silka_theme::Theme;
 use silka_widgets::{button, button_variant, progress_bar, progress_circle, ButtonVariant};
@@ -68,6 +68,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let tersambung = use_signal(|| false);
 
     kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,
@@ -123,11 +124,10 @@ fn kendali(t: &Theme, nilai: Signal<f32>, tersambung: Signal<bool>) -> View {
             ),
         ])
         .spacing(t.space(3.0))
-        .main(MainAlign::Center)
         .cross(CrossAlign::Center)
         .wrap(),
     )])
-    .cross(CrossAlign::Center)
+    .cross(CrossAlign::Start)
     .into()
 }
 

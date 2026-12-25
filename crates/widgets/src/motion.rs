@@ -301,6 +301,18 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
             .node_mut_ref::<SelectTrigger>(id)
             .map(|s| (s.advance(tick), s.is_animating()));
         if let Some((bergeser, bergerak)) = pemicu {
+            // A popup asked for since the last frame: only the tree can say
+            // where the trigger is inside its overlay layer.
+            if tree
+                .node_mut_ref::<SelectTrigger>(id)
+                .is_some_and(SelectTrigger::take_pending_anchor)
+            {
+                let anchor =
+                    crate::overlay::drawn_part(tree, id, crate::menu::rect_lokal(tree, id));
+                if let Some(s) = tree.node_mut_ref::<SelectTrigger>(id) {
+                    s.send_anchor(anchor);
+                }
+            }
             if bergeser {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;

@@ -45,7 +45,6 @@ use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{CrossAlign, MainAlign};
 use silka_core::view::{column, row, View};
 use silka_paint::Insets;
-use silka_text::FontWeight;
 use silka_theme::Theme;
 use silka_widgets::{
     active_fonts, alert, button, button_variant, dialog, overlay_layer, text, ButtonOrder,
@@ -109,7 +108,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     };
     let tutup = move || buka.set(Buka::Tidak);
 
-    overlay_layer(konten(&t, buka, jawaban))
+    overlay_layer(konten(cx, &t, buka, jawaban))
         .overlay(
             dialog(JUDUL_SIMPAN)
                 .message(
@@ -145,26 +144,15 @@ pub fn halaman(cx: &BuildCtx) -> View {
 }
 
 /// The page content behind the dialog — inert while a modal is open.
-fn konten(t: &Theme, buka: Signal<Buka>, jawaban: Signal<String>) -> View {
+fn konten(cx: &BuildCtx, t: &Theme, buka: Signal<Buka>, jawaban: Signal<String>) -> View {
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "A modal with a dimmed backdrop, on the same overlay system \
+        crate::kepala::pembuka(
+            cx,
+            t,
+            JUDUL,
+            "A modal with a dimmed backdrop, on the same overlay system \
                  as popover and toast. The button order follows the OS \
                  convention; Esc cancels, Return runs the default button.",
-            )
-            .size(t.typography.body.size)
-            .line_height(t.typography.body.line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(120.0)),
         ),
         View::from(
             text(format!("Last answer: {}", jawaban.get()))
@@ -189,12 +177,10 @@ fn konten(t: &Theme, buka: Signal<Buka>, jawaban: Signal<String>) -> View {
             .wrap(),
         ),
     ])
-    .spacing(t.space(6.0))
-    // The alignment belongs to the layout engine, not to arithmetic on this
-    // page (§3.4).
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 

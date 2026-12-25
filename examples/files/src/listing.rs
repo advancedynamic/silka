@@ -23,7 +23,7 @@ use silka_core::view::{column, expanded, row, View};
 use silka_paint::Insets;
 use silka_text::FontWeight;
 use silka_theme::Theme;
-use silka_widgets::{icon, image, list, spacer, text, ImageFit, MIN_HIT_TARGET};
+use silka_widgets::{icon, image, list, spacer, text, ImageFit};
 
 use crate::entry::{timestamp, Entry, FileKind};
 use crate::state::Explorer;
@@ -40,10 +40,9 @@ pub const LOADING_LABEL: &str = "Reading folder…";
 
 /// One row's height.
 ///
-/// The HIG minimum hit target, which is also comfortably more than a
-/// thumbnail's 32 points plus its padding — so a row never has to grow and the
+/// A thumbnail and the air around it — so a row never has to grow and the
 /// virtualization can keep assuming a fixed extent.
-pub const ROW_EXTENT: f32 = MIN_HIT_TARGET;
+pub const ROW_EXTENT: f32 = THUMB_POINTS + 4.0;
 
 /// The folder contents.
 ///
@@ -77,6 +76,7 @@ pub fn listing() -> View {
             }
         })
         .item_extent(ROW_EXTENT)
+        .dense()
         .separators(t.space(0.25))
         .selectable(true)
         .label(LIST_LABEL)

@@ -176,6 +176,7 @@ pub struct TextFieldBox {
     padding: Insets,
     corners: Corners,
     min_height: f32,
+    drawn_height: Option<f32>,
     caret_width: f32,
     label: Option<String>,
     disabled: bool,
@@ -230,9 +231,43 @@ pub struct TextFieldBox {
     caret: Rect,
     selection: Vec<Rect>,
     preedit: Vec<Rect>,
+
+    // -- the sections at the two ends --
+    sections: Sections,
+    accept: Option<CharFilter>,
+    /// What the sections take off the text's box, on screen sides.
+    section_insets: Insets,
+}
+
+/// Which characters a field takes. Its own type because a bare function pointer
+/// has no dependable equality; two different answers here only cost an update.
+#[derive(Clone, Copy, Debug)]
+struct CharFilter(fn(char) -> bool);
+
+impl PartialEq for CharFilter {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 as usize == other.0 as usize
+    }
+}
+
+/// What sits at the ends of a field, inside its frame.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct Sections {
+    leading: bool,
+    trailing: bool,
+    /// The space between a section and the text.
+    gap: f32,
+    /// The hairline between a section and the text, when asked for.
+    divider: Option<(f32, Color)>,
 }
 
 impl TextFieldBox {
+    /// Height of the drawn frame when it is less than the box — see
+    /// [`Theme::drawn_height_of`](silka_theme::Theme::drawn_height_of).
+    pub fn drawn_height(&self) -> Option<f32> {
+        self.drawn_height
+    }
+
     /// The field's **committed** contents — without the preedit being composed.
     pub fn text(&self) -> &str {
         self.edit.text()
@@ -302,7 +337,9 @@ impl TextFieldBox {
 
     /// The content box: the node's box minus padding.
     fn kotak_isi(&self) -> Rect {
-        Rect::from_origin_size(Point::ZERO, self.size).deflate(self.padding)
+        Rect::from_origin_size(Point::ZERO, self.size)
+            .deflate(self.padding)
+            .deflate(self.section_insets)
     }
 
     /// Top edge of the text: a single line is always **vertically centered**,
@@ -584,6 +621,9 @@ impl TextFieldBox {
         if !self.bisa_sunting() || self.edit.text() == nilai {
             return false;
         }
+        if self.accept.is_some_and(|f| nilai.chars().any(|c| !f.0(c))) {
+            return false;
+        }
         self.edit.set_text(nilai.to_string());
         self.pastikan_bentuk();
         self.perbarui_geometri();
@@ -602,6 +642,19 @@ impl TextFieldBox {
         if self.edit.is_composing() {
             ctx.handled();
             return;
+        }
+
+        if let (Some(CharFilter(accept)), KeyCode::Character(c)) = (self.accept, &k.code) {
+            let shortcut = k.modifiers.contains(Modifiers::COMMAND);
+            let typed = k.text.as_deref();
+            let refused = match typed {
+                Some(text) => text.chars().any(|c| !accept(c)),
+                None => !accept(*c),
+            };
+            if !shortcut && refused {
+                ctx.handled();
+                return;
+            }
         }
 
         let shift = k.modifiers.contains(Modifiers::SHIFT);
@@ -663,7 +716,13 @@ impl TextFieldBox {
         let berubah = match e {
             ImeEvent::Enabled => false,
             ImeEvent::Preedit { text, cursor } => self.edit.set_preedit(text, *cursor),
-            ImeEvent::Commit(teks) => self.edit.commit(teks),
+            ImeEvent::Commit(text) => match self.accept {
+                Some(CharFilter(accept)) => {
+                    let kept: String = text.chars().filter(|c| accept(*c)).collect();
+                    self.edit.commit(&kept)
+                }
+                None => self.edit.commit(text),
+            },
             ImeEvent::Disabled => self.edit.clear_preedit(),
         };
         if !berubah {
@@ -764,13 +823,69 @@ impl RenderNode for TextFieldBox {
                 .map_or(0.0, |l| l.measure().content_size.width);
             isi + self.padding.horizontal() + self.caret_width
         };
+
+        // The sections first: the text gets whatever width they leave.
+        let s = self.sections;
+        let present = [s.leading, s.trailing];
+        let mut sizes = [Size::ZERO; 2];
+        let shown = sizes.iter_mut().zip(present).filter(|(_, on)| *on);
+        for (next, (size, _)) in shown.enumerate() {
+            if next < ctx.child_count() {
+                let child = ctx.child(next);
+                *size = ctx.layout_child(
+                    child,
+                    BoxConstraints::loose(Size::new(lebar, constraints.max_height)),
+                );
+            }
+        }
+        let taken = |i: usize| {
+            if present[i] {
+                sizes[i].width + s.gap
+            } else {
+                0.0
+            }
+        };
+        let (left, right) = if self.direction.is_rtl() {
+            (taken(1), taken(0))
+        } else {
+            (taken(0), taken(1))
+        };
+        self.section_insets = Insets {
+            top: 0.0,
+            right,
+            bottom: 0.0,
+            left,
+        };
+        let lebar = if constraints.max_width.is_finite() {
+            lebar
+        } else {
+            lebar + left + right
+        };
         self.size = constraints.constrain(Size::new(lebar, tinggi));
+        let mut next = 0;
+        for i in 0..2 {
+            if !present[i] || next >= ctx.child_count() {
+                continue;
+            }
+            // The leading section is on the left unless the document is RTL.
+            let on_left = (i == 0) != self.direction.is_rtl();
+            let x = if on_left {
+                self.padding.left
+            } else {
+                self.size.width - self.padding.right - sizes[i].width
+            };
+            let y = (self.size.height - sizes[i].height) * 0.5;
+            let child = ctx.child(next);
+            ctx.place_child(child, Point::new(x, y));
+            next += 1;
+        }
         self.perbarui_geometri();
         self.size
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        ctx.decorate(&self.dekorasi_aktif());
+        let bounds = crate::button::drawn_rect(ctx.local_bounds(), self.drawn_height);
+        ctx.decorate_rect(bounds, &self.dekorasi_aktif());
 
         // The focus ring **grows** with the spring: 0 at rest, full when
         // focused. Drawn outside the box so it never covers the contents (the
@@ -778,7 +893,7 @@ impl RenderNode for TextFieldBox {
         let fokus = self.focus_t.position().clamp(0.0, 1.0);
         if let Some(ring) = self.focus_ring.filter(|r| fokus > 0.0 && r.width > 0.0) {
             let tebal = ring.width * fokus;
-            let kotak = ctx.local_bounds().deflate(Insets::all(-tebal));
+            let kotak = bounds.deflate(Insets::all(-tebal));
             let corners = silka_paint::Corners::new(
                 silka_paint::CornerRadii::all(self.corners.radii.max() + tebal),
                 self.corners.style,
@@ -788,6 +903,27 @@ impl RenderNode for TextFieldBox {
                     .corners(corners)
                     .border(tebal, ring.color.with_alpha(ring.color.a * fokus)),
             );
+        }
+
+        if let Some((width, color)) = self.sections.divider {
+            let text = self.kotak_isi();
+            let half_gap = self.sections.gap * 0.5;
+            for (x, on) in [
+                (text.min_x() - half_gap, self.section_insets.left > 0.0),
+                (text.max_x() + half_gap, self.section_insets.right > 0.0),
+            ] {
+                if on {
+                    ctx.quad(
+                        Quad::new(Rect::new(
+                            x - width * 0.5,
+                            bounds.min_y(),
+                            width,
+                            bounds.size.height,
+                        ))
+                        .background(color),
+                    );
+                }
+            }
         }
 
         // The selection highlight goes **under** the text; its alpha follows
@@ -813,6 +949,7 @@ impl RenderNode for TextFieldBox {
         if self.focused && !self.disabled && self.edit.display_selection().is_collapsed() {
             ctx.quad(Quad::new(self.caret).background(self.caret_color));
         }
+        ctx.paint_children();
     }
 
     fn access(&self, node: &mut AccessNode) {
@@ -1005,6 +1142,7 @@ pub struct TextFieldProps {
     padding: Insets,
     corners: Corners,
     min_height: f32,
+    drawn_height: Option<f32>,
     caret_width: f32,
     label: Option<String>,
     disabled: bool,
@@ -1028,6 +1166,8 @@ pub struct TextFieldProps {
     on_submit: Option<TextCallback>,
     spring: Spring,
     frameless: bool,
+    sections: Sections,
+    accept: Option<CharFilter>,
 }
 
 impl ViewNode for TextFieldProps {
@@ -1040,6 +1180,7 @@ impl ViewNode for TextFieldProps {
             padding: self.padding,
             corners: self.corners,
             min_height: self.min_height,
+            drawn_height: self.drawn_height,
             caret_width: self.caret_width,
             label: self.label.clone(),
             disabled: self.disabled,
@@ -1078,6 +1219,9 @@ impl ViewNode for TextFieldProps {
             caret: Rect::default(),
             selection: Vec::new(),
             preedit: Vec::new(),
+            sections: self.sections,
+            accept: self.accept,
+            section_insets: Insets::all(0.0),
         })
     }
 
@@ -1108,13 +1252,20 @@ impl ViewNode for TextFieldProps {
         }
         if n.padding != self.padding
             || n.min_height != self.min_height
+            || n.drawn_height != self.drawn_height
             || n.caret_width != self.caret_width
         {
             n.padding = self.padding;
             n.min_height = self.min_height;
+            n.drawn_height = self.drawn_height;
             n.caret_width = self.caret_width;
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
+        if n.sections != self.sections {
+            n.sections = self.sections;
+            dirty |= Dirty::LAYOUT | Dirty::PAINT;
+        }
+        n.accept = self.accept;
         if n.corners != self.corners
             || n.color != self.color
             || n.placeholder_color != self.placeholder_color
@@ -1214,10 +1365,14 @@ impl ViewNode for TextFieldProps {
 /// # let _ = field;
 /// ```
 /// A Dart-style text field builder (§2.5).
-#[derive(Debug, Clone, PartialEq)]
 pub struct TextField {
     props: TextFieldProps,
     key: Option<Key>,
+    leading: Option<View>,
+    trailing: Option<View>,
+    affix_style: TextStyle,
+    affix_color: Color,
+    divider: (f32, Color),
 }
 
 /// A single-line text field — `text_field` (`KOMPONEN.md` Tier 2).
@@ -1296,6 +1451,7 @@ pub fn text_field_in(fonts: &Fonts, theme: &Theme, value: impl Into<String>) -> 
             min_height: t
                 .control_of(ControlToken::Md)
                 .max(t.hit_target_of(ControlToken::Md)),
+            drawn_height: t.drawn_height_of(ControlToken::Md),
             // As thin as the smallest spacing step: the HIG caret is a hairline,
             // not a slab.
             caret_width: t.space_of(SpaceToken::Px),
@@ -1319,8 +1475,21 @@ pub fn text_field_in(fonts: &Fonts, theme: &Theme, value: impl Into<String>) -> 
             on_submit: None,
             spring: Spring::snappy(),
             frameless: false,
+            sections: Sections {
+                gap: t.space(2.0),
+                ..Sections::default()
+            },
+            accept: None,
         },
         key: None,
+        leading: None,
+        trailing: None,
+        affix_style: TextStyle::new()
+            .size(t.typography.body_size)
+            .line_height(t.typography.body_line_height)
+            .single_line(),
+        affix_color: t.color.secondary_label,
+        divider: (t.space_of(SpaceToken::Px), t.color.separator),
     }
 }
 
@@ -1402,7 +1571,11 @@ impl TextField {
     /// Minimum height; defaults to the medium control token, clamped up by the
     /// [`MIN_HIT_TARGET`] floor (HIG).
     pub fn min_height(self, height: f32) -> Self {
-        self.map(move |x| x.min_height = height.max(0.0))
+        self.map(move |x| {
+            x.min_height = height.max(0.0);
+            // A height said out loud is the height that is drawn.
+            x.drawn_height = None;
+        })
     }
 
     /// The spring that drives the hover/focus transitions.
@@ -1428,9 +1601,96 @@ impl TextField {
     }
 }
 
+impl TextField {
+    /// Put something at the reading start of the field, inside its frame: an
+    /// icon, a unit, a small control.
+    ///
+    /// The section belongs to the field: hover, the focus ring and a click all
+    /// treat the two as one control, unless the section handles the click
+    /// itself (a button).
+    ///
+    /// ```
+    /// use silka_theme::{Appearance, Theme};
+    /// use silka_widgets::{text_field_in, text_in, Fonts};
+    ///
+    /// let fonts = Fonts::bundled_only();
+    /// let theme = Theme::cupertino(Appearance::Light);
+    /// let price = text_field_in(&fonts, &theme, "120")
+    ///     .leading(text_in(&fonts, "Rp"))
+    ///     .suffix("/ month");
+    /// # let _ = price;
+    /// ```
+    pub fn leading(mut self, section: impl Into<View>) -> Self {
+        self.leading = Some(section.into());
+        self.props.sections.leading = true;
+        self
+    }
+
+    /// Put something at the reading end of the field — see
+    /// [`TextField::leading`].
+    pub fn trailing(mut self, section: impl Into<View>) -> Self {
+        self.trailing = Some(section.into());
+        self.props.sections.trailing = true;
+        self
+    }
+
+    /// A short text before the value: a currency, `https://`.
+    pub fn prefix(self, text: impl Into<String>) -> Self {
+        let section = self.affix(text.into());
+        self.leading(section)
+    }
+
+    /// A short text after the value: a unit, `.com`.
+    pub fn suffix(self, text: impl Into<String>) -> Self {
+        let section = self.affix(text.into());
+        self.trailing(section)
+    }
+
+    /// Draw a hairline between the sections and the text.
+    pub fn section_dividers(mut self, show: bool) -> Self {
+        self.props.sections.divider = show.then_some(self.divider);
+        self.props.sections.gap = if show {
+            self.props.padding.left * 2.0
+        } else {
+            self.props.padding.left * (2.0 / 3.0)
+        };
+        self
+    }
+
+    /// Refuse every typed character `accept` answers `false` for.
+    ///
+    /// Only what the **user** enters is checked; a value the application sets
+    /// is always shown as it is.
+    pub fn accept(self, accept: fn(char) -> bool) -> Self {
+        self.map(move |x| x.accept = Some(CharFilter(accept)))
+    }
+
+    pub(crate) fn affix(&self, text: String) -> View {
+        crate::text::text_in(&self.props.fonts, text)
+            .style(self.affix_style.clone())
+            .color(self.affix_color)
+            // The field announces its own name; "Rp" on its own says nothing.
+            .role(AccessRole::Container)
+            .into()
+    }
+}
+
+impl core::fmt::Debug for TextField {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("TextField")
+            .field("props", &self.props)
+            .field("leading", &self.leading.is_some())
+            .field("trailing", &self.trailing.is_some())
+            .finish()
+    }
+}
+
 impl From<TextField> for View {
     fn from(t: TextField) -> View {
         let mut b = Builder::new(t.props);
+        for section in [t.leading, t.trailing].into_iter().flatten() {
+            b = b.child(section);
+        }
         if let Some(key) = t.key {
             b = b.key(key);
         }

@@ -176,7 +176,8 @@ impl Screen {
 }
 
 fn theme() -> Theme {
-    Theme::cupertino(Appearance::Light)
+    // The density the dashboard ships with.
+    Theme::cupertino(Appearance::Light).with_density(Density::Compact)
 }
 
 // ---------------------------------------------------------------------------
@@ -192,8 +193,9 @@ fn the_shell_is_arranged_top_bar_then_sidebar_beside_content() {
 
     // The navigation hugs the reading-start edge and keeps the width the
     // sidebar was laid out for.
-    assert_eq!(nav.min_x(), 0.0, "the sidebar left the window edge");
-    let expected = theme().space(nav::SIDEBAR_STEPS);
+    let edge = theme().space(2.0);
+    assert_eq!(nav.min_x(), edge, "the sidebar left the window edge");
+    let expected = theme().space(nav::SIDEBAR_STEPS) - edge;
     assert!(
         (nav.max_x() - expected).abs() < 1.0,
         "the sidebar is {} wide, not {expected}",
@@ -409,8 +411,11 @@ fn compact_density_shows_more_rows_in_the_same_window() {
     // table's own wrapper, only how many of the 25-row page fit inside it at
     // once. That is the metric `control.rs`'s own measurement used (14 → 21
     // table rows in the same 600pt), so it is the one to repeat here.
-    let roomy = Screen::at(theme(), Page::Transactions);
-    let tight = Screen::at(theme().with_density(Density::Compact), Page::Transactions);
+    let roomy = Screen::at(
+        theme().with_density(Density::Comfortable),
+        Page::Transactions,
+    );
+    let tight = Screen::at(theme(), Page::Transactions);
 
     let visible = |s: &Screen| -> usize {
         (0..transactions::PAGE_SIZE)
@@ -748,12 +753,13 @@ fn folding_a_sidebar_group_changes_the_pixels_of_the_sidebar() {
     };
 
     let sidebar = screen.rect(nav::NAV_LABEL);
+    let plane = silka_widgets::sidebar::sidebar_background(&t);
     let open = camera.shoot(&screen);
-    let (n_open, h_open) = sample(&open, sidebar, t.color.surface, camera.scale);
+    let (n_open, h_open) = sample(&open, sidebar, plane, camera.scale);
 
     screen.click_chevron("Digital Lending");
     let folded = camera.shoot(&screen);
-    let (n_folded, h_folded) = sample(&folded, sidebar, t.color.surface, camera.scale);
+    let (n_folded, h_folded) = sample(&folded, sidebar, plane, camera.scale);
 
     assert_ne!(h_open, h_folded, "folding the group changed nothing at all");
     assert!(

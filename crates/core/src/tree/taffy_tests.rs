@@ -8,8 +8,8 @@ use silka_paint::{Insets, Point, Size};
 use silka_text::{TextConstraints, TextEngine, TextStyle};
 
 use crate::view::{
-    column, constrained, expanded, fixed, flexible, grid, item, measured, reconcile, row, viewport,
-    View,
+    column, constrained, expanded, fixed, flexible, grid, item, measured, pad, reconcile, row,
+    viewport, View,
 };
 
 use super::{
@@ -594,4 +594,105 @@ fn wadah_flex_tetap_terbaca_sebagai_grup_oleh_a11y() {
     // The item wrapper is purely structural: it is filtered out and its label
     // rises in its place.
     assert!(pohon.find_label("Judul").is_some());
+}
+
+// ---------------------------------------------------------------------------
+// Measurement reuse
+// ---------------------------------------------------------------------------
+
+/// `depth` flex containers inside each other, alternating axis, around a leaf
+/// that wraps like text: the narrower it is, the taller it gets.
+fn nested(depth: usize, area: f32) -> View {
+    if depth == 0 {
+        return measured(move |c: BoxConstraints| {
+            let width = c.max_width.min(area / 10.0).max(1.0);
+            Size::new(width, area / width)
+        })
+        .into();
+    }
+    let inner = nested(depth - 1, area);
+    let side = View::from(fixed(6.0, 6.0));
+    if depth.is_multiple_of(2) {
+        column([inner, side]).spacing(2.0).into()
+    } else {
+        row([View::from(expanded(inner)), side]).into()
+    }
+}
+
+/// Every node's size and offset, in tree order.
+fn geometry(tree: &RenderTree) -> Vec<(Size, Point)> {
+    fn walk(tree: &RenderTree, id: NodeId, out: &mut Vec<(Size, Point)>) {
+        out.push((tree.size(id), tree.offset(id)));
+        for child in tree.children(id) {
+            walk(tree, *child, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(tree, tree.root(), &mut out);
+    out
+}
+
+/// Without reuse every level multiplies the work of the one below it, and
+/// twelve levels are enough to run into the millions.
+#[test]
+fn nested_flex_layout_does_not_grow_exponentially() {
+    let mut tree = RenderTree::new();
+    reconcile(&mut tree, nested(12, 4000.0));
+    tree.layout(window(300.0, 800.0));
+
+    let mut leaf = tree.root();
+    while let Some(child) = tree.children(leaf).first() {
+        leaf = *child;
+    }
+    let runs = tree.layout_count(leaf);
+    assert!(runs <= 60, "the innermost leaf was laid out {runs} times");
+}
+
+#[test]
+fn reused_measurements_give_the_same_geometry() {
+    let mut reused = RenderTree::new();
+    let mut full = RenderTree::new();
+    full.set_measure_cache(false);
+    for (area, w, h) in [
+        (4000.0, 300.0, 800.0),
+        (4000.0, 180.0, 800.0),
+        (900.0, 180.0, 800.0),
+        (900.0, 300.0, 200.0),
+        (4000.0, 300.0, 800.0),
+    ] {
+        for tree in [&mut reused, &mut full] {
+            reconcile(tree, nested(5, area));
+            tree.perform_layout(BoxConstraints::tight(Size::new(w, h)));
+        }
+        assert_eq!(geometry(&reused), geometry(&full), "area {area}, {w}x{h}");
+    }
+}
+
+/// A relayout boundary stops the relayout, but what its ancestors remember
+/// about **other** constraints is out of date all the same.
+#[test]
+fn a_change_behind_a_boundary_forgets_the_ancestors_measurements() {
+    let build = |height: f32| {
+        column([
+            View::from(pad(
+                Insets::all(4.0),
+                constrained(
+                    BoxConstraints::new(0.0, 100.0, 0.0, f32::INFINITY),
+                    column([fixed(40.0, height)]),
+                ),
+            )),
+            View::from(fixed(10.0, 10.0)),
+        ])
+    };
+    let mut tree = RenderTree::new();
+    reconcile(&mut tree, build(20.0));
+    tree.perform_layout(window(200.0, 400.0));
+    reconcile(&mut tree, build(90.0));
+    tree.perform_layout(window(200.0, 400.0));
+    tree.perform_layout(window(210.0, 400.0));
+
+    let mut fresh = RenderTree::new();
+    reconcile(&mut fresh, build(90.0));
+    fresh.perform_layout(window(210.0, 400.0));
+    assert_eq!(geometry(&tree), geometry(&fresh));
 }

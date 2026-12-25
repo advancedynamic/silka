@@ -31,14 +31,14 @@ use silka_core::signals::{Runtime, Signal};
 use silka_core::task::Tasks;
 use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
 use silka_core::view::{column, constrained, expanded, row, View};
-use silka_paint::Insets;
 use silka_platform::{headless_app, PlatformError, WindowConfig};
 use silka_text::FontWeight;
-use silka_theme::Theme;
+use silka_theme::{Density, Theme};
+use silka_widgets::sidebar::content_background;
 use silka_widgets::wysiwyg::{link_dialog, toolbar, EditorHandle, EditorSnapshot};
 use silka_widgets::{
-    active_fonts, divider, overlay_layer, split_view, text, PaletteState, SelectState, TreeKey,
-    TreeState,
+    active_fonts, divider, overlay_layer, split_view, text, title_bar, title_bar_text,
+    PaletteState, SelectState, TreeKey, TreeState, TITLE_BAR_HEIGHT,
 };
 
 use crate::editor;
@@ -180,7 +180,8 @@ pub struct Shell {
 impl Shell {
     /// Assemble the application over `library`.
     pub fn new(theme: Theme, library: Library, mode: Mode) -> Self {
-        let runtime = headless_app(theme, shell)
+        // Compact: a desktop window, drawn at the size of the native ones beside it.
+        let runtime = headless_app(theme.with_density(Density::Compact), shell)
             .with_env(move |rt| Store::install(rt, library))
             .with_env(move |rt| Ui::install(rt, mode));
         let store = runtime
@@ -327,7 +328,10 @@ pub fn pump_frame(ui: &AppRuntime, store: &Store, chrome: &Ui, now: Instant) -> 
 /// Every callback below goes through the very same [`Shell`] the tests drive —
 /// there is no second assembly of the application anywhere in this crate.
 pub fn run(config: WindowConfig, theme: Theme, library: Library) -> Result<(), PlatformError> {
-    let shell = Shell::new(theme, library, Mode::System);
+    let config = config.unified_titlebar(TITLE_BAR_HEIGHT);
+    let inset = config.window_buttons_inset();
+    let mut shell = Shell::new(theme, library, Mode::System);
+    shell.ui = shell.ui.with_env(move |_| inset);
     let scale = shell.ui.env::<Signal<ScaleFactor>>();
     let theme_signal = shell
         .ui
@@ -405,7 +409,17 @@ pub fn shell(cx: &BuildCtx) -> View {
         .on_url(move |s| chrome.link_url.set(s.to_string()))
         .on_close(move || chrome.link_open.set(false));
 
-    let body = split_view(sidebar::view(store, chrome), editor::view(store, chrome))
+    let main = column([
+        header(&t, store),
+        divider().into(),
+        View::from(row([bar.view()]).px_3()),
+        divider().into(),
+        View::from(expanded(editor::view(store, chrome))),
+    ])
+    .cross(CrossAlign::Stretch);
+
+    // The sidebar is as tall as the window, with the bar beside it.
+    let body = split_view(sidebar::view(store, chrome), main)
         .horizontal()
         .fraction(chrome.split.get())
         .min_leading(t.space(48.0))
@@ -413,15 +427,9 @@ pub fn shell(cx: &BuildCtx) -> View {
         .label(SPLIT_LABEL)
         .on_resize(move |f| chrome.split.set(f));
 
-    let content = column([
-        header(&t, store),
-        divider().into(),
-        View::from(row([bar.view()]).px_3().py_1()),
-        divider().into(),
-        View::from(expanded(body)),
-    ])
-    .cross(CrossAlign::Stretch)
-    .background(t.color.background);
+    let content = column([View::from(expanded(body))])
+        .cross(CrossAlign::Stretch)
+        .background(content_background(&t));
 
     // Content first, floating panels after: the order written here **is** the
     // stacking order, and not one panel computes its own position.
@@ -443,22 +451,14 @@ fn header(t: &Theme, store: Store) -> View {
             .and_then(|id| store.library.with(|l| l.note(id).map(|n| n.title.clone())))
             .unwrap_or_else(|| "No note open".to_string());
 
-        row([
-            View::from(
-                text(title)
-                    .size(t.typography.headline.size)
-                    .weight(FontWeight::SEMIBOLD)
-                    .tracking(t.typography.headline.tracking)
-                    .color(t.color.label)
-                    .single_line(),
-            ),
-            View::from(silka_widgets::spacer()),
-            status(&t, store),
-        ])
-        .cross(CrossAlign::Center)
-        .spacing(t.space(3.0))
-        .padding(Insets::symmetric(t.space(4.0), t.space(2.5)))
-        .into()
+        title_bar(
+            0.0,
+            [
+                title_bar_text(title),
+                View::from(silka_widgets::spacer()),
+                status(&t, store),
+            ],
+        )
     })
 }
 

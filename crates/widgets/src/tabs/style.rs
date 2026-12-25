@@ -13,7 +13,7 @@
 
 use silka_core::tree::{Decoration, FocusRing};
 use silka_paint::{Color, CornerRadii, Corners, Insets, Rect, ShadowPair};
-use silka_theme::{SpaceToken, Theme};
+use silka_theme::{ControlToken, SpaceToken, Theme};
 
 use crate::button::MIN_HIT_TARGET;
 
@@ -88,6 +88,9 @@ pub struct TabsStyle {
     pub spacing: f32,
     /// Minimum height of one tab — the HIG hit target (`KOMPONEN.md` DoD).
     pub min_height: f32,
+    /// Height drawn for the whole row; `None` fills it. The rest is hit target
+    /// that is felt and not seen — see [`TabsStyle::slack`] for where it goes.
+    pub drawn_height: Option<f32>,
     /// Every tab as wide as the widest one (the `NSSegmentedControl` feel).
     pub equal_widths: bool,
 
@@ -113,6 +116,18 @@ pub struct TabsStyle {
 }
 
 impl TabsStyle {
+    /// A segmented control the size of one control token, for a toolbar.
+    ///
+    /// The default keeps a 44pt touch target. In a toolbar the height comes from
+    /// the control token instead, which is what AppKit draws.
+    pub fn toolbar(theme: &Theme, height: ControlToken) -> Self {
+        let mut style = Self::from_theme(theme, TabsVariant::Segmented);
+        style.min_height = theme.control_of(height) - style.padding.vertical();
+        style.tab_padding = Insets::symmetric(theme.space(3.0), 0.0);
+        style.label_size = theme.typography.subheadline.size;
+        style
+    }
+
     /// Resolve every token for a given variant.
     ///
     /// Not a single color value originates here: everything derives from
@@ -132,6 +147,9 @@ impl TabsStyle {
             padding: Insets::ZERO,
             spacing: theme.space(1.0),
             min_height: MIN_HIT_TARGET,
+            // A step up from the segmented control: these carry a line under
+            // the label as well.
+            drawn_height: theme.drawn_height_of(ControlToken::Lg),
             equal_widths: false,
             tab_corners: theme.corners(theme.radius.sm),
             tab_padding: Insets::symmetric(theme.space(3.0), theme.space(1.5)),
@@ -159,6 +177,7 @@ impl TabsStyle {
                     padding: Insets::all(sumur),
                     spacing: 0.0,
                     equal_widths: true,
+                    drawn_height: theme.drawn_height_of(ControlToken::Md),
                     ..dasar
                 }
             }
@@ -184,6 +203,38 @@ impl TabsStyle {
                     .border(rambut, theme.color.separator),
                 spacing: theme.space(0.5),
                 ..dasar
+            },
+        }
+    }
+
+    /// The part of a row `height` tall that answers the pointer without being
+    /// drawn.
+    ///
+    /// The segmented well floats in the middle of its target. The other two hang
+    /// from the bottom edge, where the panel they belong to begins, so all of
+    /// their slack is above them.
+    ///
+    /// ```
+    /// use silka_theme::{Appearance, Density, Theme};
+    /// use silka_widgets::{TabsStyle, TabsVariant};
+    ///
+    /// let theme = Theme::cupertino(Appearance::Light).with_density(Density::Compact);
+    /// let style = TabsStyle::from_theme(&theme, TabsVariant::Underline);
+    /// let slack = style.slack(style.min_height);
+    /// assert!(slack.top > 0.0);
+    /// assert_eq!(slack.bottom, 0.0);
+    /// ```
+    pub fn slack(&self, height: f32) -> Insets {
+        let Some(drawn) = self.drawn_height else {
+            return Insets::ZERO;
+        };
+        match self.variant {
+            TabsVariant::Segmented => Insets::symmetric(0.0, ((height - drawn) * 0.5).max(0.0)),
+            // Measured from the target rather than from `height`: a row made
+            // taller by its caller is drawn taller.
+            TabsVariant::Underline | TabsVariant::Enclosed => Insets {
+                top: (self.min_height - drawn).max(0.0),
+                ..Insets::ZERO
             },
         }
     }

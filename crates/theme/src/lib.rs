@@ -325,6 +325,32 @@ impl Theme {
         self.control.hit_target(token)
     }
 
+    /// The height a control should **draw** inside its hit target, when that is
+    /// less than the target itself.
+    ///
+    /// `None` under [`Density::Comfortable`]: the control fills its target, which
+    /// is what a touch-friendly layout wants. Under [`Density::Compact`] it is
+    /// [`Theme::control_of`], so the control looks as small as a desktop toolbar
+    /// expects while [`Theme::hit_target_of`] still answers the pointer — see
+    /// [`mod@control`].
+    ///
+    /// ```
+    /// use silka_theme::{Appearance, ControlToken, Density, Theme, MIN_HIT_TARGET};
+    ///
+    /// let t = Theme::cupertino(Appearance::Light);
+    /// assert_eq!(t.drawn_height_of(ControlToken::Md), None);
+    ///
+    /// let t = t.with_density(Density::Compact);
+    /// assert!(t.drawn_height_of(ControlToken::Md).unwrap() < MIN_HIT_TARGET);
+    /// assert_eq!(t.hit_target_of(ControlToken::Md), MIN_HIT_TARGET);
+    /// ```
+    pub fn drawn_height_of(&self, token: ControlToken) -> Option<f32> {
+        match self.density {
+            Density::Comfortable => None,
+            Density::Compact => Some(self.control_of(token)),
+        }
+    }
+
     /// The radius value of one token, in logical points (without its shape).
     pub fn radius_of(&self, token: RadiusToken) -> f32 {
         self.radius.get(token)

@@ -109,30 +109,21 @@ pub fn halaman(cx: &BuildCtx) -> View {
 
     div()
         .items_start()
-        .gap_6()
-        .p_8()
-        .child(
-            text(JUDUL)
-                .font(FontToken::Title2)
-                .font_semibold()
-                .text_color(ColorToken::Label)
-                .single_line(),
-        )
-        .child(
-            text(
-                "The seven most basic components in the catalogue, and the \
+        .gap_4()
+        .p_5()
+        .child(crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "The seven most basic components in the catalogue, and the \
                  last ones written. Before they existed, the gallery and the \
                  dashboard each built separators out of constrained empty boxes \
                  and gaps out of zero-sized flex children. All of that is gone — \
                  this page is what replaced it.",
-            )
-            .text_base()
-            .text_color(ColorToken::SecondaryLabel)
-            .max_width(t.space(LEBAR_LANGKAH)),
-        )
+        ))
         .child(judul_bagian("Spacer & divider"))
         .child(bagian_pemisah(&t))
-        .child(judul_bagian("Stack (sumbu z)"))
+        .child(judul_bagian("Stack (z axis)"))
         .child(bagian_stack(&t))
         .child(judul_bagian("Align & center"))
         .child(bagian_align(&t))
@@ -150,7 +141,7 @@ fn judul_bagian(judul: &str) -> View {
     text(judul)
         .font(FontToken::Caption1)
         .font_semibold()
-        .text_color(ColorToken::TertiaryLabel)
+        .text_color(ColorToken::SecondaryLabel)
         .single_line()
         .into()
 }

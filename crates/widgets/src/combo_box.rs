@@ -688,8 +688,13 @@ impl ComboBox {
             // application is what stops Return from taking a stale choice.
             let outer = cb.clone();
             let handler = self.handler();
+            let open = self.state.open;
             field = field.on_change(move |text| {
                 outer.call(text);
+                // Typing is asking for suggestions. `sync` supplies the anchor.
+                if !open {
+                    handler.emit(MenuIntent::Open(Anchor::None));
+                }
                 handler.emit(MenuIntent::Highlight {
                     depth: 0,
                     index: None,

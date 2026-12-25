@@ -98,6 +98,26 @@ use crate::text::text_in;
 /// apply it. Two copies of one constant is one copy too many.
 pub use silka_theme::MIN_HIT_TARGET;
 
+/// The part of a control's box that is drawn, given the height it asks for.
+///
+/// The rest of the box is hit target that is felt and not seen. A box taller
+/// than the target got that way because its content (or its caller) needed the
+/// room, so it is drawn whole: shrinking the surface then would spill the
+/// content out of it.
+pub(crate) fn drawn_rect(bounds: Rect, height: Option<f32>) -> Rect {
+    match height {
+        Some(h) if h < bounds.size.height && bounds.size.height <= MIN_HIT_TARGET + 0.5 => {
+            Rect::new(
+                bounds.min_x(),
+                bounds.center().y - h * 0.5,
+                bounds.size.width,
+                h,
+            )
+        }
+        _ => bounds,
+    }
+}
+
 /// Number of dots in the "loading" indicator.
 const JUMLAH_TITIK: usize = 3;
 
@@ -268,6 +288,8 @@ impl ButtonVariant {
             dot: self.content_color(theme),
             dot_size: theme.space(1.5),
             dot_gap: theme.space(1.0),
+            drawn_height: theme.drawn_height_of(ControlToken::Md),
+            drawn_square: false,
             state,
         }
     }
@@ -393,6 +415,12 @@ pub struct ButtonStyle {
     pub dot_size: f32,
     /// Gap between dots.
     pub dot_gap: f32,
+    /// Height actually drawn, centred in the box; `None` fills it. See
+    /// [`Theme::drawn_height_of`](silka_theme::Theme::drawn_height_of).
+    pub drawn_height: Option<f32>,
+    /// True for an icon-only button: the drawn surface is a square of
+    /// [`ButtonStyle::drawn_height`] rather than a band across the box.
+    pub drawn_square: bool,
     /// State that comes from the application.
     pub state: ButtonState,
 }
@@ -750,7 +778,13 @@ impl RenderNode for ButtonBox {
     /// to follow, not easier. Everything that belongs to the button's own surface
     /// is inside it, label included.
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        let bounds = ctx.local_bounds();
+        let mut bounds = drawn_rect(ctx.local_bounds(), self.style.drawn_height);
+        if self.style.drawn_square && bounds.size.height < bounds.size.width {
+            let side = bounds.size.height;
+            bounds = Rect::new(bounds.center().x - side * 0.5, bounds.min_y(), side, side);
+        }
+        // A circular button's radius was resolved for the full box.
+        let corners = self.style.corners.clamp_to(bounds.size);
         let skala = self.press_scale(bounds);
         let bg = self.bg.position();
         let border = self.style.border_for();
@@ -769,7 +803,7 @@ impl RenderNode for ButtonBox {
                 if ada_latar {
                     let quad = Quad::new(bounds)
                         .background(bg)
-                        .corners(self.style.corners)
+                        .corners(corners)
                         .border(self.style.border_width, border);
                     // The shadow scales with the button because it is derived from
                     // the same box under the same matrix — there is no second
@@ -804,7 +838,7 @@ impl RenderNode for ButtonBox {
             if tebal > 0.0 {
                 let luar = bounds.deflate(Insets::all(-tebal));
                 let corners = Corners::new(
-                    CornerRadii::all(self.style.corners.radii.max() + tebal),
+                    CornerRadii::all(corners.radii.max() + tebal),
                     self.style.corners.style,
                 );
                 ctx.quad(

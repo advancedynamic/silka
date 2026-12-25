@@ -113,6 +113,8 @@ pub enum Halaman {
     Slider,
     /// Tier 2: the `select` catalogue (anchored popup, typeahead).
     Pilihan,
+    /// Tier 2: files dropped on the window or picked in the native chooser.
+    FileUpload,
     /// Tier 3: the `tabs` catalogue (three variants on one engine).
     Tabs,
     /// Tier 3: the in-app `menu` catalogue (dropdown + context menu).
@@ -169,7 +171,7 @@ pub enum Halaman {
 
 impl Halaman {
     /// Every page, in sidebar order (grouped by tier).
-    pub const SEMUA: [Halaman; 38] = [
+    pub const SEMUA: [Halaman; 39] = [
         Halaman::Counter,
         Halaman::Reaktif,
         Halaman::Utility,
@@ -184,6 +186,7 @@ impl Halaman {
         Halaman::Sakelar,
         Halaman::Slider,
         Halaman::Pilihan,
+        Halaman::FileUpload,
         Halaman::Tabs,
         Halaman::MenuHalaman,
         Halaman::Dialog,
@@ -232,6 +235,7 @@ impl Halaman {
             Halaman::Sakelar => "switch",
             Halaman::Slider => "slider",
             Halaman::Pilihan => "select",
+            Halaman::FileUpload => "file-upload",
             Halaman::Tabs => "tabs",
             Halaman::MenuHalaman => "menu",
             Halaman::Dialog => "dialog",
@@ -277,6 +281,7 @@ impl Halaman {
             Halaman::Sakelar => "Switch",
             Halaman::Slider => "Slider",
             Halaman::Pilihan => "Select",
+            Halaman::FileUpload => crate::file_upload::TITLE,
             Halaman::Tabs => "Tabs",
             Halaman::MenuHalaman => "Menu & context menu",
             Halaman::Dialog => "Dialog & alert",
@@ -318,7 +323,8 @@ impl Halaman {
             | Halaman::Centang
             | Halaman::Sakelar
             | Halaman::Slider
-            | Halaman::Pilihan => Kelompok::Kontrol,
+            | Halaman::Pilihan
+            | Halaman::FileUpload => Kelompok::Kontrol,
             Halaman::Tabs | Halaman::MenuHalaman => Kelompok::Navigasi,
             Halaman::Dialog
             | Halaman::Sheet
@@ -399,6 +405,7 @@ impl Halaman {
             "switch" | "toggle" | "sakelar" => Halaman::Sakelar,
             "slider" | "penggeser" => Halaman::Slider,
             "select" | "dropdown" | "pilihan" => Halaman::Pilihan,
+            "file-upload" | "file_upload" | "upload" => Halaman::FileUpload,
             "tabs" | "tab" => Halaman::Tabs,
             "menu" | "context-menu" | "context_menu" | "menu-konteks" => Halaman::MenuHalaman,
             "dialog" | "alert" => Halaman::Dialog,
@@ -448,6 +455,7 @@ impl Halaman {
             Halaman::Sakelar => crate::switch::halaman(cx),
             Halaman::Slider => crate::slider::halaman(cx),
             Halaman::Pilihan => crate::select::halaman(cx),
+            Halaman::FileUpload => crate::file_upload::page(cx),
             Halaman::Tabs => crate::tabs::halaman(cx),
             Halaman::MenuHalaman => crate::menu::halaman(cx),
             Halaman::Dialog => crate::dialog::halaman(cx),

@@ -31,9 +31,11 @@
 //! nothing inside you can change anyone" — the marker of a relayout boundary
 //! (§3.4). Here the opposite is true: those tight numbers **came from measuring
 //! that very child**. If its content changes, the measurement changes and the
-//! whole flex/grid has to be recomputed. That is why steps 2 and 3 use
+//! whole flex/grid has to be recomputed. That is why step 3 uses
 //! [`super::LayoutCtx::layout_child_measured`], which deliberately does **not**
-//! make the child a boundary even under tight constraints.
+//! make the child a boundary even under tight constraints, and step 2 uses
+//! [`super::LayoutCtx::measure_child`], which follows the same rule and reuses
+//! answers the child has already given.
 
 use silka_paint::{Insets, Point, Size};
 
@@ -210,8 +212,7 @@ impl RenderNode for TaffyBox {
                             };
                         };
                         let anak = daftar[i];
-                        let ukuran =
-                            ctx.layout_child_measured(anak, leaf_constraints(diketahui, tersedia));
+                        let ukuran = ctx.measure_child(anak, leaf_constraints(diketahui, tersedia));
                         TaffySize {
                             width: ukuran.width,
                             height: ukuran.height,

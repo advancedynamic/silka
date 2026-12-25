@@ -16,7 +16,9 @@ use silka_text::FontWeight;
 use silka_theme::{Appearance, Theme};
 use silka_widgets::menu::{item, menu, separator, MenuEntry, MenuState};
 use silka_widgets::overlay::OverlayBuilder;
-use silka_widgets::{divider, spacer, text, IconName};
+use silka_widgets::{
+    divider, icon_button, spacer, text, title_bar, title_bar_text, ButtonVariant, IconName,
+};
 
 use crate::kit;
 use crate::nav::{Page, USER_EMAIL, USER_NAME};
@@ -103,7 +105,7 @@ pub fn top_bar(
         });
 
     let chip = row([
-        kit::avatar(t, USER_NAME, t.space(7.0)),
+        kit::avatar(t, USER_NAME, t.space(6.0)),
         text(USER_NAME)
             .size(t.typography.callout.size)
             .weight(FontWeight::MEDIUM)
@@ -114,29 +116,25 @@ pub fn top_bar(
     .spacing(t.space(2.0))
     .cross(CrossAlign::Center);
 
-    let view = row([
-        text(page.short_title())
-            .size(t.typography.title3.size)
-            .weight(FontWeight::SEMIBOLD)
-            .tracking(t.typography.title3.tracking)
-            .color(t.color.label)
-            .single_line()
-            .into(),
-        // The spacer that pushes the controls to the far side — the Tier 0
-        // component, so the layout engine owns the gap.
-        View::from(spacer()),
-        kit::icon_button(t, symbol, label, on_toggle_appearance),
-        kit::icon_button(t, IconName::Bell, NOTIFICATIONS, || {}),
-        account.trigger_with(chip),
-    ])
-    .spacing(t.space(2.0))
-    .cross(CrossAlign::Center)
-    .px_6()
-    .py_2()
-    .bg(silka_theme::ColorToken::Surface);
+    let view = title_bar(
+        0.0,
+        [
+            title_bar_text(page.short_title()),
+            // The spacer that pushes the controls to the far side — the Tier 0
+            // component, so the layout engine owns the gap.
+            View::from(spacer()),
+            View::from(
+                icon_button(symbol, label)
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(on_toggle_appearance),
+            ),
+            View::from(icon_button(IconName::Bell, NOTIFICATIONS).variant(ButtonVariant::Ghost)),
+            account.trigger_with(chip),
+        ],
+    );
 
     TopBar {
-        view: column([View::from(view), divider().into()])
+        view: column([view, divider().into()])
             .cross(CrossAlign::Stretch)
             .into(),
         overlays: account.overlays(),

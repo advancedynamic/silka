@@ -159,12 +159,18 @@ fn loading_rows(t: &Theme, count: usize) -> View {
             .into()
         })
         .collect();
-    column(rows).spacing(t.space(3.0)).into()
+    column(rows)
+        .spacing(t.space(1.0))
+        .cross(CrossAlign::Stretch)
+        .into()
 }
 
 fn member_rows(t: &Theme, state: RosterState, members: &[Member]) -> View {
     let rows: Vec<View> = members.iter().map(|m| member_row(t, state, m)).collect();
-    column(rows).spacing(t.space(3.0)).into()
+    column(rows)
+        .spacing(t.space(1.0))
+        .cross(CrossAlign::Stretch)
+        .into()
 }
 
 fn member_row(t: &Theme, state: RosterState, member: &Member) -> View {

@@ -22,7 +22,9 @@
 
 use silka_core::animation::Tick;
 use silka_core::scheduler::Dirty;
-use silka_core::tree::RenderTree;
+use silka_core::tree::{NodeId, RenderTree};
+use silka_paint::Point;
+use silka_widgets::overlay::OverlayLayer;
 
 use crate::node::{walk, ChartBox};
 
@@ -96,8 +98,33 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
                 dirty |= Dirty::ANIMATION;
             }
         }
+        place_hover(tree, id);
     }
     dirty
+}
+
+/// Tell a chart's fresh hover where its overlay layer starts.
+///
+/// Only the tree knows, and this pass sits between the pointer event and the
+/// build that shows the tooltip.
+fn place_hover(tree: &mut RenderTree, id: NodeId) {
+    let Some((mut hover, report)) = tree
+        .node_mut_ref::<ChartBox>(id)
+        .and_then(ChartBox::take_unplaced)
+    else {
+        return;
+    };
+    let mut above = tree.parent(id);
+    while let Some(node) = above {
+        if tree.node_ref::<OverlayLayer>(node).is_some() {
+            hover.layer_origin = tree.global_offset(node);
+            break;
+        }
+        above = tree.parent(node);
+    }
+    if hover.layer_origin != Point::ZERO {
+        report(Some(hover));
+    }
 }
 
 /// True while any chart in the tree is still animating.

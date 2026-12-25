@@ -50,6 +50,7 @@ pub const SATU_KATA: &str = "Prabowo";
 pub fn halaman(cx: &BuildCtx) -> View {
     let t = kepala::mulai(cx);
     kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

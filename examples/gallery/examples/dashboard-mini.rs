@@ -29,11 +29,12 @@ use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{BoxConstraints, CrossAlign};
 use silka_core::view::{column, constrained, div, row, View};
 use silka_paint::Insets;
-use silka_platform::{run_app_with, window, PlatformError};
-use silka_theme::{ColorToken, FontToken, Preset, Theme};
+use silka_platform::{run_app_with, window, PlatformError, WindowButtonsInset};
+use silka_theme::{ColorToken, Density, FontToken, Preset, Theme};
+use silka_widgets::sidebar::content_background;
 use silka_widgets::{
-    active_fonts, button, col, table, text, use_table_state, ButtonVariant, Column, Fonts,
-    TableState,
+    active_fonts, button, col, divider, spacer, table, text, title_bar, title_bar_text,
+    use_table_state, ButtonVariant, Column, Fonts, TableState, TITLE_BAR_HEIGHT,
 };
 
 const TITLE: &str = "Dashboard";
@@ -42,10 +43,8 @@ const TABLE_NAME: &str = "Deals";
 const REFRESH: &str = "Refresh";
 const LOADING: &str = "Loading…";
 /// Box sizes in spacing-scale steps (§2.6), never in raw points.
-const CHART_W: f32 = 128.0;
-const CHART_H: f32 = 52.0;
-const TABLE_W: f32 = 128.0;
-const TABLE_H: f32 = 56.0;
+const CHART_H: f32 = 72.0;
+const TABLE_H: f32 = 100.0;
 
 /// One in-flight request: a channel plus the knowledge of whether anyone is
 /// still expected to write to it.
@@ -102,13 +101,16 @@ enum Load {
 /// anything changed. Split out of the driver so the seam between a thread and a
 /// signal is testable without a window.
 fn pump(inbox: &mut Inbox<Report>, target: Option<Signal<Load>>) -> bool {
-    match (inbox.take(), target) {
-        (Some(report), Some(signal)) => {
-            signal.set(Load::Ready(report));
-            true
-        }
-        _ => false,
-    }
+    // The springs tick before the first build, so a quick answer can be here
+    // before the signal is. It stays in the channel until there is one.
+    let Some(signal) = target else {
+        return false;
+    };
+    let Some(report) = inbox.take() else {
+        return false;
+    };
+    signal.set(Load::Ready(report));
+    true
 }
 
 /// One month of the bar chart: booked against promised.
@@ -203,13 +205,9 @@ fn app(
     stash.set(Some(data));
 
     let for_press = inbox.clone();
-    let head = row([
-        View::from(
-            text(TITLE)
-                .font(FontToken::Title1)
-                .text_color(ColorToken::Label)
-                .single_line(),
-        ),
+    let actions = [
+        title_bar_text(TITLE),
+        View::from(spacer()),
         View::from(
             button(REFRESH)
                 .variant(ButtonVariant::Secondary)
@@ -223,9 +221,8 @@ fn app(
                     data.set(Load::Loading);
                 }),
         ),
-    ])
-    .spacing(t.space(4.0))
-    .cross(CrossAlign::Center);
+    ];
+    let bar = title_bar(cx.expect_env::<WindowButtonsInset>().0, actions);
 
     let body = data.with(|d| match d {
         Load::Loading => View::from(
@@ -236,10 +233,13 @@ fn app(
         Load::Ready(report) => report_view(&t, report, rows),
     });
 
-    column([View::from(head), body])
-        .spacing(t.space(6.0))
-        .cross(CrossAlign::Start)
-        .padding(Insets::all(t.space(8.0)))
+    let page = column([body])
+        .cross(CrossAlign::Stretch)
+        .padding(Insets::all(t.space(8.0)));
+
+    column([bar, divider().into(), page.into()])
+        .cross(CrossAlign::Stretch)
+        .background(content_background(&t))
         .into()
 }
 
@@ -266,7 +266,7 @@ fn report_view(t: &Theme, report: &Report, rows: TableState) -> View {
         deals_table(t, report.deals.clone(), rows),
     ])
     .spacing(t.space(5.0))
-    .cross(CrossAlign::Start)
+    .cross(CrossAlign::Stretch)
     .into()
 }
 
@@ -296,9 +296,9 @@ fn card(label: &str, value: String) -> View {
 
 /// Revenue against target, grouped — the comparison bars are actually good at.
 fn chart(t: &Theme, months: Vec<Month>) -> View {
-    let (w, h) = (t.space(CHART_W), t.space(CHART_H));
+    let h = t.space(CHART_H);
     constrained(
-        BoxConstraints::new(w, w, h, h),
+        BoxConstraints::new(0.0, f32::INFINITY, h, h),
         bar_chart(months)
             .key("revenue")
             .x_label(|m: &Month| m.name.clone())
@@ -323,10 +323,10 @@ fn deals_table(t: &Theme, deals: Vec<Deal>, state: TableState) -> View {
     ];
     let rows = Rc::new(deals);
     let count = rows.len();
-    let (w, h) = (t.space(TABLE_W), t.space(TABLE_H));
+    let h = t.space(TABLE_H);
 
     constrained(
-        BoxConstraints::new(w, w, h, h),
+        BoxConstraints::new(0.0, f32::INFINITY, h, h),
         table(state, columns, count, move |line, cell| {
             let deal = &rows[line];
             let value = match cell {
@@ -370,7 +370,10 @@ fn main() -> Result<(), PlatformError> {
             .size(980.0, 760.0)
             .min_size(720.0, 560.0)
             .preset(Preset::Cupertino)
+            .density(Density::Compact)
             .follow_system_appearance()
+            // The bar at the top of the page is the titlebar.
+            .unified_titlebar(TITLE_BAR_HEIGHT)
             .glyphs(fonts.shared()),
         move |cx| app(cx, &stash, &for_build),
         move |tree, tick| {
@@ -410,6 +413,19 @@ mod tests {
         drop(tx);
         assert!(dead.take().is_none());
         assert!(!dead.is_waiting(), "nobody is going to answer");
+    }
+
+    #[test]
+    fn an_answer_before_the_first_build_is_kept() {
+        let (tx, rx) = channel::<Report>();
+        let mut inbox = Inbox::from_receiver(rx);
+        tx.send(fetch_report(1)).unwrap();
+        assert!(
+            !pump(&mut inbox, None),
+            "there is no signal to write to yet"
+        );
+        assert!(inbox.is_waiting());
+        assert_eq!(inbox.take(), Some(fetch_report(1)));
     }
 
     #[test]

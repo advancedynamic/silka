@@ -1021,6 +1021,59 @@ fn tinggi_baris_dinaikkan_ke_batas_hig_untuk_pohon_yang_bisa_dipilih() {
         .no_selection()
         .row_extent(20.0);
     assert_eq!(b.extent_final(), 20.0);
+
+    // A selectable tree packs too, but only when it says so out loud.
+    let dense = tree_in(&t, st, kecil(3, 0), |_| View::from(fixed(10.0, 10.0)))
+        .row_extent(20.0)
+        .dense();
+    assert_eq!(dense.extent_final(), 20.0);
+}
+
+/// The text of a source-list row changes colour with the selection, so the
+/// highlight has to be under the new row in the same frame.
+#[test]
+fn a_source_list_highlight_is_on_the_new_row_at_once() {
+    let highlight_after_a_move = |source_list: bool| {
+        let theme = Theme::cupertino(Appearance::Light);
+        let mut u = uji_motion(theme, Motion::Full, kecil(3, 0), move |b| {
+            if source_list {
+                b.source_list()
+            } else {
+                b.dense()
+            }
+        });
+        u.state().select_row(0);
+        u.tuntas();
+        u.state().select_row(2);
+        u.ui.frame();
+        let extent = u.body().metrics().row_top(1);
+        u.body().posisi()[1] / extent
+    };
+    assert_eq!(highlight_after_a_move(true), 2.0);
+    assert!(highlight_after_a_move(false) < 2.0, "the default glides");
+}
+
+/// The row builder is told which row carries the highlight.
+#[test]
+fn the_row_builder_sees_the_selection() {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    let mut ui = app(move |_cx| {
+        let state = use_tree_state();
+        state.select_row(1);
+        let log = log.clone();
+        let theme = Theme::cupertino(Appearance::Light);
+        View::from(tree_in(&theme, state, kecil(3, 0), move |row| {
+            log.borrow_mut().push((row.key, row.selected));
+            View::from(fixed(40.0, 16.0))
+        }))
+    })
+    .sized(VIEWPORT.width, VIEWPORT.height);
+    ui.frame();
+    for (key, selected) in seen.borrow().iter() {
+        assert_eq!(*selected, *key == 1, "row {key}");
+    }
+    assert!(seen.borrow().contains(&(1, true)));
 }
 
 #[test]

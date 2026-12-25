@@ -1145,3 +1145,36 @@ fn teks_yang_meluap_tidak_terpengaruh_arah() {
     let rtl = kolom_arah(TextDirection::Rtl, panjang);
     assert_eq!(awal_run(&ltr), awal_run(&rtl));
 }
+
+/// A prefix takes room from the text, on whichever side the reader starts.
+#[test]
+fn sections_make_room_and_mirror_in_rtl() {
+    use silka_core::tree::TextDirection;
+    let fonts = Fonts::bundled_only();
+    let theme = Theme::cupertino(Appearance::Light);
+    let caret_x = |direction: TextDirection, prefix: bool| {
+        let mut tree = RenderTree::new();
+        tree.set_direction(direction);
+        let mut field = text_field_in(&fonts, &theme, "");
+        if prefix {
+            field = field.prefix("https://");
+        }
+        reconcile(&mut tree, field);
+        tree.layout(BoxConstraints::tight(Size::new(300.0, 44.0)));
+        let id = tree.children(tree.root())[0];
+        let caret = tree
+            .node_ref::<TextFieldBox>(id)
+            .expect("a text field")
+            .caret_rect();
+        let section = tree.children(id).first().map(|c| tree.bounds(*c));
+        (caret.min_x(), section)
+    };
+    let (plain, _) = caret_x(TextDirection::Ltr, false);
+    let (ltr, section) = caret_x(TextDirection::Ltr, true);
+    let section = section.expect("the prefix is a child");
+    assert!((section.min_x() - plain).abs() < 0.5);
+    assert!(ltr > section.max_x());
+
+    let (_, mirrored) = caret_x(TextDirection::Rtl, true);
+    assert!(mirrored.expect("the prefix is a child").min_x() > 150.0);
+}

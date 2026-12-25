@@ -55,7 +55,7 @@ pub fn section(t: &Theme, state: AccountState) -> (View, Vec<OverlayBuilder>) {
 fn access_card(_t: &Theme, state: AccountState) -> View {
     let (lo, hi) = data::SESSION_TIMEOUT_RANGE;
     card_padded([
-        View::from(card_header("Access")),
+        View::from(card_header("Access").flush()),
         form([
             field(
                 "Two-factor authentication",
@@ -85,7 +85,7 @@ fn access_card(_t: &Theme, state: AccountState) -> View {
 /// The trusted-device list — each device a removable [`mod@tag`].
 fn devices_card(t: &Theme, state: AccountState) -> View {
     let devices = state.trusted_devices.get();
-    let mut children = vec![View::from(card_header("Trusted devices"))];
+    let mut children = vec![View::from(card_header("Trusted devices").flush())];
 
     if devices.is_empty() {
         children.push(View::from(
@@ -130,7 +130,7 @@ fn devices_card(t: &Theme, state: AccountState) -> View {
 
 fn danger_card(t: &Theme, state: AccountState) -> View {
     card_padded([
-        View::from(card_header("Danger zone")),
+        View::from(card_header("Danger zone").flush()),
         row([
             View::from(
                 column([

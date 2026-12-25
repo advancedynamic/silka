@@ -231,14 +231,15 @@ div()
     .items_center()
     .p_8()
     .child(constrained(
-        BoxConstraints::new(0.0, t.space(LEBAR_KARTU), 0.0, f32::INFINITY),
+        BoxConstraints::new(t.space(LEBAR_KARTU), t.space(LEBAR_KARTU), 0.0, f32::INFINITY),
         kartu(daftar, masukan),
     ))
     .into()
 ```
 
-`BoxConstraints::new(min_lebar, maks_lebar, min_tinggi, maks_tinggi)` — jadi kartu boleh selebar
-apa pun sampai `t.space(110.0)` (110 langkah = 440pt), lalu berhenti. `t.space(n)` inilah cara
+`BoxConstraints::new(min_lebar, maks_lebar, min_tinggi, maks_tinggi)` — jadi lebar kartu
+tetap `t.space(120.0)` (120 langkah = 360pt pada kerapatan `Compact` yang dipasang di langkah 6)
+dan hanya menyempit kalau jendelanya lebih sempit dari itu. `t.space(n)` inilah cara
 menulis "n langkah skala" saat angkanya dihitung, bukan ditulis literal.
 
 > **Tidak ada aritmetika layout di kode aplikasi.** Kamu tidak akan pernah menulis
@@ -503,6 +504,9 @@ fn main() -> Result<(), PlatformError> {
         .size(520.0, 640.0)
         .min_size(380.0, 420.0)
         .preset(preset_dari_argumen(std::env::args().skip(1)))
+        // Kontrol digambar seukuran jendela native di sebelahnya
+        // (`use silka_theme::Density`).
+        .density(Density::Compact)
         .follow_system_appearance()
         .glyphs(fonts.shared());
 

@@ -116,10 +116,54 @@ pub fn anchor_rect(tree: &RenderTree, trigger: NodeId, layer: NodeId) -> Anchor 
     }
     let asal = tree.global_offset(layer);
     let target = tree.global_offset(trigger);
-    Anchor::Rect(Rect::from_origin_size(
-        Point::new(target.x - asal.x, target.y - asal.y),
-        tree.size(trigger),
+    Anchor::Rect(drawn_part(
+        tree,
+        trigger,
+        Rect::from_origin_size(
+            Point::new(target.x - asal.x, target.y - asal.y),
+            tree.size(trigger),
+        ),
     ))
+}
+
+/// The part of `rect` — the box of node `id`, in any coordinate space — that the
+/// control in it actually draws.
+///
+/// Under [`Density::Compact`](silka_theme::Density::Compact) a control is
+/// shorter than its hit target. A panel hangs from what the eye sees, so its
+/// distance is measured from the drawing and not from the invisible slack.
+pub(crate) fn drawn_part(tree: &RenderTree, id: NodeId, rect: Rect) -> Rect {
+    let mut cur = id;
+    loop {
+        let height = tree
+            .node_ref::<crate::button::ButtonBox>(cur)
+            .map(|n| n.style().drawn_height)
+            .or_else(|| {
+                tree.node_ref::<crate::select::SelectTrigger>(cur)
+                    .map(|n| n.style().drawn_height)
+            })
+            .or_else(|| {
+                tree.node_ref::<crate::menu::MenuTriggerBox>(cur)
+                    .map(|n| n.style().drawn_height)
+            })
+            .or_else(|| {
+                tree.node_ref::<crate::date_picker::DateFieldBox>(cur)
+                    .map(|n| n.style.drawn_height)
+            })
+            .or_else(|| {
+                tree.node_ref::<crate::text_field::TextFieldBox>(cur)
+                    .map(|n| n.drawn_height())
+            });
+        if let Some(h) = height {
+            return crate::button::drawn_rect(rect, h);
+        }
+        // Look through a wrapper that adds nothing to the geometry — the usual
+        // shape of "a trigger around a button".
+        match tree.children(cur) {
+            [child] if tree.size(*child) == tree.size(id) => cur = *child,
+            _ => return rect,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

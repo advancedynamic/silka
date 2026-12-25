@@ -428,12 +428,14 @@ impl RenderNode for MenuRowBox {
                         index: Some(self.index),
                     });
                     if self.has_submenu {
-                        // The pointer path already knows the rect, so a submenu
-                        // opened by hover needs no extra frame.
+                        // No anchor yet: an anchor is in the coordinates of the
+                        // overlay layer, and an event only knows the window's.
+                        // `menu::advance` measures the row before the panel is
+                        // first shown.
                         self.kirim(MenuIntent::OpenSubmenu {
                             depth: self.depth,
                             index: self.index,
-                            anchor: Some(super::state::anchor_of(ctx.bounds())),
+                            anchor: None,
                             focus_first: false,
                         });
                     }
@@ -528,6 +530,13 @@ impl ViewNode for MenuRowProps {
             .expect("same view type means same render node type");
         let mut dirty = Dirty::NONE;
 
+        // Padding and minimum height decide this row's size, so a preset or
+        // density switch needs a relayout and not only a repaint.
+        if n.style.insets(false) != self.style.insets(false)
+            || n.style.min_height != self.style.min_height
+        {
+            dirty |= Dirty::LAYOUT | Dirty::PAINT;
+        }
         let berubah = n.style != self.style || n.highlighted != self.highlighted;
         n.style = self.style;
         n.highlighted = self.highlighted;

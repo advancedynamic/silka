@@ -69,31 +69,21 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let harga_max = use_signal(|| 800.0f32);
 
     let isi = column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.body_size * 2.0)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(-0.02)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Drag it, click the track, or Tab to it and press an arrow. The \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Drag it, click the track, or Tab to it and press an arrow. The \
                  value lands on a step; the thumb follows on a spring.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label),
         ),
         baris_volume(volume),
         baris_ukuran(ukuran),
         baris_harga(harga_min, harga_max),
         baris_mati(&t),
     ])
-    .spacing(t.space(7.0))
+    .spacing(t.space(5.0))
     .cross(CrossAlign::Stretch)
-    .padding(Insets::all(t.space(8.0)));
+    .padding(Insets::all(t.space(5.0)));
 
     // The control column is never as wide as the window: an over-wide form
     // makes a slider impossible to use precisely.

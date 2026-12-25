@@ -114,6 +114,9 @@ pub struct MenuTriggerStyle {
     pub indicator_color: Color,
     /// Minimum height — the HIG hit target.
     pub min_height: f32,
+    /// Height actually drawn, centred in the box; `None` fills it. See
+    /// [`Theme::drawn_height_of`](silka_theme::Theme::drawn_height_of).
+    pub drawn_height: Option<f32>,
 }
 
 impl MenuTriggerStyle {
@@ -548,7 +551,7 @@ impl RenderNode for MenuTriggerBox {
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        let bounds = ctx.local_bounds();
+        let bounds = crate::button::drawn_rect(ctx.local_bounds(), self.style.drawn_height);
         let bg = self.bg.position();
         let border = self.style.border_for(self.disabled);
         let ada_border = self.style.border_width > 0.0 && border.a > 0.0;
@@ -806,6 +809,13 @@ impl ViewNode for MenuTriggerProps {
         let keadaan_berubah =
             n.style != self.style || n.state.open != self.state.open || n.disabled != self.disabled;
         if n.style != self.style {
+            // Padding and minimum sizes are in here too, so a preset or density
+            // switch needs a relayout and not only a repaint.
+            if n.style.insets(false) != self.style.insets(false)
+                || n.style.min_height != self.style.min_height
+            {
+                dirty |= Dirty::LAYOUT;
+            }
             n.style = self.style;
         }
         if n.disabled != self.disabled {

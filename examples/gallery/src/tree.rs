@@ -31,11 +31,11 @@ use std::rc::Rc;
 
 use silka_core::app::{component, BuildCtx, ScaleFactor};
 use silka_core::signals::{use_signal, Signal};
-use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
-use silka_core::view::{column, constrained, row, View};
+use silka_core::tree::{CrossAlign, MainAlign};
+use silka_core::view::{column, expanded, row, View};
 use silka_paint::Insets;
 use silka_text::FontWeight;
-use silka_theme::Theme;
+use silka_theme::{ControlToken, Theme};
 use silka_widgets::{
     active_fonts, button, button_variant, spacer, text, tree, use_tree_state, ButtonVariant,
     TreeKey, TreeNode, TreeRow, TreeState,
@@ -70,13 +70,6 @@ pub const TOMBOL_ISI: &str = "Refill";
 
 /// The empty-state text.
 pub const KOSONG: &str = "No files";
-
-/// One row's height — which is also the HIG's minimum hit target.
-const TINGGI_BARIS: f32 = 44.0;
-/// The tree viewport's height, in spacing-scale steps.
-const TINGGI_LANGKAH: f32 = 92.0;
-/// The tree's maximum width, in spacing-scale steps.
-const LEBAR_LANGKAH: f32 = 150.0;
 
 // ---------------------------------------------------------------------------
 // A hierarchy nobody ever holds in memory
@@ -206,36 +199,25 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let dimuat = use_signal(|| 0usize);
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Fifty thousand files in a thousand folders, and only a dozen or \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Fifty thousand files in a thousand folders, and only a dozen or \
                  so rows ever become nodes — reusing the same virtualisation as \
                  the list component rather than a third system. Click the \
                  triangle to open one: the subtree does not simply appear, it \
                  grows, and the rows below it move on a spring. A folder's \
                  contents are only fetched when that folder is opened.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(LEBAR_LANGKAH)),
         ),
         pohon(&t, pohon_state, dibuka, terisi, muatan, dimuat),
         kendali(&t, pohon_state, terisi, muatan, dimuat),
         status(pohon_state, dibuka, dimuat),
     ])
-    .spacing(t.space(5.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Stretch)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
@@ -287,15 +269,10 @@ fn pohon(
     let theme = *t;
     let untuk_buka = simpanan.clone();
 
-    constrained(
-        BoxConstraints::new(
-            0.0,
-            t.space(LEBAR_LANGKAH),
-            t.space(TINGGI_LANGKAH),
-            t.space(TINGGI_LANGKAH),
-        ),
+    expanded(
         tree(state, sumber, move |r| baris(&theme, r))
-            .row_extent(TINGGI_BARIS)
+            .row_extent(t.control_of(ControlToken::Row))
+            .dense()
             .guides(t.space(0.25))
             .multi_selection()
             // Everything the source's answer depends on has to be in this
@@ -304,8 +281,8 @@ fn pohon(
             // asked again.
             .data_version(versi.wrapping_mul(2) + u64::from(ada))
             .label(NAMA_POHON)
-            .background(t.color.surface_sunken)
-            .corners(t.corners(t.radius.lg))
+            .background(silka_widgets::sidebar::content_background(t))
+            .corners(t.corners(t.radius.md))
             .border(t.space(0.25), t.color.separator)
             .empty(move || kosong(&theme))
             // **The lazy-loading hook.** The children are fetched exactly when

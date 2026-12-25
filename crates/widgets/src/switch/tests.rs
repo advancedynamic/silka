@@ -918,3 +918,21 @@ fn ganti_preset_mengubah_ukuran_dan_warna_tanpa_menghilangkan_nilai() {
         tailwind.color.accent
     );
 }
+
+/// A compact window is a desktop one: the track fits inside a small control
+/// while the target stays the size a finger needs.
+#[test]
+fn compact_track_fits_inside_a_small_control() {
+    use silka_theme::{ControlToken, Density};
+    for preset in Preset::ALL {
+        let t = Theme::new(preset, Appearance::Light).with_density(Density::Compact);
+        let style = SwitchStyle::from_theme(&t);
+        assert!(
+            style.track.height <= t.control_of(ControlToken::Sm),
+            "{preset:?}"
+        );
+        assert!(style.track.width > style.track.height * 1.4, "{preset:?}");
+        assert_eq!(style.min_target, crate::MIN_HIT_TARGET);
+        assert_eq!(style.pill.style, silka_paint::CornerStyle::Arc);
+    }
+}

@@ -381,10 +381,16 @@ impl PaintCtx<'_> {
     /// This is the path every primitive uses: colours come from tokens, and an
     /// invisible decoration produces no commands at all.
     pub fn decorate(&mut self, decoration: &Decoration) -> &mut Self {
-        if !decoration.is_visible() || self.size.is_empty() {
+        self.decorate_rect(self.local_bounds(), decoration)
+    }
+
+    /// [`PaintCtx::decorate`] over `rect` instead of the whole box — for a
+    /// control that draws smaller than the area it answers to.
+    pub fn decorate_rect(&mut self, rect: Rect, decoration: &Decoration) -> &mut Self {
+        if !decoration.is_visible() || rect.size.is_empty() {
             return self;
         }
-        let quad = Quad::new(self.local_bounds())
+        let quad = Quad::new(rect)
             .background(decoration.background)
             .corners(decoration.corners)
             .border(decoration.border_width, decoration.border_color);

@@ -404,6 +404,8 @@ struct Layar {
     context: bool,
     /// The OS motion preference this page is driven under.
     gerak: Motion,
+    /// Where the overlay layer starts inside the window.
+    layer_origin: Point,
 }
 
 impl Layar {
@@ -429,6 +431,7 @@ impl Layar {
             kotak_pemicu: kotak,
             context,
             gerak: Motion::Full,
+            layer_origin: Point::ZERO,
         };
         layar.bangun();
         layar
@@ -468,7 +471,19 @@ impl Layar {
         for panel in m.overlays() {
             layer = layer.overlay(panel);
         }
-        layer.into()
+        if self.layer_origin == Point::ZERO {
+            return layer.into();
+        }
+        silka_core::view::pad(
+            silka_paint::Insets {
+                left: self.layer_origin.x,
+                top: self.layer_origin.y,
+                right: 0.0,
+                bottom: 0.0,
+            },
+            layer,
+        )
+        .into()
     }
 
     fn bangun(&mut self) {
@@ -1049,5 +1064,26 @@ fn reduced_motion_tetap_membuka_menu_dan_tetap_berhenti() {
         layar.panel_terlihat().len(),
         2,
         "submenu tetap terbuka walau gerak dikurangi"
+    );
+}
+
+/// A layer that does not start at the window's corner (a page beside a
+/// sidebar): the submenu still opens right beside its row.
+#[test]
+fn a_hovered_submenu_opens_beside_its_row_in_an_offset_layer() {
+    let mut page = Layar::baru(tema());
+    page.layer_origin = Point::new(150.0, 40.0);
+    page.diamkan();
+    page.buka_dengan_klik();
+
+    let row = page.kotak(page.baris_ke(0, URUTKAN));
+    page.arahkan(row.center());
+    let panels = page.panel_terlihat();
+    assert_eq!(panels.len(), 2);
+    let submenu = panels[1];
+    assert!(
+        (submenu.min_x() - row.max_x()).abs() < 24.0
+            && (submenu.min_y() - row.min_y()).abs() < 24.0,
+        "row {row:?}, submenu {submenu:?}"
     );
 }

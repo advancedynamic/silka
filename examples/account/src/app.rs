@@ -16,15 +16,18 @@ use silka_core::animation::{Motion, Tick};
 use silka_core::app::{AppRuntime, BuildCtx, ScaleFactor};
 use silka_core::scheduler::Dirty;
 use silka_core::signals::Signal;
-use silka_core::tree::{CrossAlign, RenderTree};
+use silka_core::tree::{CrossAlign, MainAlign, RenderTree};
 use silka_core::view::{column, row, View};
-use silka_platform::{headless_app, PlatformError, WindowConfig};
-use silka_theme::{Appearance, ColorToken, Theme};
+use silka_paint::Insets;
+use silka_platform::{headless_app, PlatformError, WindowButtonsInset, WindowConfig};
+use silka_theme::{Appearance, Density, Theme};
 use silka_widgets::overlay::OverlayBuilder;
+use silka_widgets::sidebar::content_background;
 use silka_widgets::tabs::{tab, tabs};
 use silka_widgets::{
-    button_variant, icon_button, overlay_layer, spacer, text, toast, toasts, use_toast_state,
-    ButtonVariant, Fonts, IconName, ToastState, ToastTone,
+    button_variant, divider, icon_button, overlay_layer, spacer, title_bar, title_bar_text, toast,
+    toasts, use_toast_state, ButtonVariant, Fonts, IconName, ToastState, ToastTone,
+    TITLE_BAR_HEIGHT,
 };
 
 use crate::state::{AccountState, AppearanceMode};
@@ -91,7 +94,8 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
 /// The application's `AppRuntime`, with everything the shell shares in
 /// `Env`.
 pub fn app(theme: Theme) -> AppRuntime {
-    headless_app(theme, shell)
+    // Compact: a desktop window, drawn at the size of the native ones beside it.
+    headless_app(theme.with_density(Density::Compact), shell)
         .with_env(|rt| rt.signal(Section::default()))
         .with_env(|rt| rt.signal(AppearanceMode::default()))
         .with_env(AccountState::seed)
@@ -99,7 +103,9 @@ pub fn app(theme: Theme) -> AppRuntime {
 
 /// Open the window and run the application.
 pub fn run(config: WindowConfig, theme: Theme, fonts: Fonts) -> Result<(), PlatformError> {
-    let ui = app(theme);
+    let config = config.unified_titlebar(TITLE_BAR_HEIGHT);
+    let inset = config.window_buttons_inset();
+    let ui = app(theme).with_env(move |_| inset);
 
     let mode = ui
         .env::<Signal<AppearanceMode>>()
@@ -180,12 +186,22 @@ pub fn shell(cx: &BuildCtx) -> View {
         theme_sig.update(|t| *t = t.with_appearance(next));
     };
 
-    let bar = top_bar(&t, section, toggle_appearance, state, toasts_state);
+    let bar = top_bar(
+        &t,
+        cx.expect_env(),
+        section,
+        toggle_appearance,
+        state,
+        toasts_state,
+    );
 
-    let tab_row: View = tabs(Section::ALL.map(|s| tab(s.title())))
+    let tab_row = tabs(Section::ALL.map(|s| tab(s.title())))
         .selected(section.get().index())
         .label("Settings section")
-        .on_select(move |i| section.set(Section::from_index(i)))
+        .on_select(move |i| section.set(Section::from_index(i)));
+    let tab_row: View = row([tab_row])
+        .main(MainAlign::Center)
+        .padding(Insets::symmetric(t.space(4.0), 0.0))
         .into();
 
     let palette = ChartPalette::for_theme(&t);
@@ -197,6 +213,7 @@ pub fn shell(cx: &BuildCtx) -> View {
 
     let page = column([
         bar,
+        divider().into(),
         tab_row,
         column([content])
             .cross(CrossAlign::Stretch)
@@ -205,7 +222,7 @@ pub fn shell(cx: &BuildCtx) -> View {
             .into(),
     ])
     .cross(CrossAlign::Stretch)
-    .background(t.color.background);
+    .background(content_background(&t));
 
     let mut layer = overlay_layer(page).overlay(
         toasts(toasts_state.items())
@@ -223,6 +240,7 @@ pub fn shell(cx: &BuildCtx) -> View {
 /// Title, appearance toggle, and the Save button.
 fn top_bar(
     t: &Theme,
+    inset: WindowButtonsInset,
     section: Signal<Section>,
     toggle_appearance: impl Fn() + 'static,
     state: AccountState,
@@ -245,21 +263,17 @@ fn top_bar(
         }
     };
 
-    row([
-        text(HEADING)
-            .size(t.typography.title3.size)
-            .weight(silka_text::FontWeight::SEMIBOLD)
-            .color(t.color.label)
-            .single_line()
-            .into(),
-        View::from(spacer()),
-        View::from(icon_button(symbol, label).on_press(toggle_appearance)),
-        View::from(button_variant(SAVE, ButtonVariant::Primary).on_press(save)),
-    ])
-    .spacing(t.space(2.0))
-    .cross(CrossAlign::Center)
-    .px_6()
-    .py_3()
-    .bg(ColorToken::Surface)
-    .into()
+    title_bar(
+        inset.0,
+        [
+            title_bar_text(HEADING),
+            View::from(spacer()),
+            View::from(
+                icon_button(symbol, label)
+                    .variant(ButtonVariant::Ghost)
+                    .on_press(toggle_appearance),
+            ),
+            View::from(button_variant(SAVE, ButtonVariant::Primary).on_press(save)),
+        ],
+    )
 }

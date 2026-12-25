@@ -32,6 +32,7 @@ use silka_core::tree::{CrossAlign, MainAlign};
 use silka_core::view::{column, expanded, row, View};
 use silka_paint::Insets;
 use silka_theme::Theme;
+use silka_widgets::sidebar::content_background;
 use silka_widgets::text;
 use silka_widgets::wysiwyg::{wysiwyg, Document};
 
@@ -109,7 +110,7 @@ fn pane(
     column([View::from(expanded(editor))])
         .cross(CrossAlign::Stretch)
         .padding(Insets::all(t.space(4.0)))
-        .background(t.color.background)
+        .background(content_background(t))
         .into()
 }
 
@@ -125,6 +126,6 @@ fn placeholder(t: &Theme, message: &str) -> View {
         .main(MainAlign::Center)
         .cross(CrossAlign::Center)
         .padding(Insets::all(t.space(6.0)))
-        .background(t.color.background),
+        .background(content_background(t)),
     ))
 }

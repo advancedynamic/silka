@@ -61,6 +61,8 @@
 //! assert_eq!(chart.hovered(), None);
 //! ```
 
+mod marks;
+
 use std::rc::Rc;
 
 use silka_core::access::{AccessNode, AccessRole};
@@ -150,7 +152,30 @@ pub struct ChartBox {
     value_scale: f64,
 
     // -- input -------------------------------------------------------------
-    hover: Option<usize>,
+    hover: Option<Mark>,
+    /// A hover reported in window coordinates, until [`crate::advance`] finds
+    /// out where the overlay layer is.
+    unplaced: Option<ChartHover>,
+
+    /// Where the parts of a donut or a treemap are.
+    parts: Vec<Part>,
+}
+
+/// What the pointer is on: a data point, and which series' mark when the kind
+/// tells them apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Mark {
+    index: usize,
+    series: Option<usize>,
+}
+
+/// One part of a whole, placed.
+#[derive(Debug, Clone, Copy)]
+struct Part {
+    series: usize,
+    index: usize,
+    /// The tile, or the box around the whole ring.
+    rect: Rect,
 }
 
 impl ChartBox {
@@ -180,6 +205,8 @@ impl ChartBox {
             anim: Vec::new(),
             value_scale: 1.0,
             hover: None,
+            unplaced: None,
+            parts: Vec::new(),
         };
         node.sync_springs(true);
         node
@@ -203,7 +230,13 @@ impl ChartBox {
 
     /// The point currently under the pointer.
     pub fn hovered(&self) -> Option<usize> {
-        self.hover
+        self.hover.map(|m| m.index)
+    }
+
+    /// The hover that still has to be told where its overlay layer is.
+    pub(crate) fn take_unplaced(&mut self) -> Option<(ChartHover, HoverCallback)> {
+        let hover = self.unplaced.take()?;
+        Some((hover, self.on_hover.clone()?))
     }
 
     /// Mark the derived state as stale — called by the view layer after it has
@@ -247,6 +280,17 @@ impl ChartBox {
         let konversi = (self.value_scale / skala) as f32;
         self.value_scale = skala;
 
+        // Marks that hang off a baseline grow out of it. Dots and candles have
+        // none, and zero is usually far outside their axis, so they spread out
+        // of the middle of the data instead.
+        let origin = match self.spec.kind {
+            ChartKind::Scatter | ChartKind::Candlestick => {
+                let (lo, hi) = self.data.value_domain(false);
+                ((lo + hi) * 0.5 / skala) as f32
+            }
+            _ => 0.0,
+        };
+
         self.anim.resize_with(self.data.series.len(), Vec::new);
         self.anim.truncate(self.data.series.len());
 
@@ -268,7 +312,7 @@ impl ChartBox {
                 // A point that did not exist a frame ago has no history to
                 // carry: it starts at zero and springs to its value, which
                 // reads as growth rather than as a jump.
-                let mut v = SpringValue::new(0.0).with_spring(spring);
+                let mut v = SpringValue::new(origin).with_spring(spring);
                 v.set_role(MotionRole::Essential);
                 baris.push(v);
             }
@@ -285,7 +329,7 @@ impl ChartBox {
                 if animated && !initial {
                     spring_value.set_target(target);
                 } else if animated && initial {
-                    spring_value.jump_to(0.0);
+                    spring_value.jump_to(origin);
                     spring_value.set_target(target);
                 } else {
                     spring_value.jump_to(target);
@@ -351,6 +395,7 @@ impl ChartBox {
     fn rebuild(&mut self, size: Size) {
         self.labels.clear();
         self.swatches.clear();
+        self.parts.clear();
         self.geometry = None;
         self.built_for = size;
         self.built_rtl = self.rtl;
@@ -394,11 +439,16 @@ impl ChartBox {
         }
 
         // -- legend --------------------------------------------------------
-        if self.spec.legend && self.data.series.len() > 1 {
+        if self.spec.legend && self.legend_entries().len() > 1 {
             let tinggi = self.layout_legend(content);
             content = shrink_top(content, tinggi + self.style.legend_gap);
         }
         if content.size.width <= 1.0 || content.size.height <= 1.0 {
+            return;
+        }
+
+        if self.spec.kind.is_partition() {
+            self.place_parts(content);
             return;
         }
 
@@ -496,13 +546,7 @@ impl ChartBox {
         let gap_baris = self.style.legend_row_gap;
         let warna_teks = self.style.label;
 
-        let entri: Vec<(String, Color)> = self
-            .data
-            .series
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (s.name.clone(), self.style.series_color(i, s.color)))
-            .collect();
+        let entri = self.legend_entries();
 
         // A legend that wrapped without limit would eat the plot it exists to
         // explain, so it may not claim more than half the content height —
@@ -640,6 +684,12 @@ impl ChartBox {
     fn paint_marks(&self, ctx: &mut PaintCtx<'_>, geometry: &PlotGeometry) {
         match self.spec.kind {
             ChartKind::Bar => self.paint_bars(ctx, geometry),
+            ChartKind::Scatter => self.paint_dots(ctx, geometry),
+            ChartKind::Candlestick => self.paint_candles(ctx, geometry),
+            ChartKind::Heatmap => self.paint_cells(ctx, geometry),
+            // No axes, so no geometry: `paint` draws these on its own.
+            ChartKind::Donut | ChartKind::Treemap | ChartKind::Gauge => {}
+            ChartKind::Area if self.spec.is_stacked() => self.paint_bands(ctx, geometry),
             ChartKind::Area => {
                 self.paint_areas(ctx, geometry);
                 self.paint_lines(ctx, geometry);
@@ -673,7 +723,7 @@ impl ChartBox {
 
     fn paint_lines(&self, ctx: &mut PaintCtx<'_>, geometry: &PlotGeometry) {
         let plot = geometry.plot;
-        let bulat = |w: f32| Corners::uniform(w * 0.5, self.style.bar_corners.style);
+        let bulat = |w: f32| Corners::uniform(w * 0.5, silka_paint::CornerStyle::Arc);
         for (si, series) in self.data.series.iter().enumerate() {
             let warna = self.style.series_color(si, series.color);
             let width = self.style.line_width;
@@ -706,11 +756,12 @@ impl ChartBox {
                         if !plot.contains(*p) {
                             continue;
                         }
-                        let r = stroke::marker_rect(*p, self.style.marker_size);
+                        let size = self.style.marker_size + self.style.hover_ring * 2.0;
+                        let r = stroke::marker_rect(*p, size);
                         ctx.quad(
                             Quad::new(r)
                                 .background(warna)
-                                .corners(bulat(self.style.marker_size))
+                                .corners(bulat(size))
                                 // A ring in the page's own color, so two series
                                 // crossing stay two lines rather than a blob.
                                 .border(self.style.hover_ring, self.style.segment_gap_color),
@@ -793,7 +844,10 @@ impl ChartBox {
     }
 
     fn paint_crosshair(&self, ctx: &mut PaintCtx<'_>, geometry: &PlotGeometry) {
-        let Some(index) = self.hover else {
+        if self.spec.kind.has_single_marks() {
+            return self.paint_mark_outline(ctx);
+        }
+        let Some(Mark { index, .. }) = self.hover else {
             return;
         };
         if index >= self.data.len() {
@@ -824,6 +878,11 @@ impl ChartBox {
             ChartKind::Area => "area chart",
             ChartKind::Bar => "bar chart",
             ChartKind::Sparkline => "sparkline",
+            ChartKind::Scatter => "scatter plot",
+            ChartKind::Candlestick => "candlestick chart",
+            ChartKind::Heatmap => "heatmap",
+            ChartKind::Donut | ChartKind::Treemap => return self.partition_summary(),
+            ChartKind::Gauge => return self.gauge_summary(),
         };
         let (lo, hi) = self.data.value_domain(self.spec.is_stacked());
         let f = &self.spec.value_format;
@@ -862,7 +921,10 @@ impl ChartBox {
                     name: s.name.clone(),
                     value: v,
                     text: self.spec.value_format.format(v, &self.spec.locale),
-                    color: self.style.series_color(si, s.color),
+                    color: match self.spec.kind {
+                        ChartKind::Candlestick => self.candle_color(index),
+                        _ => self.style.series_color(si, s.color),
+                    },
                 })
             })
             .collect();
@@ -894,25 +956,31 @@ impl ChartBox {
                 .label(index, &self.spec.locale, &self.spec.category_format),
             entries,
             anchor: lokal.translated(node_origin),
+            layer_origin: Point::ZERO,
         }
     }
 
-    fn set_hover(&mut self, index: Option<usize>, ctx: &mut EventCtx<'_>) {
-        if self.hover == index {
+    fn set_hover(&mut self, mark: Option<Mark>, ctx: &mut EventCtx<'_>) {
+        if self.hover == mark {
             return;
         }
-        self.hover = index;
+        self.hover = mark;
+        self.unplaced = None;
         ctx.request_paint();
         let Some(f) = self.on_hover.clone() else {
             return;
         };
-        let payload = match (index, self.geometry.as_ref()) {
-            (Some(i), Some(g)) => {
-                let asal = ctx.bounds().origin;
-                Some(self.hover_payload(i, asal, g))
+        let origin = ctx.bounds().origin;
+        let payload = mark.and_then(|m| match &self.geometry {
+            Some(g) if !self.spec.kind.has_single_marks() => {
+                Some(self.hover_payload(m.index, origin, g))
             }
-            _ => None,
-        };
+            _ => self.mark_payload(m, origin),
+        });
+        if payload.is_some() {
+            self.unplaced.clone_from(&payload);
+            ctx.request_animation();
+        }
         f(payload);
     }
 }
@@ -958,6 +1026,8 @@ impl RenderNode for ChartBox {
         let Some(geometry) = self.geometry.as_ref() else {
             // No geometry means either "no room" or "no data"; in the latter
             // case the empty-state label is already in `labels`.
+            self.paint_parts(ctx);
+            self.paint_swatches(ctx);
             for l in &self.labels {
                 ctx.glyph_run(l.run.clone());
             }
@@ -985,7 +1055,8 @@ impl RenderNode for ChartBox {
         }
 
         // The zero rule is stronger than a gridline: "no change" is a landmark.
-        if geometry.value.contains(0.0) {
+        let has_value_axis = geometry.rows.is_none();
+        if has_value_axis && geometry.value.contains(0.0) {
             let r = geometry.value_gridline(geometry.baseline, self.style.hairline * 1.5);
             if let Some(r) = r.intersect(plot) {
                 ctx.quad(Quad::new(r).background(self.style.zero_rule));
@@ -997,7 +1068,7 @@ impl RenderNode for ChartBox {
 
         // The axis rules, drawn after the marks so a bar sitting on the axis
         // does not swallow it.
-        if self.spec.category_axis || self.spec.value_axis {
+        if has_value_axis && (self.spec.category_axis || self.spec.value_axis) {
             let sumbu = match geometry.orientation {
                 Orientation::Vertical => Rect::new(
                     plot.min_x(),
@@ -1017,16 +1088,7 @@ impl RenderNode for ChartBox {
             ctx.quad(Quad::new(sumbu).background(self.style.axis));
         }
 
-        for s in &self.swatches {
-            ctx.quad(
-                Quad::new(s.rect)
-                    .background(s.color)
-                    .corners(Corners::uniform(
-                        self.style.swatch_size * 0.25,
-                        self.style.bar_corners.style,
-                    )),
-            );
-        }
+        self.paint_swatches(ctx);
         for l in &self.labels {
             ctx.glyph_run(l.run.clone());
         }
@@ -1062,12 +1124,7 @@ impl RenderNode for ChartBox {
         match p.phase {
             PointerPhase::Move | PointerPhase::Enter | PointerPhase::Down => {
                 let lokal = ctx.local();
-                let index = self
-                    .geometry
-                    .as_ref()
-                    .filter(|g| g.plot.contains(lokal))
-                    .and_then(|g| g.index_at(lokal, &self.data));
-                self.set_hover(index, ctx);
+                self.set_hover(self.mark_at(lokal), ctx);
             }
             PointerPhase::Leave | PointerPhase::Cancel => self.set_hover(None, ctx),
             _ => {}

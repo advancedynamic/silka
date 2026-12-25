@@ -31,11 +31,11 @@ use std::rc::Rc;
 
 use silka_core::app::{component, BuildCtx, ScaleFactor};
 use silka_core::signals::{use_signal, Signal};
-use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
-use silka_core::view::{column, constrained, row, View};
+use silka_core::tree::{CrossAlign, MainAlign};
+use silka_core::view::{column, expanded, row, View};
 use silka_paint::Insets;
 use silka_text::FontWeight;
-use silka_theme::Theme;
+use silka_theme::{ControlToken, Theme};
 use silka_widgets::{
     active_fonts, button, button_variant, col, table, text, use_table_state, BadgeTone,
     ButtonVariant, Column, SortBy, SortDirection, TableState,
@@ -61,15 +61,8 @@ pub const TOMBOL_RESET: &str = "Reset columns";
 /// The empty-state text.
 pub const KOSONG: &str = "No transactions yet";
 
-/// One row's height — which is also the HIG's minimum hit target.
-const TINGGI_BARIS: f32 = 44.0;
 /// The column-heading row's height, in spacing-scale steps (§2.6).
 const TINGGI_HEADER_LANGKAH: f32 = 9.0;
-/// The table viewport's height, in spacing-scale steps.
-const TINGGI_LANGKAH: f32 = 92.0;
-/// The table's maximum width, in spacing-scale steps.
-const LEBAR_LANGKAH: f32 = 200.0;
-
 // ---------------------------------------------------------------------------
 // Fake data that still looks like data
 // ---------------------------------------------------------------------------
@@ -168,11 +161,14 @@ impl Urutan {
 /// The column definitions — the only place widths, alignment, and headings are
 /// written.
 pub fn kolom(t: &Theme) -> Vec<Column> {
+    // In multiples of the type size: a column has to fit its text, and density
+    // shrinks the spacing scale without shrinking the text.
+    let em = |n: f32| t.typography.body_size * n;
     vec![
-        col("No.").fixed(t.space(24.0)).min_width(t.space(16.0)),
-        col("Party").flex(3.0).min_width(t.space(24.0)),
-        col("Status").fixed(t.space(30.0)).center(),
-        col("Amount").fixed(t.space(38.0)).trailing(),
+        col("No.").fixed(em(7.0)).min_width(em(5.0)),
+        col("Party").flex(3.0).min_width(em(7.0)),
+        col("Status").fixed(em(8.0)).center(),
+        col("Amount").fixed(em(11.0)).trailing(),
     ]
 }
 
@@ -191,36 +187,25 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let urutan = use_signal(|| Rc::new(RefCell::new(Urutan::default())));
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "A hundred thousand rows in columns, and only a dozen or so of \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "A hundred thousand rows in columns, and only a dozen or so of \
                  them ever become nodes — reusing the same virtualisation as \
                  the list component rather than a second system. Click a column \
                  heading to sort, drag its edge to resize, drag the heading to \
                  move it. ⇧-click extends the selection, ⌘-click picks rows one \
                  by one, ⌘A selects everything.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(LEBAR_LANGKAH)),
         ),
         tabel(&t, tabel_state, dibuka, terisi, urutan),
         kendali(&t, tabel_state, terisi),
         status_bar(tabel_state, dibuka),
     ])
-    .spacing(t.space(5.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Stretch)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 
@@ -242,24 +227,19 @@ fn tabel(
 
     let theme = *t;
 
-    constrained(
-        BoxConstraints::new(
-            0.0,
-            t.space(LEBAR_LANGKAH),
-            t.space(TINGGI_LANGKAH),
-            t.space(TINGGI_LANGKAH),
-        ),
+    expanded(
         table(state, kolom(t), count, move |baris, kolom| {
             let data = permutasi[baris] as usize;
             sel(&theme, data, kolom)
         })
-        .row_extent(TINGGI_BARIS)
+        .row_extent(t.control_of(ControlToken::Row))
+        .dense()
         .header_extent(t.space(TINGGI_HEADER_LANGKAH))
         .separators(t.space(0.25))
         .striped()
         .label(NAMA_TABEL)
-        .background(t.color.surface_sunken)
-        .corners(t.corners(t.radius.lg))
+        .background(silka_widgets::sidebar::content_background(t))
+        .corners(t.corners(t.radius.md))
         .border(t.space(0.25), t.color.separator)
         .empty(move || kosong(&theme))
         .on_activate(move |i| dibuka.set(Some(i))),

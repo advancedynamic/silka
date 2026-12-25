@@ -40,7 +40,7 @@
 //! | Full keyboard + focus ring | one control = one Tab stop; ←/→ move the selection (mirrored in RTL), Home/End jump to the ends, the ring rides the thumb |
 //! | AccessKit node | a [`AccessRole::Group`] of [`AccessRole::RadioButton`]s carrying `toggled` plus position-in-set |
 //! | Dark mode | tokens only, without a branch |
-//! | Hit target ≥ 44pt | [`SegmentedStyle::min_height`], forced during layout |
+//! | Hit target ≥ 44pt | [`SegmentedStyle::min_height`], forced during layout; [`SegmentedStyle::drawn_height`] is what is painted of it |
 //! | Reduced motion | thumb [`Essential`](silka_core::animation::MotionRole::Essential) (loses its bounce), hover tint [`Decorative`](silka_core::animation::MotionRole::Decorative) (disappears) |
 //!
 //! # Who ticks the springs
@@ -65,7 +65,7 @@ use silka_core::tree::{
 use silka_core::view::{row, Builder, View, ViewNode};
 use silka_paint::{Color, CornerRadii, Corners, Insets, Point, Quad, Rect, Size};
 use silka_text::FontWeight;
-use silka_theme::{SpaceToken, Theme};
+use silka_theme::{ControlToken, SpaceToken, Theme};
 
 use crate::button::MIN_HIT_TARGET;
 use crate::fonts::Fonts;
@@ -102,6 +102,10 @@ pub struct SegmentedStyle {
     pub padding: Insets,
     /// Minimum height of the control — the HIG hit target.
     pub min_height: f32,
+    /// How tall the well is drawn, centred in the hit target; `None` fills it.
+    ///
+    /// Resolved by [`Theme::drawn_height_of`](silka_theme::Theme::drawn_height_of).
+    pub drawn_height: Option<f32>,
     /// Corner shape of one segment: the hover tint **and** hit-testing (§3.6).
     pub segment_corners: Corners,
     /// Padding inside one segment.
@@ -146,6 +150,7 @@ impl SegmentedStyle {
             focus_ring: FocusRing::new(theme.space(0.5), theme.color.focus_ring),
             padding: Insets::all(sumur),
             min_height: MIN_HIT_TARGET,
+            drawn_height: theme.drawn_height_of(ControlToken::Md),
             segment_corners: theme.corners(dalam),
             segment_padding: Insets::symmetric(theme.space(2.5), theme.space(1.0)),
             icon_gap: theme.space(1.5),
@@ -164,6 +169,13 @@ impl SegmentedStyle {
     /// tested without touching a tree.
     pub fn thumb_rect(&self, segment: Rect) -> Rect {
         segment.deflate(self.thumb_inset)
+    }
+
+    /// The strip above and below the well that answers the pointer without being
+    /// painted, for a control `height` points tall.
+    pub fn slack(&self, height: f32) -> Insets {
+        let spare = self.drawn_height.map_or(0.0, |drawn| height - drawn);
+        Insets::symmetric(0.0, spare.max(0.0) * 0.5)
     }
 
     /// True when the thumb contributes any pixels at all.
@@ -339,6 +351,8 @@ pub struct SegmentBox {
     pub corners: Corners,
     /// Hover tint (token `surface_hover`).
     pub hover: Color,
+    /// How tall the tint is drawn, centred; `None` fills the segment.
+    pub drawn_height: Option<f32>,
 
     hovered: bool,
     tint: SpringValue<Color>,
@@ -418,8 +432,12 @@ impl RenderNode for SegmentBox {
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let sorot = self.tint.position();
         if sorot.a > 0.0 {
+            let spare = self
+                .drawn_height
+                .map_or(0.0, |drawn| ctx.size().height - drawn);
+            let slack = Insets::symmetric(0.0, spare.max(0.0) * 0.5);
             ctx.quad(
-                Quad::new(ctx.local_bounds())
+                Quad::new(ctx.local_bounds().deflate(slack))
                     .background(sorot)
                     .corners(self.corners),
             );
@@ -505,6 +523,7 @@ pub struct SegmentProps {
     pub(crate) disabled: bool,
     pub(crate) corners: Corners,
     pub(crate) hover: Color,
+    pub(crate) drawn_height: Option<f32>,
     pub(crate) spring: Spring,
 }
 
@@ -518,6 +537,7 @@ impl ViewNode for SegmentProps {
             disabled: self.disabled,
             corners: self.corners,
             hover: self.hover,
+            drawn_height: self.drawn_height,
             hovered: false,
             tint: SpringValue::new(self.hover.with_alpha(0.0))
                 .with_spring(self.spring)
@@ -537,6 +557,10 @@ impl ViewNode for SegmentProps {
 
         if n.label != self.label {
             n.label.clone_from(&self.label);
+            dirty |= Dirty::PAINT;
+        }
+        if n.drawn_height != self.drawn_height {
+            n.drawn_height = self.drawn_height;
             dirty |= Dirty::PAINT;
         }
         n.index = self.index;
@@ -607,7 +631,15 @@ pub struct SegmentedBox {
 impl SegmentedBox {
     /// The thumb rect painted this frame (control-local coordinates).
     pub fn thumb_rect(&self) -> Rect {
-        self.style.thumb_rect(self.thumb.position())
+        self.style
+            .thumb_rect(self.thumb.position())
+            .deflate(self.slack())
+    }
+
+    /// See [`SegmentedStyle::slack`].
+    fn slack(&self) -> Insets {
+        let height = self.placed.first().map_or(0.0, |r| r.size.height);
+        self.style.slack(height + self.style.padding.vertical())
     }
 
     /// The picked segment's rect as it is currently being animated.
@@ -876,7 +908,8 @@ impl RenderNode for SegmentedBox {
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        ctx.decorate(&self.style.track);
+        let slack = self.slack();
+        ctx.decorate_rect(ctx.local_bounds().deflate(slack), &self.style.track);
 
         // Hairlines between neighbouring segments, the `NSSegmentedControl`
         // detail. They are skipped next to the thumb — a divider running into
@@ -886,7 +919,7 @@ impl RenderNode for SegmentedBox {
             let t = self.style.divider_thickness;
             let thumb = self.thumb_rect();
             for pair in self.placed.windows(2) {
-                let (kiri, kanan) = (pair[0], pair[1]);
+                let (kiri, kanan) = (pair[0].deflate(slack), pair[1]);
                 let x = (kiri.max_x() + kanan.min_x()) * 0.5 - t * 0.5;
                 let dekat_thumb = self.ready
                     && self.style.thumb_is_visible()
@@ -926,7 +959,10 @@ impl RenderNode for SegmentedBox {
         if self.focused && self.ready && !self.placed.is_empty() {
             let ring = self.style.focus_ring;
             if ring.is_visible() {
-                let kotak = self.active_rect().deflate(Insets::all(-ring.width));
+                let kotak = self
+                    .active_rect()
+                    .deflate(slack)
+                    .deflate(Insets::all(-ring.width));
                 let corners = Corners::new(
                     CornerRadii::all(self.style.segment_corners.radii.max() + ring.width),
                     self.style.segment_corners.style,
@@ -1376,6 +1412,7 @@ fn segment_view(
         disabled: item.disabled,
         corners: style.segment_corners,
         hover: style.hover,
+        drawn_height: style.drawn_height.map(|h| h - style.padding.vertical()),
         spring: c.spring,
     })
     .child(baris);
@@ -1577,6 +1614,23 @@ mod tests {
                 tree.size(id).height
             );
         }
+    }
+
+    /// Compact draws the well at control height and still answers the pointer
+    /// over the whole hit target.
+    #[test]
+    fn compact_draws_a_shorter_well_in_the_same_hit_target() {
+        let fonts = Fonts::bundled_only();
+        let t = theme().with_density(silka_theme::Density::Compact);
+        let tree = built(three(&fonts, &t));
+        let id = control_id(&tree);
+        let control = tree.node_ref::<SegmentedBox>(id).expect("the control");
+        assert!(tree.size(id).height >= MIN_HIT_TARGET);
+
+        let drawn = t.control_of(ControlToken::Md) - control.style.padding.vertical();
+        let thumb = control.thumb_rect();
+        assert!((thumb.size.height - drawn).abs() < 0.01, "{thumb:?}");
+        assert!((thumb.center().y - tree.size(id).height * 0.5).abs() < 0.01);
     }
 
     #[test]

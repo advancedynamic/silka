@@ -347,7 +347,8 @@ pub use drag::{drag, DragEffect, DragEffects, DragError, DragItem, DragPreview, 
 pub use notification::{notify, Notification, NotificationError, Timeout, Urgency};
 pub use trash::{trash, TrashError};
 pub use window::{
-    default_clear_color, headless_app, run_app, run_app_with, window, FrameContext, WindowConfig,
+    default_clear_color, headless_app, run_app, run_app_with, window, FrameContext,
+    WindowButtonsInset, WindowConfig,
 };
 
 /// Application lifecycle vocabulary shared with `silka-core` (§2.5).

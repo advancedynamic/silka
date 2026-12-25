@@ -29,7 +29,7 @@ use silka_core::tree::RenderTree;
 use silka_core::view::View;
 use silka_paint::{Color, GlyphSource, ImageSource, Scene, Size};
 use silka_renderer::{FrameOutcome, Gpu, SurfaceGeometry, WindowSurface};
-use silka_theme::{Appearance, Preset, Theme};
+use silka_theme::{Appearance, Density, Preset, Theme};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::{StartCause, WindowEvent};
@@ -329,7 +329,33 @@ pub struct WindowConfig {
     material: Material,
     material_state: MaterialState,
     traffic_light_inset: Option<silka_paint::Point>,
+    title_band: Option<f32>,
     frame_log_every: u64,
+}
+
+/// Points the window's own buttons occupy at the start of its top band.
+///
+/// In `Env`, so the view that draws the top of the window can leave the room.
+/// Zero wherever the OS still draws its own titlebar: every platform but macOS,
+/// a window without [`WindowConfig::unified_titlebar`], and every headless test,
+/// so a layout never depends on where it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct WindowButtonsInset(pub f32);
+
+/// How much of a unified titlebar the three traffic lights occupy, the gap
+/// after them included.
+const TRAFFIC_LIGHTS_WIDTH: f32 = 84.0;
+/// How far the first traffic light is from the window's edge.
+const TRAFFIC_LIGHTS_START: f32 = 14.0;
+/// The height of a traffic light.
+const TRAFFIC_LIGHT_SIZE: f32 = 14.0;
+
+/// True for a primary press inside a top band of this height.
+fn presses_band(event: &InputEvent, height: f32) -> bool {
+    matches!(event, InputEvent::Pointer(p)
+        if p.phase == silka_core::input::PointerPhase::Down
+            && p.button == Some(silka_core::input::PointerButton::Primary)
+            && p.position.y < height)
 }
 
 /// Create a new window with the given title.
@@ -384,6 +410,7 @@ pub fn window(title: impl Into<String>) -> WindowConfig {
         material: Material::None,
         material_state: MaterialState::FollowsWindow,
         traffic_light_inset: None,
+        title_band: None,
         frame_log_every: DEFAULT_FRAME_LOG_EVERY,
     }
 }
@@ -425,6 +452,15 @@ impl WindowConfig {
     /// source.
     pub fn preset(mut self, preset: Preset) -> Self {
         self.theme = self.theme.with_preset(preset);
+        self
+    }
+
+    /// Change only how densely the interface is drawn.
+    ///
+    /// [`Density::Compact`] is what a desktop window next to native ones wants;
+    /// the default is the roomier one that also suits touch.
+    pub fn density(mut self, density: Density) -> Self {
+        self.theme = self.theme.with_density(density);
         self
     }
 
@@ -923,6 +959,42 @@ impl WindowConfig {
         self
     }
 
+    /// Let the application's own top bar, `height` points tall, be the titlebar.
+    ///
+    /// On macOS the content runs to the top of the window and the traffic lights
+    /// sit centred in that band. A press there that nothing in the application
+    /// claims moves the window, and a double click does what the user chose for
+    /// titlebars. Elsewhere this changes nothing: the OS keeps its own frame.
+    ///
+    /// Leave room for the buttons with [`WindowButtonsInset`], which
+    /// [`run_app`](crate::run_app) puts in `Env`; an application that drives its
+    /// own runtime passes [`WindowConfig::window_buttons_inset`] along.
+    ///
+    /// ```
+    /// use silka_platform::window;
+    ///
+    /// let plain = window("Notes");
+    /// assert_eq!(plain.window_buttons_inset().0, 0.0);
+    /// let unified = plain.unified_titlebar(44.0);
+    /// assert_eq!(unified.window_buttons_inset().0 > 0.0, cfg!(target_os = "macos"));
+    /// ```
+    pub fn unified_titlebar(mut self, height: f32) -> Self {
+        if !cfg!(target_os = "macos") {
+            return self;
+        }
+        self.title_band = Some(height);
+        self.titlebar(TitlebarStyle::Transparent)
+            .traffic_light_inset(TRAFFIC_LIGHTS_START, (height - TRAFFIC_LIGHT_SIZE) * 0.5)
+    }
+
+    /// The room the window's buttons need in this window's top band.
+    pub fn window_buttons_inset(&self) -> WindowButtonsInset {
+        WindowButtonsInset(match self.title_band {
+            Some(_) => TRAFFIC_LIGHTS_WIDTH,
+            None => 0.0,
+        })
+    }
+
     /// Interval between frame-time summaries in debug builds.
     ///
     /// `0` disables the periodic summary; frames that blow the vsync budget are
@@ -1070,6 +1142,7 @@ pub fn headless_app(theme: Theme, build: impl Fn(&BuildCtx) -> View + 'static) -
         // An honest starting value: before a window exists, the scale factor
         // genuinely is unknown. The shell overwrites it on the first frame.
         .with_env(|rt| rt.signal(ScaleFactor::ONE))
+        .with_env(|_| WindowButtonsInset::default())
 }
 
 /// The part of [`run_app`] that never touches the event loop.
@@ -1090,7 +1163,9 @@ fn sambungkan_app_with(
     build: impl Fn(&BuildCtx) -> View + 'static,
     mut animate: impl FnMut(&mut RenderTree, &Tick) -> Dirty + 'static,
 ) -> WindowConfig {
-    let app = Rc::new(RefCell::new(headless_app(config.theme, build)));
+    let inset = config.window_buttons_inset();
+    let app = headless_app(config.theme, build).with_env(move |_| inset);
+    let app = Rc::new(RefCell::new(app));
     // The async bridge's return path (§9.6): a task that finishes while the
     // window is idle wakes the loop, and the next frame applies its result. The
     // proxy does not exist yet — `wake_notifier` looks it up per call, so this
@@ -1269,6 +1344,7 @@ struct Shell {
     material: Material,
     material_state: MaterialState,
     traffic_light_inset: Option<silka_paint::Point>,
+    title_band: Option<f32>,
     /// Live tray icon. Dropping it removes the icon, so it is owned here for
     /// the shell's whole life rather than by the window state, which is torn
     /// down and rebuilt on suspend/resume.
@@ -1328,6 +1404,7 @@ impl Shell {
             material: config.material,
             material_state: config.material_state,
             traffic_light_inset: config.traffic_light_inset,
+            title_band: config.title_band,
             tray: None,
             hotkeys: None,
             input: WinitInput::new(),
@@ -1659,6 +1736,7 @@ impl Shell {
             input_fn,
             state,
             ime_aktif,
+            title_band,
             ..
         } = self;
         let Some(input_fn) = input_fn.as_mut() else {
@@ -1670,6 +1748,17 @@ impl Shell {
             terapkan_ime(&state.window, ime_aktif, hasil.ime);
             if let Some(cursor) = hasil.cursor {
                 state.window.set_cursor(cursor_to_winit(cursor));
+            }
+            // The top band is the titlebar here, so a press nobody claimed in it
+            // moves the window, exactly as an AppKit toolbar does.
+            if title_band.is_some_and(|h| !hasil.handled && presses_band(&event, h)) {
+                if hasil.click_count == 2 {
+                    NativeWindow::new(state.window.clone()).titlebar_double_click();
+                } else {
+                    // A refused drag leaves the window where it is, which is all
+                    // there is to do about it.
+                    let _ = state.window.drag_window();
+                }
             }
         }
 
@@ -1877,6 +1966,20 @@ impl Shell {
             }
         }
 
+        // A frame nobody saw is still owed, and is tried again at the next
+        // vsync. macOS promises `WindowEvent::Occluded(false)` once a covered
+        // window is visible, so there an occluded one sleeps until then. No
+        // other platform makes that promise, and sleeping would freeze it.
+        let parked = cfg!(target_os = "macos") && matches!(hasil, Ok(FrameOutcome::Occluded));
+        if !timing.presented {
+            if parked {
+                scheduler.set_visible(false);
+            }
+            if scheduler.retry(&timing) == Wake::Schedule {
+                state.vsync.schedule();
+            }
+        }
+
         hasil?;
 
         // The a11y tree is rebuilt after the frame, from that same frame's
@@ -1889,7 +1992,7 @@ impl Shell {
 
         // No work left → stop the clock. This is what makes idle truly idle,
         // rather than merely "drawing an empty frame".
-        if self.scheduler.is_idle() {
+        if self.scheduler.is_idle() || parked {
             if let Some(state) = self.state.as_ref() {
                 state.vsync.idle();
             }
@@ -2278,6 +2381,35 @@ mod tests {
         ) -> Option<silka_paint::GlyphPlacement> {
             None
         }
+    }
+
+    /// Only a primary press in the top band moves the window.
+    #[test]
+    fn only_a_primary_press_in_the_band_is_a_titlebar_press() {
+        use silka_core::input::{PointerButton, PointerEvent, PointerPhase};
+        let event = |phase, button, y| {
+            InputEvent::Pointer(
+                PointerEvent::new(phase, silka_paint::Point::new(400.0, y), Duration::ZERO)
+                    .button(button),
+            )
+        };
+        let (down, primary) = (PointerPhase::Down, PointerButton::Primary);
+        assert!(presses_band(&event(down, primary, 10.0), 44.0));
+        assert!(!presses_band(&event(down, primary, 44.0), 44.0));
+        assert!(!presses_band(&event(PointerPhase::Up, primary, 10.0), 44.0));
+        assert!(!presses_band(
+            &event(down, PointerButton::Secondary, 10.0),
+            44.0
+        ));
+    }
+
+    #[test]
+    fn density_survives_the_other_theme_settings() {
+        let c = window("Notes")
+            .density(Density::Compact)
+            .preset(Preset::Tailwind)
+            .appearance(Appearance::Dark);
+        assert_eq!(c.theme.density, Density::Compact);
     }
 
     #[test]

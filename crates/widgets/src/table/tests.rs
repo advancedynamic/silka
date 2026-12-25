@@ -963,6 +963,12 @@ fn tinggi_baris_dinaikkan_ke_hit_target_hig() {
         "baris yang bisa dipilih tidak boleh lebih pendek dari 44pt"
     );
 
+    // Packed rows are allowed, but only when the caller says so out loud.
+    let dense = uji(Theme::cupertino(Appearance::Light), 100, |b| {
+        b.row_extent(20.0).dense()
+    });
+    assert_eq!(dense.body().metrics().extent, 20.0);
+
     // A display-only table — no selection **and** no activation — is free to
     // use rows as tight as it likes: nothing there has to be hit by a finger.
     let fonts = Fonts::bundled_only();

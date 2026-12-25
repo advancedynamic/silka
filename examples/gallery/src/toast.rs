@@ -78,6 +78,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let diurungkan = use_signal(|| 0u32);
 
     let isi = kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,

@@ -14,8 +14,8 @@
 
 use silka_core::app::{component, BuildCtx};
 use silka_core::signals::{use_signal, Signal};
-use silka_core::tree::{CrossAlign, MainAlign};
-use silka_core::view::{row, View};
+use silka_core::tree::{BoxConstraints, CrossAlign};
+use silka_core::view::{constrained, row, View};
 use silka_theme::{RadiusToken, Theme};
 use silka_widgets::{
     button, card_padded, skeleton, skeleton_circle, skeleton_text, text, CardVariant,
@@ -52,6 +52,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let dimuat = use_signal(|| false);
 
     kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,
@@ -66,9 +67,17 @@ fn bentuk(t: &Theme) -> View {
         "Lines, circles, blocks",
         [
             View::from(
-                row([View::from(skeleton_circle(GARIS_TENGAH)), skeleton_text(3)])
-                    .spacing(t.space(4.0))
-                    .cross(CrossAlign::Start),
+                row([
+                    View::from(skeleton_circle(GARIS_TENGAH)),
+                    // A paragraph is a share of the width it is offered, so in
+                    // a row that hugs its content the width has to be said.
+                    View::from(constrained(
+                        BoxConstraints::new(t.space(60.0), t.space(60.0), 0.0, f32::INFINITY),
+                        skeleton_text(3),
+                    )),
+                ])
+                .spacing(t.space(4.0))
+                .cross(CrossAlign::Start),
             ),
             View::from(
                 skeleton()
@@ -132,7 +141,6 @@ fn kendali(t: &Theme, dimuat: Signal<bool>) -> View {
         View::from(button(TOMBOL_ULANG).on_press(move || dimuat.set(false))),
     ])
     .spacing(t.space(3.0))
-    .main(MainAlign::Center)
     .cross(CrossAlign::Center)
     .into()
 }

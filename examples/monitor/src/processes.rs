@@ -22,7 +22,7 @@ use silka_core::signals::Signal;
 use silka_core::tree::{CrossAlign, MainAlign};
 use silka_core::view::{column, expanded, View};
 use silka_text::FontWeight;
-use silka_theme::{RadiusToken, SpaceToken, Theme};
+use silka_theme::{ControlToken, RadiusToken, SpaceToken, Theme};
 use silka_widgets::{col, table, text, use_table_state, Column, SortBy, SortDirection};
 
 use crate::kit;
@@ -37,10 +37,6 @@ use crate::state::Monitor;
 pub const TABLE_NAME: &str = "Process table";
 /// What an empty table says.
 pub const EMPTY: &str = "No process data yet";
-/// One row's height, which is also the minimum hit target.
-const ROW_HEIGHT: f32 = 44.0;
-/// The header's height, in spacing steps.
-const HEADER_STEPS: f32 = 11.0;
 
 /// The columns. Their order **is** [`ProcessSort`]'s discriminants, which is
 /// what lets a header click map onto a sort key without a lookup table that
@@ -97,8 +93,8 @@ pub fn page(cx: &BuildCtx) -> View {
             None => View::from(text("")),
         }
     })
-    .row_extent(ROW_HEIGHT)
-    .header_extent(t.space(HEADER_STEPS))
+    .row_extent(t.control_of(ControlToken::Row))
+    .header_extent(t.control_of(ControlToken::Row))
     .separators(t.space(0.25))
     .striped()
     .label(TABLE_NAME)

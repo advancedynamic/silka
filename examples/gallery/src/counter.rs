@@ -25,7 +25,7 @@
 use silka_core::app::{component, BuildCtx, ScaleFactor};
 use silka_core::signals::{use_signal, Signal};
 use silka_core::view::{div, View};
-use silka_theme::{ColorToken, FontToken, Theme};
+use silka_theme::{ColorToken, Theme};
 use silka_widgets::{active_fonts, button, button_variant, text, ButtonVariant};
 
 /// The increment button's name — also used by the tests to find it in the
@@ -56,30 +56,16 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let count = use_signal(|| 0i32);
 
     div()
-        // The whole stack sits centered in the window — the alignment belongs
-        // to the layout engine, not to arithmetic on this page (§3.4).
-        .justify_center()
-        .items_center()
-        .gap_6()
-        .p_8()
-        .child(
-            // One call carries size, line height, weight and tracking: the
-            // optical tracking of a big title is part of the role, not
-            // something this page gets to invent (§3.6).
-            text(JUDUL)
-                .font(FontToken::Title1)
-                .text_color(ColorToken::Label)
-                .single_line(),
-        )
-        .child(
-            text(
-                "Click a button below: the signal changes, only the number \
+        .items_start()
+        .gap_4()
+        .p_5()
+        .child(crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Click a button below: the signal changes, only the number \
                  component is rebuilt, and the number really does change on screen.",
-            )
-            .text_base()
-            .text_color(ColorToken::SecondaryLabel)
-            .max_width(t.space(96.0)),
-        )
+        ))
         .child(angka(count))
         .child(kendali(&t, count))
         .into()
@@ -97,7 +83,7 @@ fn angka(count: Signal<i32>) -> View {
         // for "the hero digit of a demo".
         text(count.get().to_string())
             .size(t.typography.body_size * 5.0)
-            .font_bold()
+            .font_semibold()
             .tracking(-0.03)
             .text_color(ColorToken::Accent)
             .single_line()
@@ -290,7 +276,7 @@ mod tests {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        // Top-left corner of the window: far from the centered stack.
+        // Top-left corner of the window: outside every control.
         klik(&mut ui, Point::new(4.0, 4.0));
         ui.frame();
         assert_eq!(angka_terbaca(&ui), 0);

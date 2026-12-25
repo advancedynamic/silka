@@ -249,6 +249,12 @@ pub struct ScrollView {
 
     /// Scroll position: the only value that is genuinely animated.
     offset: SpringValue<f32>,
+    /// The spring for everything but the wheel ([`WHEEL_DURATION`]).
+    travel: Spring,
+    /// The OS inertia tail has carried the content past an edge, and its next
+    /// packet decides how it bounces back. Until then layout must not pull the
+    /// content home.
+    coasting: bool,
     /// Fade of the overlay scrollbar (0 = hidden).
     fade: SpringValue<f32>,
     /// Scrollbar widening while hovered/dragged.
@@ -320,6 +326,8 @@ impl Default for ScrollView {
             label: None,
             direction: TextDirection::Ltr,
             offset: default_offset_spring(Spring::smooth()),
+            travel: Spring::smooth(),
+            coasting: false,
             fade: SpringValue::new(0.0)
                 .with_spring(Spring::smooth())
                 .decorative(),
@@ -339,6 +347,13 @@ impl Default for ScrollView {
         }
     }
 }
+
+/// How long a wheel detent takes to play out, in seconds.
+///
+/// The wheel is input, not a transition: at the half second of
+/// [`Spring::smooth`] the content trails the finger and reads as lag. This is
+/// long enough to hide the jump between detents and no longer.
+const WHEEL_DURATION: f32 = 0.15;
 
 /// The scroll-position spring.
 ///
@@ -428,11 +443,12 @@ impl ScrollView {
 
     /// The spring that drives scrolling.
     pub fn spring(&self) -> Spring {
-        self.offset.spring()
+        self.travel
     }
 
     /// Swap the spring without disturbing motion already in flight.
     pub fn set_spring(&mut self, spring: Spring) {
+        self.travel = spring;
         self.offset.set_spring(spring);
     }
 
@@ -445,6 +461,7 @@ impl ScrollView {
         if self.offset.target() == tujuan && !self.is_overscrolled() {
             return false;
         }
+        self.offset.set_spring(self.travel);
         self.offset.set_target(tujuan);
         self.show_bar();
         true
@@ -676,6 +693,7 @@ impl ScrollView {
         match e.phase {
             ScrollPhase::Began | ScrollPhase::Changed => {
                 self.gesture = true;
+                self.coasting = false;
                 let posisi = self.offset.position();
                 let baru = if self.rubber_band {
                     physics::apply_delta(posisi, gerak, max, self.extent(), RUBBER_BAND)
@@ -696,8 +714,10 @@ impl ScrollView {
                 let posisi = self.offset.position();
                 let simpangan = physics::overshoot(posisi, max);
                 if simpangan != 0.0 {
+                    self.coasting = false;
                     // The OS inertial tail has hit the edge: start the bounce
                     // back with the velocity inherited from it (§3.5 handoff).
+                    self.offset.set_spring(self.travel);
                     self.offset.set_target(physics::nearest_bound(posisi, max));
                     self.offset.set_velocity(physics::velocity_from(gerak, dt));
                     self.show_bar();
@@ -715,14 +735,17 @@ impl ScrollView {
                     return;
                 }
                 self.offset.jump_to(baru);
+                self.coasting = physics::overshoot(baru, max) != 0.0;
                 self.show_bar();
                 ctx.request_layout();
                 ctx.handled();
             }
             ScrollPhase::Ended | ScrollPhase::MomentumEnded => {
                 self.gesture = false;
+                self.coasting = false;
                 self.last_scroll = None;
                 if self.is_overscrolled() {
+                    self.offset.set_spring(self.travel);
                     self.offset
                         .set_target(physics::nearest_bound(self.offset.position(), max));
                     ctx.request_animation();
@@ -739,6 +762,9 @@ impl ScrollView {
                 let tujuan = physics::clamp_scroll(self.offset.target() + gerak, max);
                 if tujuan == self.offset.target() && !self.offset.is_animating() {
                     return;
+                }
+                if self.travel.duration() > WHEEL_DURATION {
+                    self.offset.set_spring(Spring::new(WHEEL_DURATION, 0.0));
                 }
                 self.offset.set_target(tujuan);
                 self.show_bar();
@@ -950,7 +976,7 @@ impl RenderNode for ScrollView {
         // space at the bottom. What gets clamped is the **target**, not the
         // position, so a scroll already in flight stays smooth.
         let max = self.max_scroll();
-        if !self.gesture && !self.drag.is_active() {
+        if !self.gesture && !self.coasting && !self.drag.is_active() {
             let tujuan = self.offset.target();
             let jepit = physics::clamp_scroll(tujuan, max);
             if jepit != tujuan {
@@ -1154,6 +1180,7 @@ impl ViewNode for ScrollProps {
             focus_ring: self.focus_ring,
             label: self.label.clone(),
             offset: self.spring_value(),
+            travel: self.spring,
             controlled: self.scroll,
             ..ScrollView::default()
         })
@@ -1204,8 +1231,10 @@ impl ViewNode for ScrollProps {
             n.label.clone_from(&self.label);
             dirty |= Dirty::PAINT;
         }
-        if n.offset.spring() != self.spring {
-            n.offset.set_spring(self.spring);
+        // Compared with the requested spring, not the one in flight: a rebuild
+        // must not slow down a wheel scroll halfway.
+        if n.travel != self.spring {
+            n.set_spring(self.spring);
         }
 
         // **Controlled only when the app actually changes the number.**

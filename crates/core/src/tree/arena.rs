@@ -430,6 +430,12 @@ struct Node {
     /// boundaries disappear from the queue forever.
     queued: bool,
     layout_count: u32,
+    /// Sizes this subtree already answered with, per constraints asked.
+    ///
+    /// Only [`LayoutCtx::measure_child`] reads it: a hit says how big the
+    /// subtree *would* be, not that it is currently arranged that way. Emptied
+    /// by [`RenderTree::mark_needs_layout`], for this node and every ancestor.
+    measured: Vec<(BoxConstraints, Size)>,
     /// This subtree's draw commands from the last paint pass.
     ///
     /// Only filled in at relayout boundaries (other than the root) — see
@@ -476,6 +482,13 @@ impl RenderNode for Root {
 // RenderTree
 // ---------------------------------------------------------------------------
 
+/// How many constraints one node remembers its size for.
+///
+/// A flex pass asks an item about its min-content, max-content and definite
+/// sizes, and nesting adds a few variants of each. Past this the oldest answer
+/// is dropped, which costs a recomputation and never a wrong size.
+const MEASURED_MAX: usize = 12;
+
 /// The retained, arena-backed render tree.
 ///
 /// Its structure is mutated **only** by the view-diff layer ([`crate::view`]);
@@ -507,6 +520,8 @@ pub struct RenderTree {
     dirty: Dirty,
     direction: TextDirection,
     clear_color: Color,
+    /// See [`RenderTree::set_measure_cache`]; always on outside tests.
+    measure_cache: bool,
 }
 
 impl Default for RenderTree {
@@ -532,6 +547,7 @@ impl RenderTree {
             dirty: Dirty::NONE,
             direction: TextDirection::Ltr,
             clear_color: Color::TRANSPARENT,
+            measure_cache: true,
         };
         let root = tree.alloc(None, None, TypeId::of::<Root>(), Box::<Root>::default());
         tree.root = root;
@@ -576,6 +592,7 @@ impl RenderTree {
             if let Some(n) = slot.node.as_mut() {
                 n.needs_layout = true;
                 n.needs_paint = true;
+                n.measured.clear();
             }
         }
         self.dirty.insert(Dirty::LAYOUT | Dirty::PAINT);
@@ -843,14 +860,53 @@ impl RenderTree {
             // boundary.
             node.needs_layout = true;
             node.needs_paint = true;
+            node.measured.clear();
             let boundary = node.boundary;
             let parent = node.parent;
             if boundary || parent.is_none() {
                 self.enqueue_boundary(c);
+                self.forget_measurements_above(c);
                 return;
             }
             cur = parent;
         }
+    }
+
+    /// Drop the remembered measurements of every ancestor of `id`.
+    ///
+    /// A relayout boundary protects its ancestors' **current** layout, not the
+    /// sizes they reported under other constraints: the same descendant may not
+    /// have been a boundary there. So this walk goes on where the relayout walk
+    /// stops.
+    fn forget_measurements_above(&mut self, id: NodeId) {
+        let mut cur = self.parent(id);
+        while let Some(c) = cur {
+            let Some(node) = self.node_mut(c) else { return };
+            node.measured.clear();
+            cur = node.parent;
+        }
+    }
+
+    /// How big a node would be under `constraints`, laying it out only when it
+    /// has not answered that question since it last changed.
+    fn measure_node(&mut self, id: NodeId, constraints: BoxConstraints) -> Size {
+        let constraints = constraints.normalized();
+        if self.measure_cache {
+            let known = self
+                .node(id)
+                .and_then(|n| n.measured.iter().find(|(c, _)| *c == constraints));
+            if let Some((_, size)) = known {
+                return *size;
+            }
+        }
+        self.layout_node(id, constraints, true, false)
+    }
+
+    /// Turn measurement reuse off, so a test can compare against the layout
+    /// that recomputes everything.
+    #[doc(hidden)]
+    pub fn set_measure_cache(&mut self, enabled: bool) {
+        self.measure_cache = enabled;
     }
 
     /// Put a boundary into the relayout queue, exactly once.
@@ -1269,6 +1325,15 @@ impl RenderTree {
         node.size = size;
         node.needs_layout = false;
         node.layout_count = node.layout_count.saturating_add(1);
+        match node.measured.iter_mut().find(|(c, _)| *c == constraints) {
+            Some(entry) => entry.1 = size,
+            None => {
+                if node.measured.len() == MEASURED_MAX {
+                    node.measured.remove(0);
+                }
+                node.measured.push((constraints, size));
+            }
+        }
         // A node that actually ran its layout **always** needs a repaint: we only
         // got here because it was dirty or its constraints changed, and either can
         // change its size. Marking it from here closes the paths that never go
@@ -1338,6 +1403,7 @@ impl RenderTree {
             tight_is_boundary: true,
             queued: false,
             layout_count: 0,
+            measured: Vec::new(),
             paint_cache: None,
             paint_count: 0,
         };
@@ -1499,6 +1565,25 @@ impl LayoutCtx<'_> {
             "a node may only lay out its own children"
         );
         self.tree.layout_node(child, constraints, true, false)
+    }
+
+    /// Ask a child how big it would be, **without** arranging it.
+    ///
+    /// The answer may come from an earlier layout under the same constraints, so
+    /// the child's subtree can be left arranged for different ones. Whoever
+    /// measures must therefore finish with a real layout
+    /// ([`LayoutCtx::layout_child_measured`]) for the size it settled on.
+    ///
+    /// This is what keeps nested flex/grid containers affordable. Each asks its
+    /// children several questions per layout; recomputing every answer
+    /// multiplies that by itself at every level of nesting.
+    pub fn measure_child(&mut self, child: NodeId, constraints: BoxConstraints) -> Size {
+        debug_assert_eq!(
+            self.tree.parent(child),
+            Some(self.node),
+            "a node may only measure its own children"
+        );
+        self.tree.measure_node(child, constraints)
     }
 
     /// A child's style as a flex/grid item ([`RenderNode::layout_style`]).

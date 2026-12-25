@@ -294,6 +294,7 @@ pub struct TableBuilder {
     header_extent: f32,
     sticky: bool,
     extent: f32,
+    dense: bool,
     overscan: usize,
     mode: SelectionMode,
     label: Option<String>,
@@ -377,6 +378,7 @@ where
         // 44pt control floor. `extent_final` puts the floor back when the rows
         // are selectable or activatable.
         extent: theme.control_of(ControlToken::Row),
+        dense: false,
         overscan: DEFAULT_OVERSCAN,
         mode: SelectionMode::Multiple,
         label: None,
@@ -435,6 +437,16 @@ impl TableBuilder {
     /// is raised to [`MIN_HIT_TARGET`] when it is smaller (HIG).
     pub fn row_extent(mut self, extent: f32) -> Self {
         self.extent = extent.max(1.0);
+        self
+    }
+
+    /// Let interactive rows be shorter than [`MIN_HIT_TARGET`].
+    ///
+    /// For a pointer-driven desktop view, where a row is content rather than a
+    /// control and its hit target is its own height (`silka_theme::control`).
+    /// Off by default: a view that may be used by touch keeps the 44pt floor.
+    pub fn dense(mut self) -> Self {
+        self.dense = true;
         self
     }
 
@@ -592,7 +604,7 @@ impl TableBuilder {
 
     /// The row height actually used, after the HIG hit-target rule.
     pub fn extent_final(&self) -> f32 {
-        if self.mode.is_selectable() || self.on_activate.is_some() {
+        if !self.dense && (self.mode.is_selectable() || self.on_activate.is_some()) {
             self.extent.max(MIN_HIT_TARGET)
         } else {
             self.extent

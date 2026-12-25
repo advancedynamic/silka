@@ -70,6 +70,7 @@
 //!     // Global window coordinates: the one frame of reference the chart and
 //!     // the overlay layer can both compute without knowing about each other.
 //!     anchor: Rect::new(120.0, 60.0, 8.0, 8.0),
+//!     layer_origin: silka_paint::Point::ZERO,
 //! };
 //!
 //! // The panel content is an ordinary view, so an application can swap it for
@@ -169,6 +170,12 @@ pub struct ChartHover {
     pub entries: Vec<HoverEntry>,
     /// The rect to anchor a panel against, in **global** (window) coordinates.
     pub anchor: Rect,
+    /// Where the overlay layer holding the chart starts in the window.
+    ///
+    /// The chart cannot know this while it handles the pointer, so the first
+    /// report says zero and [`crate::advance`] follows it, still before the next
+    /// build, with a corrected one when the layer is somewhere else.
+    pub layer_origin: Point,
 }
 
 impl ChartHover {
@@ -186,10 +193,11 @@ impl ChartHover {
         Anchor::Rect(self.anchor.translated(Point::new(-asal.x, -asal.y)))
     }
 
-    /// The anchor as-is, for the common case where the overlay layer **is** the
-    /// window root.
+    /// The anchor in the coordinates of the overlay layer around the chart —
+    /// what [`tooltip_overlay`] wants, wherever in the window that layer is.
     pub fn anchor(&self) -> Anchor {
-        Anchor::Rect(self.anchor)
+        let o = self.layer_origin;
+        Anchor::Rect(self.anchor.translated(Point::new(-o.x, -o.y)))
     }
 
     /// A one-line summary — what a screen reader announces, and what a test can
@@ -364,6 +372,7 @@ mod tests {
                 },
             ],
             anchor: Rect::new(300.0, 120.0, 2.0, 180.0),
+            layer_origin: Point::ZERO,
         }
     }
 

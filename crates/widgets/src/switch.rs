@@ -4,7 +4,7 @@
 //!
 //! ```
 //! # use silka_widgets::{switch_in, Fonts};
-//! # use silka_theme::{Appearance, Theme};
+//! # use silka_theme::{ControlToken, Appearance, Theme};
 //! # use silka_core::signals::Runtime;
 //! # let fonts = Fonts::bundled_only();
 //! # let t = Theme::cupertino(Appearance::Dark);
@@ -46,8 +46,10 @@
 //!
 //! - **Both presets** — every number goes through [`SwitchStyle::from_theme`];
 //!   a 52×32 track in Cupertino (HIG 51×31) and 44×24 in Tailwind/shadcn
-//!   (`w-11 h-6`), with `radius.full` corners that are a squircle in Cupertino
-//!   and an arc in Tailwind — shader parameters, not constants (§2.7, §3.6).
+//!   (`w-11 h-6`), a desktop-sized one in either under
+//!   [`Density::Compact`](silka_theme::Density::Compact), with `radius.full`
+//!   corners that are a squircle in Cupertino and an arc in Tailwind and at the
+//!   compact size — shader parameters, not constants (§2.7, §3.6).
 //! - **Every interactive state springs** — thumb position, track color
 //!   (rest/hover/press), thumb stretch while pressed, and the focus ring, all
 //!   retargeted mid-flight while carrying their velocity (§3.5).
@@ -75,9 +77,11 @@ use silka_core::scheduler::Dirty;
 use silka_core::signals::Key;
 use silka_core::tree::{BoxConstraints, LayoutCtx, PaintCtx, RenderNode};
 use silka_core::view::{Builder, View, ViewNode};
-use silka_paint::{Color, CornerRadii, Corners, Insets, Point, Quad, Rect, ShadowPair, Size};
+use silka_paint::{
+    Color, CornerRadii, CornerStyle, Corners, Insets, Point, Quad, Rect, ShadowPair, Size,
+};
 use silka_text::FontWeight;
-use silka_theme::{Preset, RadiusToken, Theme};
+use silka_theme::{ControlToken, Preset, RadiusToken, Theme};
 
 use crate::button::MIN_HIT_TARGET;
 use crate::fonts::Fonts;
@@ -260,7 +264,8 @@ pub struct SwitchStyle {
     pub focus_width: f32,
     /// The color everything fades toward when the switch is disabled.
     pub dim: Color,
-    /// The "pill" corner shape: full radius with the preset geometry (§3.6).
+    /// The "pill" corner shape: full radius with the preset geometry (§3.6), or
+    /// a plain capsule at the compact size.
     pub pill: Corners,
     /// How far the thumb stretches while pressed (the iOS feel).
     pub press_stretch: f32,
@@ -269,14 +274,25 @@ pub struct SwitchStyle {
 impl SwitchStyle {
     /// The default style for the active theme.
     pub fn from_theme(theme: &Theme) -> Self {
-        let (lebar, tinggi) = match theme.preset {
+        let small = theme.drawn_height_of(ControlToken::Sm);
+        let mut pill = theme.corners_of(RadiusToken::Full);
+        if small.is_some() {
+            // At this size a squircle reads as a rounded box; a desktop switch
+            // is a capsule.
+            pill.style = CornerStyle::Arc;
+        }
+        let track = match (small, theme.preset) {
+            // Compact is a desktop window, not a phone scaled down: the track
+            // fits inside a small control, about the 26 × 15pt of the mini
+            // switches in macOS System Settings.
+            (Some(small), _) => Size::new(small + theme.space(3.0), small - theme.space(1.0)),
             // 13 × 8 steps = 52 × 32pt (HIG: 51 × 31).
-            Preset::Cupertino => (13.0, 8.0),
+            (None, Preset::Cupertino) => Size::new(theme.space(13.0), theme.space(8.0)),
             // 11 × 6 steps = 44 × 24pt (shadcn `w-11 h-6`).
-            Preset::Tailwind => (11.0, 6.0),
+            (None, Preset::Tailwind) => Size::new(theme.space(11.0), theme.space(6.0)),
         };
         Self {
-            track: Size::new(theme.space(lebar), theme.space(tinggi)),
+            track,
             inset: theme.space(0.5),
             gap: theme.space(2.0),
             min_target: MIN_HIT_TARGET,
@@ -302,7 +318,7 @@ impl SwitchStyle {
             focus_ring: theme.color.focus_ring,
             focus_width: theme.space(0.5),
             dim: theme.color.background,
-            pill: theme.corners_of(RadiusToken::Full),
+            pill,
             press_stretch: theme.space(1.0),
         }
     }

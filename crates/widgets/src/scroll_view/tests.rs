@@ -1036,3 +1036,50 @@ fn default_is_blank() {
         );
     }
 }
+
+/// Fingers on the trackpad move the content itself, in the same frame — not
+/// only the number the scrollbar is drawn from.
+#[test]
+fn trackpad_moves_the_content_in_the_same_frame() {
+    let mut tree = pohon_gulir(&tema());
+    let mut router = InputRouter::new();
+    for step in 1..=5u8 {
+        gulir(
+            &mut tree,
+            &mut router,
+            -10.0,
+            ScrollPhase::Changed,
+            u64::from(step) * 8,
+        );
+        assert_eq!(tree.offset(isi(&tree)).y, -10.0 * f32::from(step));
+    }
+}
+
+/// The wheel answers quickly; a programmatic scroll keeps its calmer spring,
+/// also right after a wheel scroll.
+#[test]
+fn wheel_is_quicker_than_scroll_to() {
+    // The content only: the scrollbar fades on a schedule of its own.
+    let frames_to_arrive = |tree: &mut RenderTree| {
+        let mut frames = 0;
+        while (sv(tree).offset() - sv(tree).target()).abs() > 1.0 {
+            maju(tree, 1, Motion::Full);
+            frames += 1;
+            assert!(frames < 600, "never arrived");
+        }
+        frames
+    };
+    let mut tree = pohon_gulir(&tema());
+    gulir(
+        &mut tree,
+        &mut InputRouter::new(),
+        -120.0,
+        ScrollPhase::Wheel,
+        0,
+    );
+    let wheel = frames_to_arrive(&mut tree);
+    let scroll = id(&tree);
+    assert!(scroll_to(&mut tree, scroll, 0.0));
+    let travel = frames_to_arrive(&mut tree);
+    assert!(wheel * 2 < travel, "wheel {wheel}, scroll_to {travel}");
+}

@@ -26,9 +26,8 @@ use silka_core::signals::{use_signal, Signal};
 use silka_core::tree::{CrossAlign, MainAlign};
 use silka_core::view::{column, row, View};
 use silka_paint::Insets;
-use silka_text::FontWeight;
 use silka_theme::Theme;
-use silka_widgets::{active_fonts, checkbox, checkbox_only, text, CheckState};
+use silka_widgets::{active_fonts, checkbox, checkbox_only, CheckState};
 
 /// The page title.
 pub const JUDUL: &str = "Checkbox";
@@ -83,34 +82,22 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let dipilih = use_signal(|| [false; ITEM.len()]);
 
     column([
-        View::from(
-            text(JUDUL)
-                .size(t.typography.title2.size)
-                .weight(FontWeight::SEMIBOLD)
-                // Negative tracking at large sizes — an SF habit (§3.6).
-                .tracking(t.typography.title2.tracking)
-                .color(t.color.label)
-                .single_line(),
-        ),
-        View::from(
-            text(
-                "Tick a single item: the parent turns into a dash \
+        crate::kepala::pembuka(
+            cx,
+            &t,
+            JUDUL,
+            "Tick a single item: the parent turns into a dash \
                  (indeterminate), not a check. Click twice quickly — the \
                  stroke reverses from where it is right now, carrying its \
                  velocity.",
-            )
-            .size(t.typography.body_size)
-            .line_height(t.typography.body_line_height)
-            .color(t.color.secondary_label)
-            .max_width(t.space(120.0)),
         ),
         pilihan(dipilih),
         mati(&t),
     ])
-    .spacing(t.space(6.0))
-    .main(MainAlign::Center)
-    .cross(CrossAlign::Center)
-    .padding(Insets::all(t.space(8.0)))
+    .spacing(t.space(4.0))
+    .main(MainAlign::Start)
+    .cross(CrossAlign::Start)
+    .padding(Insets::all(t.space(5.0)))
     .into()
 }
 

@@ -21,11 +21,16 @@
 
 use silka_core::app::component;
 use silka_core::signals::Signal;
-use silka_core::tree::{BoxConstraints, CrossAlign, MainAlign};
-use silka_core::view::{column, constrained, expanded, row, View};
+use silka_core::tree::{BoxConstraints, CrossAlign};
+use silka_core::view::{column, constrained, expanded, pad, row, View};
+use silka_paint::Insets;
+use silka_platform::WindowButtonsInset;
 use silka_text::FontWeight;
-use silka_theme::{ColorToken, RadiusToken, Theme};
-use silka_widgets::{divider, spacer, text, tree, TreeKey, TreeNode, TreeRow, TreeState};
+use silka_theme::{ColorToken, Theme};
+use silka_widgets::sidebar::sidebar_background;
+use silka_widgets::{
+    divider, spacer, text, title_bar, title_bar_text, tree, TreeKey, TreeNode, TreeRow, TreeState,
+};
 
 use crate::kit;
 
@@ -38,8 +43,6 @@ pub const NAV_LABEL: &str = "Main navigation";
 
 /// The product name in the sidebar header.
 pub const BRAND: &str = "Advance ERP";
-/// The line under it.
-pub const BRAND_TAGLINE: &str = "Lending Operations";
 
 /// The signed-in user's name.
 pub const USER_NAME: &str = "Super Admin";
@@ -378,9 +381,14 @@ pub fn sidebar(nav_state: TreeState, page: Signal<Page>) -> View {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
 
         let body = column([
-            header(&t),
-            divider().into(),
-            View::from(expanded(navigation(&t, nav_state, page))),
+            title_bar(
+                cx.expect_env::<WindowButtonsInset>().0,
+                [title_bar_text(BRAND)],
+            ),
+            View::from(expanded(pad(
+                Insets::symmetric(t.space(2.0), 0.0),
+                navigation(&t, nav_state, page),
+            ))),
             divider().into(),
             footer(&t),
         ])
@@ -398,67 +406,18 @@ pub fn sidebar(nav_state: TreeState, page: Signal<Page>) -> View {
             ),
             body,
         )
-        .background(t.color.surface)
+        .background(sidebar_background(&t))
         .into()
     })
-}
-
-/// The logo plate and the product name.
-fn header(t: &Theme) -> View {
-    row([
-        // A brand mark is the textbook case for `_raw`: the accent token is the
-        // *system's* colour, and a logo plate is the application's own.
-        constrained(
-            BoxConstraints::new(t.space(9.0), t.space(9.0), t.space(9.0), t.space(9.0)),
-            column([View::from(
-                text("A")
-                    .size(t.typography.title3.size)
-                    .weight(FontWeight::BOLD)
-                    .color(t.color.on_accent)
-                    .single_line(),
-            )])
-            .main(MainAlign::Center)
-            .cross(CrossAlign::Center),
-        )
-        .background(t.color.accent)
-        .corners(t.corners_of(RadiusToken::Md))
-        .into(),
-        View::from(
-            column([
-                View::from(
-                    text(BRAND)
-                        .size(t.typography.headline.size)
-                        .weight(FontWeight::BOLD)
-                        .tracking(t.typography.headline.tracking)
-                        .color(t.color.label)
-                        .single_line(),
-                ),
-                View::from(
-                    text(BRAND_TAGLINE)
-                        .size(t.typography.caption1.size)
-                        .color(t.color.tertiary_label)
-                        .single_line(),
-                ),
-            ])
-            .spacing(t.space(0.25))
-            .cross(CrossAlign::Start),
-        ),
-    ])
-    .spacing(t.space(3.0))
-    .cross(CrossAlign::Center)
-    .p_4()
-    .into()
 }
 
 /// The navigation tree.
 fn navigation(t: &Theme, state: TreeState, page: Signal<Page>) -> View {
     let theme = *t;
     tree(state, children, move |r| nav_row(&theme, r))
-        .row_extent(kit::MIN_HIT)
+        .source_list()
         .indent(t.space(4.0))
-        .row_corners(t.corners_of(RadiusToken::Md))
         .label(NAV_LABEL)
-        .background(t.color.surface)
         // Return (and a double click) on a leaf. Single-click navigation goes
         // through the selection instead — see [`selected_page`].
         .on_activate(move |key| {
@@ -474,8 +433,9 @@ fn nav_row(t: &Theme, r: &TreeRow) -> View {
     let (weight, color) = if r.expandable {
         (FontWeight::SEMIBOLD, t.color.label)
     } else {
-        (FontWeight::MEDIUM, t.color.secondary_label)
+        (FontWeight::REGULAR, t.color.label)
     };
+    let color = if r.selected { t.color.on_accent } else { color };
     row([View::from(
         text(r.label.to_string())
             .size(t.typography.body_size)

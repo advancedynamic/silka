@@ -49,6 +49,7 @@ pub const BATAS: u64 = 99;
 pub fn halaman(cx: &BuildCtx) -> View {
     let t = kepala::mulai(cx);
     kepala::halaman(
+        cx,
         &t,
         JUDUL,
         KETERANGAN,
