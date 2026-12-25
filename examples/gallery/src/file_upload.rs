@@ -261,8 +261,8 @@ fn refuse_size(size: u64) -> Option<String> {
 /// Read one piece of a file, on a worker thread: its size, and how far it is.
 fn read_piece(path: &Path, done: u64) -> (Option<u64>, Progress) {
     let attempt = || -> std::io::Result<(u64, Progress)> {
-        let mut file = File::open(path)?;
-        let about = file.metadata()?;
+        // Asked by path, before opening: Windows refuses to open a folder at all.
+        let about = std::fs::metadata(path)?;
         let size = about.len();
         if about.is_dir() {
             return Ok((0, Progress::Refused("Folders are not accepted".into())));
@@ -274,6 +274,7 @@ fn read_piece(path: &Path, done: u64) -> (Option<u64>, Progress) {
         if let Some(why) = refuse_size(size) {
             return Ok((size, Progress::Refused(why)));
         }
+        let mut file = File::open(path)?;
         file.seek(SeekFrom::Start(done))?;
         let mut piece = Vec::new();
         let read = file.take(PIECE).read_to_end(&mut piece)? as u64;

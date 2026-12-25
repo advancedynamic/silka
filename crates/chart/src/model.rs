@@ -1183,9 +1183,9 @@ mod tests {
             }
             let g = PlotGeometry::build(plot(), &s, &d);
             for (si, deret) in d.series.iter().enumerate() {
-                for i in 0..d.len() {
+                for (i, &x) in d.x.iter().enumerate() {
                     let v = deret.value(i).unwrap();
-                    let p = g.point(i, d.x[i], v);
+                    let p = g.point(i, x, v);
                     assert!(
                         p.x >= plot().min_x() - 0.01 && p.x <= plot().max_x() + 0.01,
                         "{kind:?} deret {si} titik {i}: {p:?}"

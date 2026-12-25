@@ -59,10 +59,16 @@ fn kotak(rect: Rect, warna: Color) -> Quad {
     Quad::new(rect).background(warna)
 }
 
-/// A box far larger than the canvas — its geometry is guaranteed to overflow
-/// any clip these tests use.
+/// A box larger than the canvas on every side — its geometry is guaranteed to
+/// overflow any clip these tests use.
+///
+/// The margin keeps the box's own anti-aliased edge off the canvas. Coverage
+/// there comes from screen-space derivatives, which a software rasteriser may
+/// round differently, and these tests count what the clip leaves, not that.
 fn seluruh_kanvas(warna: Color) -> Quad {
-    kotak(Rect::new(0.0, 0.0, SISI, SISI), warna)
+    const MARGIN: f32 = 8.0;
+    let side = SISI + 2.0 * MARGIN;
+    kotak(Rect::new(-MARGIN, -MARGIN, side, side), warna)
 }
 
 fn jumlah(img: &Rgba8Image, warna: [u8; 4]) -> usize {
@@ -294,8 +300,25 @@ fn clip_bersarang_mengiris_dan_memulihkan_kotak_induk() {
     assert_eq!(img.pixel(64, 112), LATAR, "pita bocor ke bawah clip induk");
     assert_eq!(jumlah(&img, HIJAU), 96 * 12);
 
-    // Blue = the whole outer clip minus the red and the green.
-    assert_eq!(jumlah(&img, BIRU), 96 * 96 - 32 * 32 - 96 * 12);
+    // Blue = the whole outer clip minus the red and the green. The row touching
+    // the band is left out: the band's anti-aliased edge may tint it by a level
+    // on a software rasteriser.
+    let mut off = Vec::new();
+    for y in (16..99).chain(112..128) {
+        for x in 0..128 {
+            let expected = if !(16..112).contains(&x) || y >= 112 {
+                LATAR
+            } else if (48..80).contains(&x) && (48..80).contains(&y) {
+                MERAH
+            } else {
+                BIRU
+            };
+            if img.pixel(x, y) != expected {
+                off.push((x, y, img.pixel(x, y)));
+            }
+        }
+    }
+    assert!(off.is_empty(), "{} pixels are off: {off:?}", off.len());
 }
 
 #[test]
