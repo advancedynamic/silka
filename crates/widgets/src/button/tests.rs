@@ -863,3 +863,28 @@ fn overlay_anchor_follows_the_drawing_not_the_target() {
     assert_eq!(r.size.height, t.control_of(ControlToken::Md));
     assert_eq!(r.center().y, tree.bounds(id).center().y);
 }
+
+#[test]
+fn a_longer_label_widens_a_button_inside_a_flex_container() {
+    fn toolbar(label: &str) -> View {
+        silka_core::view::div()
+            .items_center()
+            .justify_center()
+            .child(button_in(&Fonts::bundled_only(), &tema(), label))
+            .into()
+    }
+    fn start(label: &str) -> RenderTree {
+        let mut tree = RenderTree::new();
+        reconcile(&mut tree, toolbar(label));
+        tree.perform_layout(BoxConstraints::tight(RUANG));
+        tree
+    }
+    let width = |tree: &RenderTree| tree.size(id_tombol(tree)).width;
+
+    let mut tree = start("Follow");
+    let before = width(&tree);
+    reconcile(&mut tree, toolbar("Following everyone"));
+    tree.perform_layout(BoxConstraints::tight(RUANG));
+    assert!(width(&tree) > before);
+    assert_eq!(width(&tree), width(&start("Following everyone")));
+}

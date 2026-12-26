@@ -265,6 +265,12 @@ impl ThemeOverrides {
                 Theme::new(preset, appearance).with_density(density)
             };
 
+        // An accent is a family: hover, pressed, focus ring and the ink on top of
+        // it follow the one line, and a token the file names itself still wins.
+        let accent = self.colors.iter().rev().find(|c| c.0 == ColorToken::Accent);
+        if let Some((_, accent)) = accent {
+            theme = theme.with_accent(*accent);
+        }
         for (token, color) in &self.colors {
             theme.color.set(*token, *color);
         }
@@ -657,6 +663,28 @@ impl ThemeFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_accent_brings_its_hover_and_focus_colours_along() {
+        let base = Theme::cupertino(Appearance::Light);
+        let purple = Color::hex(0x7C3AED);
+        let apply = |text: &str| ThemeOverrides::parse(text).unwrap().apply(base);
+
+        assert_eq!(
+            apply("color.accent = #7C3AED").color,
+            base.with_accent(purple).color
+        );
+
+        // Named in the file, in either order, it is what the file says.
+        for text in [
+            "color.accent = #7C3AED\ncolor.accent_hover = #112233",
+            "color.accent_hover = #112233\ncolor.accent = #7C3AED",
+        ] {
+            let theme = apply(text);
+            assert_eq!(theme.color.accent, purple);
+            assert_eq!(theme.color.accent_hover, Color::hex(0x112233));
+        }
+    }
 
     #[test]
     fn baris_kosong_dan_komentar_dilewati() {

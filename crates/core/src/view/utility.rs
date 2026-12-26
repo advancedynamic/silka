@@ -75,13 +75,14 @@
 //! (§2.6). Every spacing utility goes through [`SpaceToken`], so a custom brand
 //! preset that sets a different unit moves the whole UI at once.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use silka_paint::{Color, Corners, Insets, ShadowPair};
 use silka_text::{FontWeight, TextStyle};
 use silka_theme::typography::weight;
 use silka_theme::{ColorToken, FontToken, RadiusToken, ShadowToken, SpaceToken, Theme, Token};
 
+use crate::signals::Signal;
 use crate::tree::{Axis, CrossAlign, FlexWrap, FocusRing, LayoutMode, MainAlign, StateStyle};
 
 use super::primitives::{Decorated, ItemProps, LayoutProps, PadProps};
@@ -100,6 +101,21 @@ thread_local! {
     /// would put `theme` in front of every second line of application code
     /// (§2.5 — the code has to *read* like Dart).
     static TEMA_AKTIF: RefCell<Theme> = RefCell::new(Theme::default());
+
+    /// Where that theme came from, when it came from the application's own
+    /// signal. Resolving a token during a build then counts as reading it.
+    static THEME_SOURCE: Cell<Option<Signal<Theme>>> = const { Cell::new(None) };
+}
+
+/// Subscribe the component being built to the ambient theme.
+///
+/// `text("…")` reads the theme without naming it, so without this a component
+/// that never mentions the theme would keep the colours it was first built
+/// with when the OS goes dark.
+fn track_theme() {
+    if let Some(source) = THEME_SOURCE.get() {
+        source.track();
+    }
 }
 
 /// The theme styling utilities are currently resolving against.
@@ -134,6 +150,7 @@ thread_local! {
 /// # let _ = ColorToken::Accent;
 /// ```
 pub fn active_theme() -> Theme {
+    track_theme();
     TEMA_AKTIF.with(|t| *t.borrow())
 }
 
@@ -160,21 +177,33 @@ pub fn active_theme() -> Theme {
 /// A theme change must still be paired with a rebuild: the values utilities
 /// produce are resolved at build time, so a component that is not rebuilt keeps
 /// the colors it was built with. Injecting the theme as a
-/// `Signal<Theme>` ([`crate::app::Env`]) is what marks the readers dirty.
+/// `Signal<Theme>` ([`crate::app::Env`]) is what marks the readers dirty; every
+/// component that resolves a token is one, whether or not it names the theme.
+/// A theme installed here by hand has no signal, so nothing follows it.
 pub fn with_theme<R>(theme: Theme, f: impl FnOnce() -> R) -> R {
-    struct Pulihkan(Theme);
+    install(theme, None, f)
+}
+
+/// [`with_theme`] for the application's own signal: components that resolve a
+/// token inside `f` are rebuilt when it changes.
+pub(crate) fn with_theme_signal<R>(source: Signal<Theme>, f: impl FnOnce() -> R) -> R {
+    install(source.peek(), Some(source), f)
+}
+
+fn install<R>(theme: Theme, source: Option<Signal<Theme>>, f: impl FnOnce() -> R) -> R {
+    struct Pulihkan(Theme, Option<Signal<Theme>>);
 
     impl Drop for Pulihkan {
         fn drop(&mut self) {
             TEMA_AKTIF.with(|t| *t.borrow_mut() = self.0);
+            THEME_SOURCE.set(self.1);
         }
     }
 
-    let _pulih = Pulihkan(TEMA_AKTIF.with(|t| {
-        let lama = *t.borrow();
-        *t.borrow_mut() = theme;
-        lama
-    }));
+    let _pulih = Pulihkan(
+        TEMA_AKTIF.with(|t| t.replace(theme)),
+        THEME_SOURCE.replace(source),
+    );
     f()
 }
 
@@ -183,6 +212,7 @@ pub fn with_theme<R>(theme: Theme, f: impl FnOnce() -> R) -> R {
 /// Private on purpose: outside this module a token should be *handed to* a
 /// utility, not resolved by hand.
 fn resolusi<T: Token>(token: T) -> T::Value {
+    track_theme();
     TEMA_AKTIF.with(|t| token.resolve(&t.borrow()))
 }
 

@@ -66,6 +66,7 @@ pub use primitives::{
     ConstrainProps, Decorated, FixedProps, ItemProps, LayoutProps, MeasuredProps, PadProps,
     ViewportProps,
 };
+pub(crate) use utility::with_theme_signal;
 pub use utility::{active_theme, container, div, with_theme, Margined, Padded, TextStyled};
 
 /// Describes one node: how to create it, and how to update an existing one.
