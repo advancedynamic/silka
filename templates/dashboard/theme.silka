@@ -1,0 +1,7 @@
+# Theme overrides. Edit and save this file while the app runs (`cargo run`) and
+# the window follows. Remove the `#` to try one:
+
+# color.accent = #7C3AED
+# radius.md = 10
+# space.unit = 4
+# font.body.size = 14

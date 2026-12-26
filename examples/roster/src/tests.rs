@@ -1,16 +1,15 @@
 //! Behaviour tests, driven through the accessibility tree — the same
 //! contract `silka-dashboard`/`silka-account`/`silka-inbox::tests` use.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use silka::platform::ThemeControl;
+use silka::testing::Simulator;
 use silka_core::access::AccessTree;
-use silka_core::app::AppRuntime;
-use silka_core::input::{Event, PointerButton, PointerEvent, PointerPhase};
-use silka_core::signals::Signal;
 use silka_paint::{Point, Rect, Size};
-use silka_theme::{Appearance, Preset, Theme};
+use silka_theme::{Appearance, Density, Preset, Theme};
 
-use crate::app::{self, AppearanceMode};
+use crate::app;
 use crate::data::LEAD_ID;
 use crate::detail;
 use crate::state::RosterState;
@@ -19,8 +18,7 @@ const VIEWPORT: Size = Size::new(900.0, 700.0);
 const FRAME: Duration = Duration::from_millis(16);
 
 struct Screen {
-    ui: AppRuntime,
-    clock: Instant,
+    ui: Simulator,
 }
 
 impl Screen {
@@ -28,7 +26,7 @@ impl Screen {
     /// this returns, so most tests start on real content.
     fn new(theme: Theme) -> Self {
         let mut screen = Self::raw(theme);
-        screen.quiesce();
+        screen.ui.settle();
         screen
     }
 
@@ -37,34 +35,16 @@ impl Screen {
     fn raw(theme: Theme) -> Self {
         crate::anchor::forget();
         crate::hover::forget();
-        let mut screen = Self {
-            ui: app::app(theme).sized(VIEWPORT.width, VIEWPORT.height),
-            clock: Instant::now(),
-        };
-        screen.frame();
-        screen
+        let ui = app::app()
+            .window(|w| w.theme(theme.with_density(Density::Compact)))
+            .test(app::shell)
+            .frame_step(FRAME)
+            .size(VIEWPORT.width, VIEWPORT.height);
+        Self { ui }
     }
 
-    fn frame(&mut self) {
-        self.clock += FRAME;
-        self.ui.animate_at(self.clock, app::advance);
-        self.ui.frame();
-    }
-
-    fn frames(&mut self, n: u32) {
-        for _ in 0..n {
-            self.frame();
-        }
-    }
-
-    fn quiesce(&mut self) {
-        for _ in 0..900 {
-            self.frame();
-            if self.ui.is_idle() {
-                return;
-            }
-        }
-        panic!("something in the roster never stops moving");
+    fn frames(&mut self, n: usize) {
+        self.ui.advance(n);
     }
 
     fn tree(&self) -> AccessTree {
@@ -79,52 +59,23 @@ impl Screen {
     }
 
     fn has(&self, label: &str) -> bool {
-        self.tree().find_label(label).is_some()
-    }
-
-    fn click_at(&mut self, p: Point) {
-        for e in [
-            PointerEvent::new(PointerPhase::Move, p, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, p, Duration::from_millis(8))
-                .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, p, Duration::from_millis(60))
-                .button(PointerButton::Primary),
-        ] {
-            self.ui.dispatch(&Event::Pointer(e));
-        }
-        self.quiesce();
+        self.ui.has_label(label)
     }
 
     fn click(&mut self, label: &str) {
-        let p = self.rect(label).center();
-        self.click_at(p);
+        self.ui.click_label(label).settle();
     }
 
     fn type_text(&mut self, s: &str) {
-        for (n, ch) in s.chars().enumerate() {
-            self.ui
-                .dispatch(&Event::Key(silka_core::input::KeyEvent::pressed(
-                    silka_core::input::KeyCode::Character(ch),
-                    Duration::from_millis(20 * n as u64),
-                )));
-        }
-        self.quiesce();
+        self.ui.type_text(s).settle();
     }
 
     fn point_at(&mut self, p: Point) {
-        self.ui.dispatch(&Event::Pointer(PointerEvent::new(
-            PointerPhase::Move,
-            p,
-            Duration::ZERO,
-        )));
-        self.frame();
+        self.ui.hover(p).frame();
     }
 
     fn theme(&self) -> Theme {
-        self.ui
-            .env::<Signal<Theme>>()
-            .expect("the runtime carries a Signal<Theme>")
-            .get()
+        ThemeControl::in_app(self.ui.ui()).theme()
     }
 }
 
@@ -158,7 +109,7 @@ fn the_skeleton_gives_way_to_real_rows_without_a_test_ever_seeing_neither() {
     screen.frames(2);
     assert!(!screen.has("Grace Hopper"));
 
-    screen.quiesce();
+    screen.ui.settle();
     assert!(
         screen.has("Grace Hopper"),
         "the load never finished:\n{}",
@@ -210,6 +161,7 @@ fn a_blank_name_does_not_create_a_nameless_row() {
     let mut screen = Screen::new(theme());
     let before = screen
         .ui
+        .ui()
         .env::<RosterState>()
         .expect("RosterState")
         .members
@@ -221,6 +173,7 @@ fn a_blank_name_does_not_create_a_nameless_row() {
 
     let after = screen
         .ui
+        .ui()
         .env::<RosterState>()
         .expect("RosterState")
         .members
@@ -328,10 +281,8 @@ fn moving_away_from_the_lead_eventually_closes_the_card() {
 fn the_dark_mode_toggle_changes_the_theme() {
     let mut screen = Screen::new(theme());
     assert_eq!(screen.theme().appearance, Appearance::Light);
-    screen.click(app::TO_DARK);
+    screen.click("Switch to dark mode");
     assert_eq!(screen.theme().appearance, Appearance::Dark);
-    let mode: Signal<AppearanceMode> = screen.ui.env().expect("Signal<AppearanceMode>");
-    assert_eq!(mode.get(), AppearanceMode::Dark);
 }
 
 #[test]
@@ -351,6 +302,6 @@ fn the_roster_builds_in_both_presets() {
 #[test]
 fn the_lead_is_seeded_and_findable() {
     let screen = Screen::new(theme());
-    let state: RosterState = screen.ui.env().expect("RosterState");
+    let state: RosterState = screen.ui.ui().env().expect("RosterState");
     assert!(state.members.get().iter().any(|m| m.id == LEAD_ID));
 }

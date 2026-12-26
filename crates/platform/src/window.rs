@@ -15,6 +15,7 @@
 //! ```
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -48,6 +49,7 @@ use crate::lifecycle::{
 };
 use crate::menu::{InstalledMenu, MenuActivation, MenuBar};
 use crate::platform::{NativeEvent, NativeFlow, NativeWindow};
+use crate::theme_control::{LiveThemeFile, ThemeChoice};
 use crate::titlebar::{
     apply_material, apply_titlebar_style, set_traffic_light_inset, Material, MaterialState,
     TitlebarStyle,
@@ -256,6 +258,10 @@ type HotkeyFn = Box<dyn FnMut(&HotkeyActivation) -> Dirty>;
 /// into the play or pause the player means.
 type MediaFn = Box<dyn FnMut(&crate::media::MediaKey) -> Dirty>;
 
+/// Called at the start of every frame of an application run by [`run_app`],
+/// before its springs move and its components rebuild.
+type BeforeFrameFn = Box<dyn FnMut(&FrameContext<'_>, &AppRuntime)>;
+
 /// The glyph atlas source shared with the scene builder.
 ///
 /// Shared through `Rc<RefCell<…>>` because two parties use it in turn on the
@@ -331,6 +337,8 @@ pub struct WindowConfig {
     traffic_light_inset: Option<silka_paint::Point>,
     title_band: Option<f32>,
     frame_log_every: u64,
+    before_frame: Option<BeforeFrameFn>,
+    theme_file: Option<PathBuf>,
 }
 
 /// Points the window's own buttons occupy at the start of its top band.
@@ -412,6 +420,8 @@ pub fn window(title: impl Into<String>) -> WindowConfig {
         traffic_light_inset: None,
         title_band: None,
         frame_log_every: DEFAULT_FRAME_LOG_EVERY,
+        before_frame: None,
+        theme_file: None,
     }
 }
 
@@ -446,6 +456,11 @@ impl WindowConfig {
         self.theme = theme;
         self.appearance_source = AppearanceSource::Locked;
         self
+    }
+
+    /// The theme as configured so far, before any OS setting is folded in.
+    pub fn configured_theme(&self) -> Theme {
+        self.theme
     }
 
     /// Change only the preset; the appearance keeps following its current
@@ -1005,6 +1020,36 @@ impl WindowConfig {
         self
     }
 
+    /// Work an application does at the start of each of its frames.
+    ///
+    /// For what has no signal to arrive through: draining a channel a thread
+    /// writes to, or opening a native dialog that needs the window. It is not a
+    /// timer. Frames happen only when something is dirty, so a thread with news
+    /// calls [`wake_notifier`](crate::wake_notifier) to get one.
+    ///
+    /// Read signals with `peek` here; there is no component to subscribe.
+    /// Honoured by [`run_app`], [`run_app_with`] and [`run_runtime`].
+    pub fn before_frame(
+        mut self,
+        hook: impl FnMut(&FrameContext<'_>, &AppRuntime) + 'static,
+    ) -> Self {
+        self.before_frame = Some(Box::new(hook));
+        self
+    }
+
+    /// Take theme overrides from a token file, and take them again every time
+    /// the file is saved while the window is open.
+    ///
+    /// Colours, radii, spacing and type sizes change without a compile; the
+    /// format is in [`silka_theme::dev`]. A development tool: an application
+    /// normally sets it only under `cfg!(debug_assertions)`. While the file does
+    /// not parse, the last version that did stays on screen and the reason is
+    /// printed. Honoured by [`run_app`], [`run_app_with`] and [`run_runtime`].
+    pub fn theme_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.theme_file = Some(path.into());
+        self
+    }
+
     /// Open the window and run the event loop until the window is closed.
     ///
     /// The event loop uses [`ControlFlow::Wait`]: **nothing** spins while idle.
@@ -1107,6 +1152,40 @@ pub fn run_app_with(
     sambungkan_app_with(config, build, animate).run()
 }
 
+/// [`run_app_with`] for a runtime that already exists.
+///
+/// For an application that puts its own state in
+/// [`Env`](silka_core::app::Env): build the runtime once with [`headless_app`]
+/// and [`AppRuntime::with_env`], open a window on it here, and let the tests
+/// drive the very same function.
+///
+/// The theme the runtime was built with is the window's theme. Whether its
+/// appearance follows the OS is still up to `config`.
+///
+/// ```no_run
+/// use silka_core::app::AppRuntime;
+/// use silka_core::scheduler::Dirty;
+/// use silka_core::view::fixed;
+/// use silka_platform::{headless_app, run_runtime, window};
+/// use silka_theme::Theme;
+///
+/// struct Library(Vec<String>);
+///
+/// fn app() -> AppRuntime {
+///     headless_app(Theme::default(), |_cx| fixed(80.0, 24.0).into())
+///         .with_env(|_| Library(Vec::new()))
+/// }
+///
+/// run_runtime(window("Library"), app(), |_, _| Dirty::NONE).unwrap();
+/// ```
+pub fn run_runtime(
+    config: WindowConfig,
+    app: AppRuntime,
+    animate: impl FnMut(&mut RenderTree, &Tick) -> Dirty + 'static,
+) -> Result<(), PlatformError> {
+    connect_runtime(config, app, animate).run()
+}
+
 /// An [`AppRuntime`] **assembled exactly like [`run_app`] does**, without a
 /// window and without a GPU (REKOMENDASI §9.5).
 ///
@@ -1122,6 +1201,8 @@ pub fn run_app_with(
 ///
 /// - `Signal<Theme>` — a dark-mode/preset change rebuilds only the components
 ///   that actually read it (§2.7).
+/// - `Signal<ThemeChoice>` — what the application chose over that theme; change
+///   it through [`ThemeControl`](crate::ThemeControl).
 /// - `Signal<ScaleFactor>` — the screen resolution used for text rasterisation
 ///   (§3.3).
 ///
@@ -1139,6 +1220,7 @@ pub fn headless_app(theme: Theme, build: impl Fn(&BuildCtx) -> View + 'static) -
     AppRuntime::new(build)
         .clear_color(theme.color.background)
         .with_env(move |rt| rt.signal(theme))
+        .with_env(|rt| rt.signal(ThemeChoice::default()))
         // An honest starting value: before a window exists, the scale factor
         // genuinely is unknown. The shell overwrites it on the first frame.
         .with_env(|rt| rt.signal(ScaleFactor::ONE))
@@ -1161,11 +1243,25 @@ fn sambungkan_app(
 fn sambungkan_app_with(
     config: WindowConfig,
     build: impl Fn(&BuildCtx) -> View + 'static,
+    animate: impl FnMut(&mut RenderTree, &Tick) -> Dirty + 'static,
+) -> WindowConfig {
+    let app = headless_app(config.theme, build);
+    connect_runtime(config, app, animate)
+}
+
+/// Wire a runtime to a window's callbacks (see [`run_runtime`]).
+fn connect_runtime(
+    mut config: WindowConfig,
+    app: AppRuntime,
     mut animate: impl FnMut(&mut RenderTree, &Tick) -> Dirty + 'static,
 ) -> WindowConfig {
+    // The runtime was built with a theme; without this the first frame would
+    // replace it with whatever the window happened to be configured with.
+    if let Some(theme) = app.env::<Signal<Theme>>() {
+        config.theme = theme.peek();
+    }
     let inset = config.window_buttons_inset();
-    let app = headless_app(config.theme, build).with_env(move |_| inset);
-    let app = Rc::new(RefCell::new(app));
+    let app = Rc::new(RefCell::new(app.with_env(move |_| inset)));
     // The async bridge's return path (§9.6): a task that finishes while the
     // window is idle wakes the loop, and the next frame applies its result. The
     // proxy does not exist yet — `wake_notifier` looks it up per call, so this
@@ -1173,6 +1269,10 @@ fn sambungkan_app_with(
     app.borrow()
         .tasks()
         .notify_with(crate::event::wake_notifier());
+
+    let accent = config.accent;
+    let mut before_frame = config.before_frame.take();
+    let mut theme_file = config.theme_file.take().map(LiveThemeFile::new);
 
     let untuk_frame = app.clone();
     let untuk_input = app.clone();
@@ -1184,9 +1284,20 @@ fn sambungkan_app_with(
             // Changes from the shell land first so this frame's rebuild
             // already sees them — not one frame later.
             ui.resize(ctx.size());
-            ui.set_clear_color(ctx.theme().color.background);
-            if let Some(theme) = ui.env::<Signal<Theme>>() {
-                theme.set_if_changed(*ctx.theme());
+            if let Some(hook) = &mut before_frame {
+                hook(ctx, &ui);
+            }
+            let choice = ui
+                .env::<Signal<ThemeChoice>>()
+                .map(|choice| choice.peek())
+                .unwrap_or_default();
+            let mut theme = choice.over(*ctx.theme(), ctx.settings(), accent);
+            if let Some(file) = &mut theme_file {
+                theme = file.apply(theme);
+            }
+            ui.set_clear_color(theme.color.background);
+            if let Some(signal) = ui.env::<Signal<Theme>>() {
+                signal.set_if_changed(theme);
             }
             // Text must be rasterised at the real screen resolution (§3.3); a
             // window moved to another monitor writes this signal, and only the
@@ -2721,6 +2832,172 @@ mod tests {
         let hasil = c.input_fn.as_mut().expect("input_fn terpasang")(&Event::Pointer(tekan));
         assert!(hasil.handled);
         assert!(!hasil.dirty.is_empty());
+    }
+
+    /// Runs one frame of a connected window under the window theme `theme`.
+    fn run_frame(c: &mut WindowConfig, theme: Theme) -> Scene {
+        let animate = Cell::new(false);
+        let ctx = frame_ctx(&theme, &animate);
+        c.scene_fn.as_mut().expect("scene_fn is installed")(&ctx)
+    }
+
+    /// A one-box application, and the control it was built with.
+    fn themed_window(config: WindowConfig) -> (WindowConfig, crate::ThemeControl) {
+        let app = headless_app(config.configured_theme(), |_cx| {
+            silka_core::view::fixed(40.0, 20.0).into()
+        });
+        let control = crate::ThemeControl::in_app(&app);
+        (connect_runtime(config, app, |_, _| Dirty::NONE), control)
+    }
+
+    #[test]
+    fn a_theme_chosen_by_the_application_survives_the_next_frames() {
+        let light = Theme::cupertino(Appearance::Light);
+        let (mut c, control) = themed_window(window("Test"));
+        assert_eq!(
+            run_frame(&mut c, light).clear_color(),
+            light.color.background
+        );
+
+        control.toggle_appearance();
+        control.set_preset(Preset::Tailwind);
+        let expected = Theme::tailwind(Appearance::Dark);
+        for _ in 0..3 {
+            let scene = run_frame(&mut c, light);
+            assert_eq!(scene.clear_color(), expected.color.background);
+            assert_eq!(control.theme(), expected);
+        }
+    }
+
+    #[test]
+    fn letting_go_of_the_appearance_follows_the_window_again() {
+        let light = Theme::cupertino(Appearance::Light);
+        let dark = Theme::cupertino(Appearance::Dark);
+        let (mut c, control) = themed_window(window("Test"));
+
+        control.set_appearance(Some(Appearance::Light));
+        run_frame(&mut c, dark);
+        assert_eq!(control.theme(), light);
+
+        control.set_appearance(None);
+        run_frame(&mut c, dark);
+        assert_eq!(control.theme(), dark);
+    }
+
+    #[test]
+    fn switching_the_appearance_keeps_a_custom_accent() {
+        let accent = Color::hex(0x7C3AED);
+        let light = tema_efektif(
+            Theme::cupertino(Appearance::Light),
+            SystemSettings::DEFAULT,
+            AccentSource::Custom(accent),
+        );
+        let (mut c, control) = themed_window(window("Test").accent(accent));
+
+        control.set_appearance(Some(Appearance::Dark));
+        run_frame(&mut c, light);
+        assert_eq!(control.theme().appearance, Appearance::Dark);
+        assert_eq!(control.theme().color.accent, accent);
+    }
+
+    #[test]
+    fn a_runtime_brings_its_own_theme_to_the_window() {
+        let theme = Theme::tailwind(Appearance::Dark).with_density(Density::Compact);
+        let app = headless_app(theme, |_cx| silka_core::view::fixed(1.0, 1.0).into());
+        let c = connect_runtime(window("Test"), app, |_, _| Dirty::NONE);
+        assert_eq!(c.configured_theme(), theme);
+        assert_eq!(
+            c.appearance_source,
+            AppearanceSource::System,
+            "whether the OS is followed stays the window's decision"
+        );
+    }
+
+    #[test]
+    fn an_unchanged_theme_rebuilds_nothing() {
+        let builds = Rc::new(Cell::new(0));
+        let count = builds.clone();
+        // Resolves a token, so it is rebuilt whenever the theme signal fires.
+        let app = headless_app(Theme::default(), move |_cx| {
+            count.set(count.get() + 1);
+            silka_core::view::div()
+                .bg(silka_theme::ColorToken::Surface)
+                .into()
+        });
+        let mut c = connect_runtime(window("Test"), app, |_, _| Dirty::NONE);
+        let light = Theme::cupertino(Appearance::Light);
+        run_frame(&mut c, light);
+        let built = builds.get();
+        run_frame(&mut c, light);
+        run_frame(&mut c, light);
+        assert_eq!(builds.get(), built, "an idle window must stay idle");
+
+        run_frame(&mut c, Theme::cupertino(Appearance::Dark));
+        assert_eq!(builds.get(), built + 1);
+    }
+
+    #[test]
+    fn before_frame_runs_ahead_of_the_rebuild() {
+        let (before, after) = (Color::hex(0x336699), Color::hex(0x993366));
+        let app = headless_app(Theme::default(), |cx| {
+            silka_core::view::fixed(20.0, 20.0)
+                .background(cx.expect_env::<Signal<Color>>().get())
+                .into()
+        })
+        .with_env(|rt| rt.signal(before));
+        let config = window("Test").before_frame(move |ctx, app| {
+            assert_eq!(ctx.size().width, 320.0);
+            app.env::<Signal<Color>>()
+                .expect("provided above")
+                .set(after);
+        });
+        let mut c = connect_runtime(config, app, |_, _| Dirty::NONE);
+        let drawn: Vec<Color> = run_frame(&mut c, Theme::default())
+            .commands()
+            .iter()
+            .filter_map(|c| match c {
+                silka_paint::Command::Quad(q) => Some(q.background),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            drawn,
+            [after],
+            "the first frame already draws the new value"
+        );
+    }
+
+    #[test]
+    fn a_theme_file_is_applied_again_after_it_is_saved() {
+        let folder = std::env::temp_dir().join(format!("silka-theme-file-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("theme.silka");
+        // The time stamp is set by hand: two writes this close together can
+        // share one on a file system with coarse stamps.
+        let save = |text: &str, seconds: u64| {
+            std::fs::write(&path, text).unwrap();
+            let file = std::fs::File::options().write(true).open(&path).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(seconds))
+                .unwrap();
+        };
+
+        save("color.accent = #7C3AED", 1_000);
+        let (mut c, control) = themed_window(window("Test").theme_file(&path));
+        run_frame(&mut c, Theme::default());
+        assert_eq!(control.theme().color.accent, Color::hex(0x7C3AED));
+
+        save("color.accent = #10B981", 2_000);
+        run_frame(&mut c, Theme::default());
+        assert_eq!(control.theme().color.accent, Color::hex(0x10B981));
+
+        save("color.accent = not a colour", 3_000);
+        run_frame(&mut c, Theme::default());
+        assert_eq!(
+            control.theme().color.accent,
+            Color::hex(0x10B981),
+            "a file that does not parse keeps the last good theme"
+        );
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

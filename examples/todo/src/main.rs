@@ -27,16 +27,7 @@
 //! - the parts that **read** a signal are their own [`component`], so pressing
 //!   a checkbox rebuilds the list and nothing else (§2.5).
 
-use silka_core::app::{component, BuildCtx, ScaleFactor};
-use silka_core::signals::{use_signal, Key, Signal};
-use silka_core::tree::BoxConstraints;
-use silka_core::view::{constrained, div, expanded, View};
-use silka_platform::{run_app_with, window, PlatformError};
-use silka_theme::{ColorToken, Density, FontToken, Preset, ShadowToken, Theme};
-use silka_widgets::{
-    active_fonts, advance, button, button_variant, checkbox, install_fonts, text, text_field,
-    ButtonVariant, Fonts,
-};
+use silka::prelude::*;
 
 use model::Tugas;
 
@@ -48,9 +39,9 @@ pub const JUDUL: &str = "Tugas hari ini";
 /// what the tests type into.
 pub const KOLOM_BARU: &str = "Tugas baru";
 /// The label of the add button.
-pub const TOMBOL_TAMBAH: &str = "Increment";
+pub const TOMBOL_TAMBAH: &str = "Tambah";
 /// The label of the per-row delete button.
-pub const TOMBOL_HAPUS: &str = "Delete";
+pub const TOMBOL_HAPUS: &str = "Hapus";
 /// The label of the button that clears every finished task.
 pub const TOMBOL_BERSIHKAN: &str = "Bersihkan yang selesai";
 /// What the card says while the list is empty.
@@ -163,55 +154,15 @@ pub mod model {
 // main: one window, one view tree
 // ---------------------------------------------------------------------------
 
-fn main() -> Result<(), PlatformError> {
-    // One text engine for the whole application: scanning system fonts is
-    // expensive and the glyph atlas has to be shared, so the same glyph is
-    // never rasterised twice (§3.3).
-    let fonts = Fonts::new();
-    // One line, once: from here on every constructor finds the engine by
-    // itself, which is what lets the view below read like Dart (§2.5).
-    install_fonts(&fonts);
-
-    let config = window(NAMA_APLIKASI)
-        .size(520.0, 640.0)
-        .min_size(380.0, 420.0)
-        .preset(preset_dari_argumen(std::env::args().skip(1)))
-        // Drawn at the size of the native windows beside it.
-        .density(Density::Compact)
-        // Without an argument the app follows OS dark mode live
-        // (INTEGRASI-NATIVE §6).
-        .follow_system_appearance()
-        // The one line that hands the glyph atlas to the backend; without it
-        // every label renders blank.
-        .glyphs(fonts.shared());
-
-    // `advance` ticks every widget's springs once per frame. The event loop
-    // still sleeps as soon as they settle — animation does not break the
-    // "render only when dirty" promise (§3.5).
-    run_app_with(config, aplikasi, advance)
+fn main() -> silka::Result {
+    jendela().theme_args().run(aplikasi)
 }
 
-/// `--preset tailwind` picks the other first-party preset (§2.7).
+/// The window, described once: `main` opens it, the tests drive it without one.
 ///
-/// A free function so the argument rule can be unit tested; `main` itself
-/// cannot be.
-pub fn preset_dari_argumen(args: impl Iterator<Item = String>) -> Preset {
-    let args: Vec<String> = args.collect();
-    let mut i = 0;
-    let mut preset = Preset::Cupertino;
-    while i < args.len() {
-        if args[i] == "--preset" {
-            if let Some(v) = args.get(i + 1) {
-                preset = match v.as_str() {
-                    "tailwind" | "shadcn" => Preset::Tailwind,
-                    _ => Preset::Cupertino,
-                };
-                i += 1;
-            }
-        }
-        i += 1;
-    }
-    preset
+/// Fonts, springs, the screen's scale and the OS dark mode are [`app`]'s job.
+fn jendela() -> silka::App {
+    app(NAMA_APLIKASI).size(520.0, 640.0).min_size(380.0, 420.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -220,30 +171,19 @@ pub fn preset_dari_argumen(args: impl Iterator<Item = String>) -> Preset {
 
 /// The whole application, as one view tree.
 ///
-/// Read in the root scope: theme and scale factor. Everything that changes
-/// while the app runs is read **below** this, inside components, so typing a
-/// letter never rebuilds the page.
-pub fn aplikasi(cx: &BuildCtx) -> View {
-    let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-    // Text is rasterised at the real screen resolution; the logical sizes
-    // below never change with it (§3.3).
-    let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
-    active_fonts().set_scale_factor(dpi.get());
-
+/// Everything that changes while the app runs is read **below** this, inside
+/// components, so typing a letter never rebuilds the page.
+pub fn aplikasi(_cx: &BuildCtx) -> View {
     // Two pieces of state, and that is the entire application state.
     let daftar = use_signal(model::contoh);
     let masukan = use_signal(String::new);
 
+    let lebar = active_theme().space(LEBAR_KARTU);
     div()
         .items_center()
         .p_8()
         .child(constrained(
-            BoxConstraints::new(
-                t.space(LEBAR_KARTU),
-                t.space(LEBAR_KARTU),
-                0.0,
-                f32::INFINITY,
-            ),
+            BoxConstraints::new(lebar, lebar, 0.0, f32::INFINITY),
             kartu(daftar, masukan),
         ))
         .into()
@@ -399,16 +339,8 @@ fn kirim(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use silka_core::app::AppRuntime;
-    use silka_core::input::{
-        Event, KeyCode, KeyEvent, NamedKey, PointerButton, PointerEvent, PointerPhase,
-    };
-    use silka_paint::{Point, Rect, Size};
-    use silka_platform::headless_app;
-    use silka_theme::Appearance;
-    use std::time::Duration;
-
-    const VIEWPORT: Size = Size::new(520.0, 640.0);
+    use silka::core::NamedKey;
+    use silka::testing::Simulator;
 
     // -- the model, without a window ----------------------------------------
 
@@ -467,150 +399,85 @@ mod tests {
         assert_eq!(model::ringkasan(&d), format!("1 dari {} selesai", d.len()));
     }
 
-    #[test]
-    fn preset_dipilih_lewat_argumen() {
-        let p = |args: &[&str]| preset_dari_argumen(args.iter().map(|s| s.to_string()));
-        assert_eq!(p(&[]), Preset::Cupertino);
-        assert_eq!(p(&["--preset", "tailwind"]), Preset::Tailwind);
-        assert_eq!(p(&["--preset", "shadcn"]), Preset::Tailwind);
-        assert_eq!(p(&["--preset", "ngawur"]), Preset::Cupertino);
-        assert_eq!(p(&["--preset"]), Preset::Cupertino);
-    }
-
     // -- the app, still without a window ------------------------------------
 
-    /// A deterministic text engine: with no system fonts, results do not depend
-    /// on whichever fonts happen to be installed on the CI machine (§9.5).
-    fn fonts() -> Fonts {
-        Fonts::bundled_only()
-    }
-
-    /// The app assembled **exactly the way `run_app_with` does it**.
-    fn ui(theme: Theme, fonts: &Fonts) -> AppRuntime {
-        // The deterministic engine becomes *the* engine for this thread, so the
-        // constructors under test resolve to the same atlas the assertions read.
-        install_fonts(fonts);
-        headless_app(theme, aplikasi).sized(VIEWPORT.width, VIEWPORT.height)
-    }
-
-    /// A node's rectangle **according to the accessibility tree** — so the tests
-    /// click exactly where a screen reader announces (§3.8).
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
-            .bounds
-    }
-
-    fn ada(ui: &AppRuntime, label: &str) -> bool {
-        ui.access_tree().find_label(label).is_some()
-    }
-
-    /// One full click through the input layer: move, press, release.
-    fn klik(ui: &mut AppRuntime, titik: Point) {
-        for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
-                .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
-                .button(PointerButton::Primary),
-        ] {
-            ui.dispatch(&Event::Pointer(e));
-        }
-    }
-
-    fn klik_label(ui: &mut AppRuntime, label: &str) {
-        let p = kotak(ui, label).center();
-        klik(ui, p);
-        ui.frame();
-    }
-
-    fn ketik(ui: &mut AppRuntime, teks: &str) {
-        for (i, c) in teks.chars().enumerate() {
-            ui.dispatch(&Event::Key(KeyEvent::pressed(
-                KeyCode::Character(c),
-                Duration::from_millis(i as u64 * 10),
-            )));
-        }
-        ui.frame();
+    /// The window `main` opens, driven without one.
+    fn ui(theme: Theme) -> Simulator {
+        jendela()
+            .window(|w| w.theme(theme))
+            .test(aplikasi)
+            .size(520.0, 640.0)
     }
 
     #[test]
     fn kartu_menampilkan_judul_setiap_tugas() {
-        let f = fonts();
-        let mut ui = ui(Theme::cupertino(Appearance::Dark), &f);
+        let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
         for t in model::contoh() {
-            assert!(ada(&ui, &t.judul), "tugas {:?} tidak tampil", t.judul);
+            assert!(ui.has_label(&t.judul), "tugas {:?} tidak tampil", t.judul);
         }
-        assert!(ada(&ui, JUDUL));
-        assert!(ada(&ui, KOLOM_BARU), "kolom masukan punya nama a11y");
-        assert!(ada(&ui, TOMBOL_TAMBAH));
-        assert!(ui.is_idle(), "halaman diam tidak menyisakan pekerjaan");
+        assert!(ui.has_label(JUDUL));
+        assert!(ui.has_label(KOLOM_BARU), "kolom masukan punya nama a11y");
+        assert!(ui.has_label(TOMBOL_TAMBAH));
+        assert!(ui.ui().is_idle(), "halaman diam tidak menyisakan pekerjaan");
     }
 
     #[test]
     fn mengetik_lalu_enter_menambah_tugas() {
-        let f = fonts();
-        let mut ui = ui(Theme::cupertino(Appearance::Light), &f);
+        let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
 
-        klik_label(&mut ui, KOLOM_BARU);
-        ketik(&mut ui, "beli kopi");
-        ui.dispatch(&Event::Key(KeyEvent::pressed(
-            KeyCode::Named(NamedKey::Enter),
-            Duration::from_millis(200),
-        )));
-        ui.frame();
+        ui.click_label(KOLOM_BARU).settle();
+        ui.type_text("beli kopi");
+        ui.key(NamedKey::Enter).settle();
 
-        assert!(ada(&ui, "beli kopi"), "tugas baru muncul di daftar");
-        assert!(ada(&ui, "1 dari 4 selesai"), "daftar bertambah satu");
+        assert!(ui.has_label("beli kopi"), "tugas baru muncul di daftar");
+        assert!(ui.has_label("1 dari 4 selesai"), "daftar bertambah satu");
 
         // The field emptied itself, so a second Enter adds nothing at all.
-        ui.dispatch(&Event::Key(KeyEvent::pressed(
-            KeyCode::Named(NamedKey::Enter),
-            Duration::from_millis(300),
-        )));
-        ui.frame();
-        assert!(ada(&ui, "1 dari 4 selesai"), "kolom sudah kosong lagi");
+        ui.key(NamedKey::Enter).settle();
+        assert!(ui.has_label("1 dari 4 selesai"), "kolom sudah kosong lagi");
     }
 
     #[test]
     fn tombol_tambah_melakukan_hal_yang_sama_dengan_enter() {
-        let f = fonts();
-        let mut ui = ui(Theme::tailwind(Appearance::Light), &f);
+        let mut ui = ui(Theme::tailwind(Appearance::Light));
         ui.frame();
 
-        klik_label(&mut ui, KOLOM_BARU);
-        ketik(&mut ui, "tulis dokumen");
-        klik_label(&mut ui, TOMBOL_TAMBAH);
-        assert!(ada(&ui, "tulis dokumen"));
+        ui.click_label(KOLOM_BARU).settle();
+        ui.type_text("tulis dokumen");
+        ui.click_label(TOMBOL_TAMBAH).settle();
+        assert!(ui.has_label("tulis dokumen"));
     }
 
     #[test]
     fn mencentang_dan_menghapus_lewat_klik() {
-        let f = fonts();
-        let mut ui = ui(Theme::cupertino(Appearance::Dark), &f);
+        let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
         let awal = model::contoh();
         let kedua = awal[1].judul.clone();
 
         // One of the three sample tasks starts ticked.
-        assert!(ada(&ui, "1 dari 3 selesai"));
+        assert!(ui.has_label("1 dari 3 selesai"));
 
-        klik_label(&mut ui, &kedua);
-        assert!(ada(&ui, "2 dari 3 selesai"), "centang terbaca di ringkasan");
+        ui.click_label(&kedua).settle();
+        assert!(
+            ui.has_label("2 dari 3 selesai"),
+            "centang terbaca di ringkasan"
+        );
 
-        klik_label(&mut ui, TOMBOL_BERSIHKAN);
-        assert!(!ada(&ui, &kedua), "tugas selesai ikut dibersihkan");
-        assert!(ada(&ui, "0 dari 1 selesai"));
+        ui.click_label(TOMBOL_BERSIHKAN).settle();
+        assert!(!ui.has_label(&kedua), "tugas selesai ikut dibersihkan");
+        assert!(ui.has_label("0 dari 1 selesai"));
 
         // Deleting the last one empties the card.
-        klik_label(&mut ui, TOMBOL_HAPUS);
-        assert!(ada(&ui, KOSONG), "kartu kosong punya kalimatnya sendiri");
+        ui.click_label(TOMBOL_HAPUS).settle();
+        assert!(
+            ui.has_label(KOSONG),
+            "kartu kosong punya kalimatnya sendiri"
+        );
     }
 
     #[test]
@@ -618,8 +485,7 @@ mod tests {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let f = fonts();
-                let mut ui = ui(t, &f);
+                let mut ui = ui(t);
                 ui.frame();
                 assert_eq!(ui.scene().clear_color(), t.color.background);
 
@@ -628,7 +494,7 @@ mod tests {
                     .commands()
                     .iter()
                     .filter_map(|c| match c {
-                        silka_paint::Command::GlyphRun(r) => Some(r.color),
+                        silka::paint::Command::GlyphRun(r) => Some(r.color),
                         _ => None,
                     })
                     .collect();
@@ -650,23 +516,24 @@ mod tests {
 
     #[test]
     fn ganti_theme_tidak_menghapus_state() {
-        let f = fonts();
-        let mut ui = ui(Theme::cupertino(Appearance::Light), &f);
+        let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
 
-        klik_label(&mut ui, KOLOM_BARU);
-        ketik(&mut ui, "bertahan");
-        klik_label(&mut ui, TOMBOL_TAMBAH);
-        assert!(ada(&ui, "bertahan"));
+        ui.click_label(KOLOM_BARU).settle();
+        ui.type_text("bertahan");
+        ui.click_label(TOMBOL_TAMBAH).settle();
+        assert!(ui.has_label("bertahan"));
 
         let gelap = Theme::tailwind(Appearance::Dark);
-        ui.env::<Signal<Theme>>()
-            .expect("run_app menitipkan theme")
-            .set(gelap);
-        ui.set_clear_color(gelap.color.background);
-        ui.frame();
+        let tema = ThemeControl::in_app(ui.ui());
+        tema.set_preset(gelap.preset);
+        tema.set_appearance(Some(gelap.appearance));
+        ui.settle();
 
-        assert!(ada(&ui, "bertahan"), "state hidup melewati ganti preset");
-        assert_eq!(ui.scene().clear_color(), gelap.color.background);
+        assert!(
+            ui.has_label("bertahan"),
+            "state hidup melewati ganti preset"
+        );
+        assert_eq!(tema.theme().color, gelap.color);
     }
 }
