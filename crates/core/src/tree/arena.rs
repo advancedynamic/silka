@@ -1275,6 +1275,15 @@ impl RenderTree {
             });
             (node.parent.is_none(), render.is_relayout_boundary())
         };
+        // A parent under tight constraints that is still no boundary got them from
+        // a flex/grid container that had measured its content. Tight constraints
+        // it hands on are that same measurement, so they do not shield the
+        // container from a change in here either.
+        let measured_parent = self
+            .parent(id)
+            .and_then(|p| self.node(p))
+            .is_some_and(|p| !p.boundary && p.constraints.is_some_and(|c| c.is_tight()));
+        let tight_is_boundary = tight_is_boundary && !measured_parent;
         // The Flutter rule: a boundary when our own size cannot be affected by
         // our content, or when the parent does not use our size anyway.
         // `tight_is_boundary` is the exception used by flex/grid containers — see

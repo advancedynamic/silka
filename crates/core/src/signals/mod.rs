@@ -228,6 +228,11 @@ impl<T: 'static> Signal<T> {
         self.with(|v| v.clone())
     }
 
+    /// Subscribe the component being built, without reading the value.
+    pub(crate) fn track(&self) {
+        runtime_of(self.id).track(self.id);
+    }
+
     /// Read by reference **without** tracking.
     pub fn peek_with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         runtime_of(self.id).with_value(self.id, f)

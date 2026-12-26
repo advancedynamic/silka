@@ -284,6 +284,7 @@ pub mod notification;
 pub mod platform;
 pub mod recent;
 pub mod share;
+mod theme_control;
 pub mod titlebar;
 pub mod trash;
 pub mod tray;
@@ -347,9 +348,11 @@ pub use drag::{drag, DragEffect, DragEffects, DragError, DragItem, DragPreview, 
 pub use notification::{notify, Notification, NotificationError, Timeout, Urgency};
 pub use trash::{trash, TrashError};
 pub use window::{
-    default_clear_color, headless_app, run_app, run_app_with, window, FrameContext,
+    default_clear_color, headless_app, run_app, run_app_with, run_runtime, window, FrameContext,
     WindowButtonsInset, WindowConfig,
 };
+
+pub use theme_control::{ThemeChoice, ThemeControl};
 
 /// Application lifecycle vocabulary shared with `silka-core` (§2.5).
 ///

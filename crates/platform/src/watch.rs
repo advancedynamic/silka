@@ -289,6 +289,20 @@ impl Watch {
 /// # Ok::<(), silka_platform::watch::WatchError>(())
 /// ```
 pub fn watch(path: impl AsRef<Path>, recursion: Recursion) -> Result<Watch, WatchError> {
+    watch_with(path, recursion, |_| {})
+}
+
+/// [`watch`], calling `on_change` on the watcher's own thread for every change
+/// after it has been queued for [`Watch::poll`].
+///
+/// The place to wake an idle window from
+/// ([`wake_notifier`](crate::wake_notifier)): without that, a change waits in
+/// the queue until something else causes a frame.
+pub fn watch_with(
+    path: impl AsRef<Path>,
+    recursion: Recursion,
+    on_change: impl Fn(&FileChange) + Send + 'static,
+) -> Result<Watch, WatchError> {
     let path = path.as_ref().to_path_buf();
     if !path.exists() {
         return Err(WatchError::NotFound(path));
@@ -304,7 +318,8 @@ pub fn watch(path: impl AsRef<Path>, recursion: Recursion) -> Result<Watch, Watc
         };
         for change in changes_from_notify(&event) {
             // The receiver being gone is the normal shutdown race.
-            let _ = tx.send(change);
+            let _ = tx.send(change.clone());
+            on_change(&change);
         }
     })
     .map_err(from_notify)?;

@@ -3745,6 +3745,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "silka"
+version = "0.1.0"
+dependencies = [
+ "silka",
+ "silka-chart",
+ "silka-core",
+ "silka-paint",
+ "silka-platform",
+ "silka-testing",
+ "silka-text",
+ "silka-theme",
+ "silka-widgets",
+]
+
+[[package]]
 name = "silka-account"
 version = "0.1.0"
 dependencies = [
@@ -3957,6 +3972,7 @@ dependencies = [
 name = "silka-roster"
 version = "0.1.0"
 dependencies = [
+ "silka",
  "silka-core",
  "silka-paint",
  "silka-platform",
@@ -3998,11 +4014,7 @@ dependencies = [
 name = "silka-todo"
 version = "0.1.0"
 dependencies = [
- "silka-core",
- "silka-paint",
- "silka-platform",
- "silka-theme",
- "silka-widgets",
+ "silka",
 ]
 
 [[package]]

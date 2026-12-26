@@ -1133,3 +1133,42 @@ fn tombol_yang_berhenti_fokusabel_kehilangan_fokus_dan_cincinnya_keluar() {
         "cincin fokus keluar dengan spring, jadi frame berikutnya harus terjadwal"
     );
 }
+
+#[test]
+fn a_theme_change_rebuilds_the_components_that_only_named_a_token() {
+    use silka_theme::{Appearance, ColorToken, Theme};
+
+    let built = Rc::new(Cell::new((0, 0)));
+    let count = built.clone();
+    let mut ui = app(move |_cx| {
+        let (with_token, without) = (count.clone(), count.clone());
+        column([
+            component("token", move |_cx| {
+                let (a, b) = with_token.get();
+                with_token.set((a + 1, b));
+                // Never mentions the theme, only a token.
+                crate::view::div()
+                    .bg(ColorToken::Surface)
+                    .child(fixed(40.0, 20.0))
+                    .into()
+            }),
+            component("plain", move |_cx| {
+                let (a, b) = without.get();
+                without.set((a, b + 1));
+                fixed(40.0, 20.0).into()
+            }),
+        ])
+        .into()
+    })
+    .with_env(|rt| rt.signal(Theme::cupertino(Appearance::Light)))
+    .sized(320.0, 240.0);
+    ui.frame();
+    assert_eq!(built.get(), (1, 1));
+
+    let dark = Theme::cupertino(Appearance::Dark);
+    ui.env::<Signal<Theme>>().unwrap().set(dark);
+    ui.frame();
+    assert_eq!(built.get(), (2, 1), "only the reader is rebuilt");
+    let surface = dark.color_of(ColorToken::Surface);
+    assert!(quads(ui.scene()).iter().any(|q| q.background == surface));
+}

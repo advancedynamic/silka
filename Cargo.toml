@@ -11,6 +11,7 @@ members = [
     "crates/platform",
     "crates/dist",
     "crates/testing",
+    "crates/silka",
     "examples/gallery",
     "examples/todo",
     "examples/dashboard",
@@ -29,21 +30,23 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-repository = ""
+repository = "https://github.com/advancedynamic/silka"
 rust-version = "1.81"
 
 [workspace.dependencies]
 # Crate internal — selalu dirujuk lewat workspace agar versi konsisten.
-silka-paint = { path = "crates/paint" }
-silka-renderer = { path = "crates/renderer" }
-silka-text = { path = "crates/text" }
-silka-core = { path = "crates/core" }
-silka-theme = { path = "crates/theme" }
-silka-widgets = { path = "crates/widgets" }
-silka-chart = { path = "crates/chart" }
-silka-platform = { path = "crates/platform" }
-silka-dist = { path = "crates/dist" }
-silka-testing = { path = "crates/testing" }
+silka-paint = { path = "crates/paint", version = "0.1.0" }
+silka-renderer = { path = "crates/renderer", version = "0.1.0" }
+silka-text = { path = "crates/text", version = "0.1.0" }
+silka-core = { path = "crates/core", version = "0.1.0" }
+silka-theme = { path = "crates/theme", version = "0.1.0" }
+silka-widgets = { path = "crates/widgets", version = "0.1.0" }
+silka-chart = { path = "crates/chart", version = "0.1.0" }
+silka-platform = { path = "crates/platform", version = "0.1.0" }
+silka-dist = { path = "crates/dist", version = "0.1.0" }
+silka-testing = { path = "crates/testing", version = "0.1.0" }
+# The crate applications depend on: every crate above behind one name.
+silka = { path = "crates/silka", version = "0.1.0" }
 
 # Dependensi eksternal terpilih (REKOMENDASI §3) — dikunci di sini agar
 # seluruh workspace seragam; diaktifkan per-crate sesuai batas arsitektur.

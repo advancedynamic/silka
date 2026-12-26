@@ -23,7 +23,7 @@ use crate::scheduler::{Dirty, FrameScheduler, FrameTiming, Wake};
 use crate::signals::{current_scope, Runtime, ScopeId, Signal};
 use crate::task::{Cancel, TaskHandle, Tasks};
 use crate::tree::{BoxConstraints, NodeId, RenderTree, TextDirection};
-use crate::view::{reconcile_children, with_theme, DiffStats, View};
+use crate::view::{reconcile_children, with_theme_signal, DiffStats, View};
 
 use super::component::ComponentBox;
 
@@ -1011,14 +1011,9 @@ impl AppRuntime {
         // rebuild, including the per-component ones a signal triggers halfway
         // down the tree — those never pass through the shell's root closure.
         let (diff, rebuilt) = match self.env::<Signal<Theme>>() {
-            // `peek`, not `get`: the theme is read outside any scope here, and
-            // subscribing the frame loop to it would mark work dirty that is
-            // already being done. The components that read the theme subscribe
-            // themselves.
-            Some(theme) => {
-                let tema = theme.peek();
-                with_theme(tema, || self.bangun_ulang(antrean))
-            }
+            // The frame loop itself does not subscribe: it runs outside any
+            // scope. The components that resolve a token do, one by one.
+            Some(theme) => with_theme_signal(theme, || self.bangun_ulang(antrean)),
             // No theme injected (a bare `app(…)` in a unit test): utilities
             // fall back to `Theme::default`, they never panic.
             None => self.bangun_ulang(antrean),
