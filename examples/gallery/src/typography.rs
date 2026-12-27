@@ -24,21 +24,21 @@ use silka_theme::Theme;
 
 /// A block of text that has already been placed on the page.
 #[derive(Debug, Clone)]
-pub struct Blok {
+pub struct Block {
     /// The text content.
-    pub teks: String,
+    pub text: String,
     /// Style (size, weight, tracking, wrapping).
-    pub gaya: TextStyle,
+    pub style: TextStyle,
     /// Color — always a semantic token.
-    pub warna: Color,
+    pub color: Color,
     /// The block's top-left corner, in logical points.
     pub origin: Point,
     /// The measured height, in logical points.
-    pub tinggi: f32,
+    pub height: f32,
 }
 
 /// Assemble a single frame's scene for this page.
-pub fn scene(teks: &mut TextEngine, theme: &Theme, size: Size) -> Scene {
+pub fn scene(text: &mut TextEngine, theme: &Theme, size: Size) -> Scene {
     let mut scene = Scene::new(theme.color.background);
 
     let panel = panel(theme, size);
@@ -52,15 +52,15 @@ pub fn scene(teks: &mut TextEngine, theme: &Theme, size: Size) -> Scene {
         );
     }
 
-    let batas = batas_kolom(theme, size);
-    for blok in susun(teks, theme, size) {
+    let limit = column_limit(theme, size);
+    for block in arrange(text, theme, size) {
         // Blocks stack top to bottom: once one block no longer fits in the
         // panel (the window got shorter), neither will any of the rest.
-        if blok.origin.y + blok.tinggi > panel.max_y() {
+        if block.origin.y + block.height > panel.max_y() {
             break;
         }
-        let layout = teks.layout(&blok.teks, &blok.gaya, batas);
-        let run = teks.rasterize(&layout, blok.origin, blok.warna);
+        let layout = text.layout(&block.text, &block.style, limit);
+        let run = text.rasterize(&layout, block.origin, block.color);
         if !run.is_empty() {
             scene.push(run);
         }
@@ -81,7 +81,7 @@ pub fn panel(theme: &Theme, size: Size) -> Rect {
 }
 
 /// Constraints for the text column inside the panel.
-pub fn batas_kolom(theme: &Theme, size: Size) -> TextConstraints {
+pub fn column_limit(theme: &Theme, size: Size) -> TextConstraints {
     let panel = panel(theme, size);
     TextConstraints::width((panel.size.width - theme.space(8.0)).max(0.0))
 }
@@ -91,39 +91,39 @@ pub fn batas_kolom(theme: &Theme, size: Size) -> TextConstraints {
 /// This is a small demonstration of the "constraints go down, sizes come up"
 /// protocol: each block is measured against the column width, then the vertical
 /// cursor advances by the measured height plus a gap from the spacing scale.
-pub fn susun(teks: &mut TextEngine, theme: &Theme, size: Size) -> Vec<Blok> {
+pub fn arrange(text: &mut TextEngine, theme: &Theme, size: Size) -> Vec<Block> {
     let panel = panel(theme, size);
-    let batas = batas_kolom(theme, size);
-    let kiri = panel.min_x() + theme.space(4.0);
+    let limit = column_limit(theme, size);
+    let left = panel.min_x() + theme.space(4.0);
     let mut y = panel.min_y() + theme.space(4.0);
 
     // The type scale is derived from tokens, not loose magic numbers: swapping
     // presets shifts the whole scale automatically.
     let body = theme.typography.body_size;
-    let baris = theme.typography.body_line_height;
+    let row = theme.typography.body_line_height;
 
-    let mut out: Vec<Blok> = Vec::new();
-    let tambah = |out: &mut Vec<Blok>,
-                  teks_engine: &mut TextEngine,
-                  isi: &str,
-                  gaya: TextStyle,
-                  warna: Color,
-                  jarak: f32,
-                  y: &mut f32| {
-        let ukuran = teks_engine.measure(isi, &gaya, batas);
-        out.push(Blok {
-            teks: isi.to_string(),
-            gaya,
-            warna,
-            origin: Point::new(kiri, *y),
-            tinggi: ukuran.height(),
+    let mut out: Vec<Block> = Vec::new();
+    let add = |out: &mut Vec<Block>,
+               engine_text: &mut TextEngine,
+               content: &str,
+               style: TextStyle,
+               color: Color,
+               distance: f32,
+               y: &mut f32| {
+        let dims = engine_text.measure(content, &style, limit);
+        out.push(Block {
+            text: content.to_string(),
+            style,
+            color,
+            origin: Point::new(left, *y),
+            height: dims.height(),
         });
-        *y += ukuran.height() + jarak;
+        *y += dims.height() + distance;
     };
 
-    tambah(
+    add(
         &mut out,
-        teks,
+        text,
         "Typography",
         TextStyle::new()
             .size(body * 2.0)
@@ -138,47 +138,47 @@ pub fn susun(teks: &mut TextEngine, theme: &Theme, size: Size) -> Vec<Blok> {
         &mut y,
     );
 
-    tambah(
+    add(
         &mut out,
-        teks,
+        text,
         "Inter variable, shaped by cosmic-text, rasterised into the glyph atlas.",
         TextStyle::new()
             .size(body * 1.15)
-            .line_height(baris)
+            .line_height(row)
             .max_lines(2),
         theme.color.secondary_label,
         theme.space(4.0),
         &mut y,
     );
 
-    tambah(
+    add(
         &mut out,
-        teks,
+        text,
         "The greatest enemy of a new GUI framework is not rendering but \
          text: shaping, font fallback, bidi, and IME. That is why this layer \
          rides on cosmic-text, and all we write ourselves is the glyph atlas \
          with its subpixel-variant cache plus a measure API for the layout \
          system.",
-        TextStyle::new().size(body).line_height(baris),
+        TextStyle::new().size(body).line_height(row),
         theme.color.label,
         theme.space(4.0),
         &mut y,
     );
 
-    for (nama, berat) in [
+    for (name, weight_value) in [
         ("Regular 400", FontWeight::REGULAR),
         ("Medium 500", FontWeight::MEDIUM),
         ("Semibold 600", FontWeight::SEMIBOLD),
         ("Bold 700", FontWeight::BOLD),
     ] {
-        tambah(
+        add(
             &mut out,
-            teks,
-            nama,
+            text,
+            name,
             TextStyle::new()
                 .size(body * 1.3)
-                .weight(berat)
-                .line_height(baris)
+                .weight(weight_value)
+                .line_height(row)
                 .single_line(),
             theme.color.label,
             theme.space(0.5),
@@ -186,24 +186,24 @@ pub fn susun(teks: &mut TextEngine, theme: &Theme, size: Size) -> Vec<Blok> {
         );
     }
 
-    tambah(
+    add(
         &mut out,
-        teks,
+        text,
         "Fallback: 日本語 · 한국어 · العربية · Ελληνικά",
         TextStyle::new()
             .size(body * 1.15)
-            .line_height(baris)
+            .line_height(row)
             .single_line(),
         theme.color.secondary_label,
         theme.space(2.0),
         &mut y,
     );
 
-    tambah(
+    add(
         &mut out,
-        teks,
+        text,
         "Tabular figures 0123456789 — and accents: àéîõü",
-        TextStyle::new().size(body).line_height(baris).single_line(),
+        TextStyle::new().size(body).line_height(row).single_line(),
         theme.color.secondary_label,
         0.0,
         &mut y,
@@ -223,62 +223,62 @@ mod tests {
     /// A deterministic engine: with no system fonts, test results do not
     /// depend on whichever fonts happen to be installed on the CI machine
     /// (§9.5).
-    fn mesin() -> TextEngine {
+    fn engine() -> TextEngine {
         TextEngine::bundled_only()
     }
 
-    fn tema() -> Theme {
+    fn theme() -> Theme {
         Theme::cupertino(Appearance::Dark)
     }
 
     #[test]
-    fn blok_tersusun_dari_atas_ke_bawah_tanpa_bertumpuk() {
-        let mut e = mesin();
-        let blok = susun(&mut e, &tema(), VIEWPORT);
-        assert!(blok.len() >= 8);
-        for pasangan in blok.windows(2) {
-            let bawah = pasangan[0].origin.y + pasangan[0].tinggi;
+    fn blocks_run_from_top_to_bottom_without_overlapping() {
+        let mut e = engine();
+        let block = arrange(&mut e, &theme(), VIEWPORT);
+        assert!(block.len() >= 8);
+        for pair in block.windows(2) {
+            let bottom = pair[0].origin.y + pair[0].height;
             assert!(
-                pasangan[1].origin.y >= bawah - 1e-3,
-                "blok bertumpuk: {:?} lalu {:?}",
-                pasangan[0],
-                pasangan[1]
+                pair[1].origin.y >= bottom - 1e-3,
+                "blocks overlap: {:?} then {:?}",
+                pair[0],
+                pair[1]
             );
         }
     }
 
     #[test]
-    fn semua_blok_berada_di_dalam_panel() {
-        let mut e = mesin();
-        let t = tema();
+    fn every_block_is_inside_the_panel() {
+        let mut e = engine();
+        let t = theme();
         let panel = panel(&t, VIEWPORT);
-        for blok in susun(&mut e, &t, VIEWPORT) {
-            assert!(blok.origin.x >= panel.min_x(), "{blok:?}");
-            assert!(blok.origin.y >= panel.min_y(), "{blok:?}");
-            assert!(blok.origin.y + blok.tinggi <= panel.max_y(), "{blok:?}");
+        for block in arrange(&mut e, &t, VIEWPORT) {
+            assert!(block.origin.x >= panel.min_x(), "{block:?}");
+            assert!(block.origin.y >= panel.min_y(), "{block:?}");
+            assert!(block.origin.y + block.height <= panel.max_y(), "{block:?}");
         }
     }
 
     #[test]
-    fn judul_lebih_besar_dari_body() {
-        let mut e = mesin();
-        let t = tema();
-        let blok = susun(&mut e, &t, VIEWPORT);
-        assert_eq!(blok[0].teks, "Typography");
-        assert!(blok[0].gaya.size > t.typography.body_size);
-        assert!(blok[0].tinggi > blok[1].tinggi / 2.0);
+    fn the_title_is_larger_than_the_body() {
+        let mut e = engine();
+        let t = theme();
+        let block = arrange(&mut e, &t, VIEWPORT);
+        assert_eq!(block[0].text, "Typography");
+        assert!(block[0].style.size > t.typography.body_size);
+        assert!(block[0].height > block[1].height / 2.0);
     }
 
     #[test]
-    fn warna_teks_selalu_token_semantik() {
-        let mut e = mesin();
+    fn the_text_color_is_always_a_semantic_token() {
+        let mut e = engine();
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                for blok in susun(&mut e, &t, VIEWPORT) {
+                for block in arrange(&mut e, &t, VIEWPORT) {
                     assert!(
-                        blok.warna == t.color.label || blok.warna == t.color.secondary_label,
-                        "warna lepas dari token: {blok:?}"
+                        block.color == t.color.label || block.color == t.color.secondary_label,
+                        "color is not from a token: {block:?}"
                     );
                 }
             }
@@ -286,70 +286,74 @@ mod tests {
     }
 
     #[test]
-    fn skala_tipografi_mengikuti_preset() {
-        let mut e = mesin();
-        let cupertino = susun(&mut e, &Theme::cupertino(Appearance::Light), VIEWPORT);
-        let tailwind = susun(&mut e, &Theme::tailwind(Appearance::Light), VIEWPORT);
+    fn the_type_scale_follows_the_preset() {
+        let mut e = engine();
+        let cupertino = arrange(&mut e, &Theme::cupertino(Appearance::Light), VIEWPORT);
+        let tailwind = arrange(&mut e, &Theme::tailwind(Appearance::Light), VIEWPORT);
         // Tailwind body 14pt > Cupertino 13pt, so its heading is bigger too.
-        assert!(tailwind[0].gaya.size > cupertino[0].gaya.size);
+        assert!(tailwind[0].style.size > cupertino[0].style.size);
     }
 
     #[test]
-    fn paragraf_membungkus_mengikuti_lebar_kolom() {
-        let mut e = mesin();
-        let t = tema();
-        let paragraf = susun(&mut e, &t, VIEWPORT)
+    fn a_paragraph_wraps_to_the_column_width() {
+        let mut e = engine();
+        let t = theme();
+        let paragraph = arrange(&mut e, &t, VIEWPORT)
             .into_iter()
-            .find(|b| b.teks.starts_with("The greatest enemy"))
-            .expect("paragraf ada");
+            .find(|b| b.text.starts_with("The greatest enemy"))
+            .expect("the paragraph exists");
 
-        let lebar = e.measure(&paragraf.teks, &paragraf.gaya, batas_kolom(&t, VIEWPORT));
-        let sempit = e.measure(
-            &paragraf.teks,
-            &paragraf.gaya,
-            batas_kolom(&t, Size::new(520.0, 720.0)),
+        let width = e.measure(
+            &paragraph.text,
+            &paragraph.style,
+            column_limit(&t, VIEWPORT),
         );
-        assert!(lebar.line_count >= 2);
+        let narrow = e.measure(
+            &paragraph.text,
+            &paragraph.style,
+            column_limit(&t, Size::new(520.0, 720.0)),
+        );
+        assert!(width.line_count >= 2);
         assert!(
-            sempit.line_count > lebar.line_count,
-            "kolom lebih sempit harus lebih banyak baris: {lebar:?} vs {sempit:?}"
+            narrow.line_count > width.line_count,
+            "a narrower column must have more lines: {width:?} vs {narrow:?}"
         );
     }
 
     #[test]
-    fn subjudul_dibatasi_dua_baris() {
-        let mut e = mesin();
-        let t = tema();
-        let sub = &susun(&mut e, &t, VIEWPORT)[1];
-        assert_eq!(sub.gaya.max_lines, Some(2));
+    fn the_subtitle_is_limited_to_two_lines() {
+        let mut e = engine();
+        let t = theme();
+        let sub = &arrange(&mut e, &t, VIEWPORT)[1];
+        assert_eq!(sub.style.max_lines, Some(2));
         // A column this narrow needs more than two lines — so the remaining
         // lines really are truncated, rather than happening to fit.
-        let sempit = batas_kolom(&t, Size::new(220.0, 720.0));
-        let mut tanpa_batas = sub.gaya.clone();
-        tanpa_batas.max_lines = None;
-        assert!(e.measure(&sub.teks, &tanpa_batas, sempit).line_count > 2);
+        let narrow = column_limit(&t, Size::new(220.0, 720.0));
+        let mut unlimited = sub.style.clone();
+        unlimited.max_lines = None;
+        assert!(e.measure(&sub.text, &unlimited, narrow).line_count > 2);
 
-        let m = e.measure(&sub.teks, &sub.gaya, sempit);
+        let m = e.measure(&sub.text, &sub.style, narrow);
         assert_eq!(m.line_count, 2);
-        assert!(m.overflowed, "sisa baris dipotong harus ditandai overflow");
+        assert!(m.overflowed, "the cut-off lines must be marked as overflow");
     }
 
     #[test]
-    fn skala_berat_memakai_satu_variable_font() {
-        let mut e = mesin();
-        let t = tema();
-        let berat: Vec<FontWeight> = susun(&mut e, &t, VIEWPORT)
+    fn the_weight_scale_uses_a_single_variable_font() {
+        let mut e = engine();
+        let t = theme();
+        let weight_value: Vec<FontWeight> = arrange(&mut e, &t, VIEWPORT)
             .iter()
             .filter(|b| {
-                b.teks.ends_with("400")
-                    || b.teks.ends_with("500")
-                    || b.teks.ends_with("600")
-                    || b.teks.ends_with("700")
+                b.text.ends_with("400")
+                    || b.text.ends_with("500")
+                    || b.text.ends_with("600")
+                    || b.text.ends_with("700")
             })
-            .map(|b| b.gaya.weight)
+            .map(|b| b.style.weight)
             .collect();
         assert_eq!(
-            berat,
+            weight_value,
             vec![
                 FontWeight::REGULAR,
                 FontWeight::MEDIUM,
@@ -362,19 +366,19 @@ mod tests {
     }
 
     #[test]
-    fn scene_berisi_panel_dan_glyph_run() {
-        let mut e = mesin();
-        let t = tema();
+    fn the_scene_contains_a_panel_and_glyph_runs() {
+        let mut e = engine();
+        let t = theme();
         let s = scene(&mut e, &t, VIEWPORT);
         assert_eq!(s.clear_color(), t.color.background);
 
-        let mut kotak = 0;
+        let mut bounds = 0;
         let mut glyph = 0;
         let mut total_glyph = 0;
         for c in s.commands() {
             match c {
                 Command::Quad(q) => {
-                    kotak += 1;
+                    bounds += 1;
                     assert_eq!(q.background, t.color.surface);
                 }
                 Command::GlyphRun(r) => {
@@ -383,26 +387,26 @@ mod tests {
                     assert!(r.color == t.color.label || r.color == t.color.secondary_label);
                 }
                 Command::Shadow(_) => {}
-                lain => panic!("perintah tak terduga: {lain:?}"),
+                other => panic!("unexpected command: {other:?}"),
             }
         }
-        assert_eq!(kotak, 1, "satu panel");
-        assert!(glyph >= 8, "satu glyph run per blok teks: {glyph}");
+        assert_eq!(bounds, 1, "one panel");
+        assert!(glyph >= 8, "one glyph run per text block: {glyph}");
         assert!(
             total_glyph > 100,
-            "spesimen harus padat teks: {total_glyph}"
+            "the specimen must be dense with text: {total_glyph}"
         );
-        assert!(!e.glyphs().is_empty(), "atlas terisi");
+        assert!(!e.glyphs().is_empty(), "the atlas is filled");
     }
 
     #[test]
-    fn glyph_run_berada_di_dalam_panel() {
-        let mut e = mesin();
-        let t = tema();
+    fn glyph_runs_are_inside_the_panel() {
+        let mut e = engine();
+        let t = theme();
         let panel = panel(&t, VIEWPORT);
         for c in scene(&mut e, &t, VIEWPORT).commands() {
             if let Command::GlyphRun(r) = c {
-                let b = r.bounds().expect("run tidak kosong");
+                let b = r.bounds().expect("the run is not empty");
                 assert!(b.min_x() >= panel.min_x() - 2.0, "{b:?}");
                 assert!(b.max_x() <= panel.max_x() + 2.0, "{b:?}");
                 assert!(b.max_y() <= panel.max_y() + 2.0, "{b:?}");
@@ -411,16 +415,16 @@ mod tests {
     }
 
     #[test]
-    fn frame_kedua_tidak_menambah_glyph_baru() {
+    fn the_second_frame_adds_no_new_glyphs() {
         // Proof the atlas really is a cache: drawing the same frame twice
         // rasterizes nothing more (§3.5 "render only when dirty" only means
         // something if repeating a frame really is cheap).
-        let mut e = mesin();
-        let t = tema();
+        let mut e = engine();
+        let t = theme();
         scene(&mut e, &t, VIEWPORT);
-        let sesudah_frame_1 = e.glyphs().len();
+        let after_frame_1 = e.glyphs().len();
         scene(&mut e, &t, VIEWPORT);
-        assert_eq!(e.glyphs().len(), sesudah_frame_1);
+        assert_eq!(e.glyphs().len(), after_frame_1);
     }
 
     /// This page is rendered to an offscreen texture through **exactly the
@@ -429,35 +433,34 @@ mod tests {
     /// never reached the GPU": every other test in this file stops on the CPU
     /// side and stays green even with a blank screen.
     #[test]
-    fn spesimen_teks_benar_benar_tergambar_di_gpu() {
+    fn the_text_specimen_is_really_drawn_on_the_gpu() {
         use silka_paint::Command;
         use silka_renderer::{Gpu, OffscreenTarget, Rgba8Image, SurfaceGeometry};
 
-        const SKALA: f64 = 2.0;
+        const SCALE: f64 = 2.0;
 
         let Ok(gpu) = Gpu::headless() else {
-            eprintln!("dilewati: tidak ada GPU untuk render headless");
+            eprintln!("skipped: no GPU for headless rendering");
             return;
         };
-        let mut e = mesin();
-        e.set_scale_factor(SKALA as f32);
-        let t = tema();
-        let mut target = OffscreenTarget::new(&gpu, SurfaceGeometry::from_logical(VIEWPORT, SKALA))
+        let mut e = engine();
+        e.set_scale_factor(SCALE as f32);
+        let t = theme();
+        let mut target = OffscreenTarget::new(&gpu, SurfaceGeometry::from_logical(VIEWPORT, SCALE))
             .expect("target headless");
 
         // Sample area: the panel's interior, far enough from the border that
         // anti-aliased edges are not counted.
         let panel = panel(&t, VIEWPORT).deflate(silka_paint::Insets::all(2.0));
-        let permukaan = t.color.surface;
-        let hitung = |img: &Rgba8Image| {
-            let f = |v: f32| (v as f64 * SKALA).round().max(0.0) as u32;
+        let surface = t.color.surface;
+        let count_up = |img: &Rgba8Image| {
+            let f = |v: f32| (v as f64 * SCALE).round().max(0.0) as u32;
             let mut n = 0;
             for y in f(panel.min_y())..f(panel.max_y()).min(img.height()) {
                 for x in f(panel.min_x())..f(panel.max_x()).min(img.width()) {
                     let p = img.pixel(x, y);
-                    let jauh = |c: u8, token: f32| (c as f32 - token * 255.0).abs() > 30.0;
-                    if jauh(p[0], permukaan.r) || jauh(p[1], permukaan.g) || jauh(p[2], permukaan.b)
-                    {
+                    let far = |c: u8, token: f32| (c as f32 - token * 255.0).abs() > 30.0;
+                    if far(p[0], surface.r) || far(p[1], surface.g) || far(p[2], surface.b) {
                         n += 1;
                     }
                 }
@@ -466,51 +469,51 @@ mod tests {
         };
 
         let scene = scene(&mut e, &t, VIEWPORT);
-        let jumlah_run = scene
+        let run_count = scene
             .commands()
             .iter()
             .filter(|c| matches!(c, Command::GlyphRun(_)))
             .count();
-        assert!(jumlah_run >= 8);
+        assert!(run_count >= 8);
 
-        let dengan_teks = target
+        let with_text = target
             .render_with_glyphs(&gpu, &scene, &mut e)
-            .expect("render halaman teks");
-        let terisi = hitung(&dengan_teks);
+            .expect("render the text page");
+        let filled = count_up(&with_text);
         assert!(
-            terisi > 5_000,
-            "halaman teks nyaris kosong di layar: hanya {terisi} piksel bukan-permukaan"
+            filled > 5_000,
+            "the text page is nearly empty on screen: only {filled} non-surface pixels"
         );
 
         // Negative control: the same panel with no GlyphRun at all must yield
         // ZERO non-surface pixels over the same area.
-        let mut tanpa_teks = Scene::new(t.color.background);
-        let kotak = super::panel(&t, VIEWPORT);
-        tanpa_teks.push_shadowed(
-            Quad::new(kotak)
+        let mut without_text = Scene::new(t.color.background);
+        let bounds = super::panel(&t, VIEWPORT);
+        without_text.push_shadowed(
+            Quad::new(bounds)
                 .background(t.color.surface)
-                .corners(t.corners(t.radius.lg).clamp_to(kotak.size))
+                .corners(t.corners(t.radius.lg).clamp_to(bounds.size))
                 .border(t.space(0.25), t.color.separator),
             t.shadow.md,
         );
-        let polos = target
-            .render_with_glyphs(&gpu, &tanpa_teks, &mut e)
-            .expect("render panel polos");
+        let plain = target
+            .render_with_glyphs(&gpu, &without_text, &mut e)
+            .expect("rendering the plain panel failed");
         assert_eq!(
-            hitung(&polos),
+            count_up(&plain),
             0,
-            "panel polos sudah punya piksel bukan-permukaan — ambang sampelnya salah"
+            "a plain panel already has non-surface pixels — the sample threshold is wrong"
         );
     }
 
     #[test]
-    fn window_terlalu_kecil_tidak_membuat_ukuran_negatif() {
-        let mut e = mesin();
-        let t = tema();
+    fn a_window_that_is_too_small_produces_no_negative_sizes() {
+        let mut e = engine();
+        let t = theme();
         for size in [Size::ZERO, Size::new(10.0, 10.0), Size::new(0.0, 720.0)] {
             let p = panel(&t, size);
             assert!(p.size.width >= 0.0 && p.size.height >= 0.0, "{size:?}");
-            assert!(batas_kolom(&t, size).max_width >= 0.0, "{size:?}");
+            assert!(column_limit(&t, size).max_width >= 0.0, "{size:?}");
             // Must not panic.
             let _ = scene(&mut e, &t, size);
         }

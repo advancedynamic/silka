@@ -35,7 +35,7 @@ use silka_theme::ColorToken;
 
 /// The bands drawn top to bottom — deliberately including the translucent
 /// tokens, since those are the ones "reduce transparency" is about.
-const PITA: [ColorToken; 6] = [
+const BAND: [ColorToken; 6] = [
     ColorToken::Surface,
     ColorToken::SurfaceHover,
     ColorToken::Accent,
@@ -48,16 +48,16 @@ fn main() -> Result<(), PlatformError> {
     let store = FileStore::for_app("silka-lifecycle");
 
     // The application reads its own state; the framework only ever writes it.
-    let sebelumnya = store.load();
-    let jalan_ke: u32 = sebelumnya
-        .get("jalan_ke")
+    let previous = store.load();
+    let run_number: u32 = previous
+        .get("run_number")
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    println!("silka: state di {}", store.path().display());
-    println!("silka: menjalankan ke-{}", jalan_ke + 1);
+    println!("silka: state at {}", store.path().display());
+    println!("silka: run number {}", run_number + 1);
 
-    let hitungan = Rc::new(Cell::new(jalan_ke + 1));
-    let untuk_quit = hitungan.clone();
+    let tally = Rc::new(Cell::new(run_number + 1));
+    let for_quit = tally.clone();
 
     window("silka — lifecycle")
         .size(720.0, 480.0)
@@ -67,17 +67,17 @@ fn main() -> Result<(), PlatformError> {
         .follow_system_accent()
         .restore_state(store)
         .on_quit(move |quit| {
-            quit.remember("jalan_ke", untuk_quit.get().to_string());
-            println!("silka: menyimpan state ({:?})", quit.reason());
+            quit.remember("run_number", for_quit.get().to_string());
+            println!("silka: saving state ({:?})", quit.reason());
         })
         .on_frame(|frame| {
             let theme = frame.theme();
             let mut scene = Scene::new(theme.color.background);
-            let ukuran = frame.size();
-            let tinggi = ukuran.height / PITA.len() as f32;
-            for (i, token) in PITA.iter().enumerate() {
+            let size = frame.size();
+            let height = size.height / BAND.len() as f32;
+            for (i, token) in BAND.iter().enumerate() {
                 scene.push(
-                    Quad::new(Rect::new(0.0, i as f32 * tinggi, ukuran.width, tinggi))
+                    Quad::new(Rect::new(0.0, i as f32 * height, size.width, height))
                         .background(theme.color_of(*token)),
                 );
             }

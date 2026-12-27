@@ -13,7 +13,7 @@
 //!
 //! switch_in(&fonts, &t, "Wi-Fi")
 //!     .on(wifi.get())
-//!     .on_change(move |nyala| wifi.set(nyala));
+//!     .on_change(move |lit_up| wifi.set(lit_up));
 //! ```
 //!
 //! ## Why this is its own node, not an `Interactive` wrapper
@@ -139,7 +139,7 @@ pub const FLING: f32 = 1.5;
 pub const MAX_FLING: f32 = 12.0;
 
 /// How far colors are faded toward the background when a switch is disabled.
-const REDUP: f32 = 0.5;
+const DIMMED: f32 = 0.5;
 
 // ---------------------------------------------------------------------------
 // Colors per state
@@ -338,14 +338,14 @@ impl SwitchStyle {
 
     /// The track color for a given state.
     pub fn track_for(self, on: bool, disabled: bool, hovered: bool, pressed: bool) -> Color {
-        let aktif = !disabled;
+        let active = !disabled;
         let c = if on {
-            self.on.pick(hovered && aktif, pressed && aktif)
+            self.on.pick(hovered && active, pressed && active)
         } else {
-            self.off.pick(hovered && aktif, pressed && aktif)
+            self.off.pick(hovered && active, pressed && active)
         };
         if disabled {
-            c.lerp(self.dim, REDUP)
+            c.lerp(self.dim, DIMMED)
         } else {
             c
         }
@@ -354,7 +354,7 @@ impl SwitchStyle {
     /// The thumb color for a given state.
     pub fn thumb_for(self, disabled: bool) -> Color {
         if disabled {
-            self.thumb.lerp(self.dim, REDUP)
+            self.thumb.lerp(self.dim, DIMMED)
         } else {
             self.thumb
         }
@@ -498,9 +498,9 @@ pub struct SwitchNode {
     track_rect: Rect,
     /// The gesture: capture, total delta, velocity, slop — all of it in
     /// [`DragGesture`] rather than rewritten here (§3.5).
-    seret: DragGesture,
+    drag_by: DragGesture,
     /// The thumb position when the finger touched down.
-    awal_fraksi: f32,
+    initial_fraction: f32,
 }
 
 impl SwitchNode {
@@ -530,11 +530,11 @@ impl SwitchNode {
             focused: false,
             activations: 0,
             track_rect: Rect::new(0.0, 0.0, style.track.width, style.track.height),
-            seret: DragGesture::new()
+            drag_by: DragGesture::new()
                 .axis(DragAxis::Horizontal)
-                .threshold(ambang_seret(&style))
+                .threshold(drag_threshold(&style))
                 .focus_on_press(true),
-            awal_fraksi: 0.0,
+            initial_fraction: 0.0,
         }
     }
 
@@ -600,7 +600,7 @@ impl SwitchNode {
 
     /// True while a finger really is dragging the thumb.
     pub fn is_dragging(&self) -> bool {
-        self.seret.is_dragging()
+        self.drag_by.is_dragging()
     }
 
     /// How many times the user has activated it since the node was built.
@@ -636,37 +636,39 @@ impl SwitchNode {
     /// values, called whenever anything changes — that way it is impossible
     /// for a single spring to be forgotten and left showing yesterday's state.
     fn retarget(&mut self) {
-        let aktif = !self.disabled;
+        let active = !self.disabled;
         // While the finger is down, the thumb position **belongs to the
         // finger**: the spring must not pull it anywhere.
         if !self.is_dragging() {
             self.progress.set_target(if self.on { 1.0 } else { 0.0 });
         }
-        let tampak = self.visual_on();
-        self.bg.set_target(
-            self.style
-                .track_for(tampak, self.disabled, self.hovered, self.pressed),
-        );
+        let apparent = self.visual_on();
+        self.bg.set_target(self.style.track_for(
+            apparent,
+            self.disabled,
+            self.hovered,
+            self.pressed,
+        ));
         self.press_t
-            .set_target(if self.pressed && self.hovered && aktif {
+            .set_target(if self.pressed && self.hovered && active {
                 1.0
             } else {
                 0.0
             });
         self.ring_t
-            .set_target(if self.focused && aktif { 1.0 } else { 0.0 });
+            .set_target(if self.focused && active { 1.0 } else { 0.0 });
     }
 
     /// Advance every spring by one frame; true if anything moved.
     ///
     /// Called by [`crate::advance`], one place for the whole tree.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let mut bergeser = false;
-        bergeser |= maju(&mut self.progress, tick);
-        bergeser |= maju_warna(&mut self.bg, tick);
-        bergeser |= maju(&mut self.press_t, tick);
-        bergeser |= maju(&mut self.ring_t, tick);
-        bergeser
+        let mut shifted = false;
+        shifted |= forward(&mut self.progress, tick);
+        shifted |= advance_color(&mut self.bg, tick);
+        shifted |= forward(&mut self.press_t, tick);
+        shifted |= forward(&mut self.ring_t, tick);
+        shifted
     }
 
     /// Finish every motion instantly (tests, snapshots, golden tests).
@@ -682,18 +684,18 @@ impl SwitchNode {
     /// The node does **not** change its own `on` (see the module docs). The
     /// callback is copied out first: it almost always writes a signal, and
     /// that must not happen while this node is borrowed `&mut`.
-    fn minta(&mut self, baru: bool) {
-        if self.disabled || baru == self.on {
+    fn ask(&mut self, new: bool) {
+        if self.disabled || new == self.on {
             return;
         }
         self.activations = self.activations.saturating_add(1);
         if let Some(cb) = self.on_change.clone() {
-            cb.call(baru);
+            cb.call(new);
         }
     }
 
     /// The thumb rect actually drawn this frame.
-    fn thumb_tergambar(&self) -> Rect {
+    fn painted_thumb(&self) -> Rect {
         let stretch = self.press_t.position() * self.style.press_stretch;
         self.style
             .thumb_rect(self.track_rect, self.fraction(), stretch)
@@ -701,25 +703,25 @@ impl SwitchNode {
 }
 
 /// True when `local` still lies inside a node of `size`.
-fn di_dalam(size: Size, local: Point) -> bool {
+fn inside(size: Size, local: Point) -> bool {
     local.x >= 0.0 && local.y >= 0.0 && local.x < size.width && local.y < size.height
 }
 
 /// The threshold where a finger turns from a tap into a drag, in points.
-fn ambang_seret(style: &SwitchStyle) -> f32 {
+fn drag_threshold(style: &SwitchStyle) -> f32 {
     (style.inset * 2.0).max(1.0)
 }
 
-fn maju(value: &mut SpringValue<f32>, tick: &Tick) -> bool {
-    let sebelum = value.position();
+fn forward(value: &mut SpringValue<f32>, tick: &Tick) -> bool {
+    let before = value.position();
     tick.advance(value);
-    value.position() != sebelum
+    value.position() != before
 }
 
-fn maju_warna(value: &mut SpringValue<Color>, tick: &Tick) -> bool {
-    let sebelum = value.position();
+fn advance_color(value: &mut SpringValue<Color>, tick: &Tick) -> bool {
+    let before = value.position();
     tick.advance(value);
-    value.position() != sebelum
+    value.position() != before
 }
 
 impl RenderNode for SwitchNode {
@@ -750,14 +752,14 @@ impl RenderNode for SwitchNode {
             return size;
         }
 
-        let depan = t.width + self.style.gap;
-        let anak = ctx.child(0);
-        let ukuran_anak = ctx.layout_child(
-            anak,
+        let front = t.width + self.style.gap;
+        let child = ctx.child(0);
+        let child_size = ctx.layout_child(
+            child,
             constraints
                 .deflate(Insets {
                     top: 0.0,
-                    right: depan,
+                    right: front,
                     bottom: 0.0,
                     left: 0.0,
                 })
@@ -765,21 +767,21 @@ impl RenderNode for SwitchNode {
         );
 
         let size = constraints.constrain(Size::new(
-            depan + ukuran_anak.width,
-            ukuran_anak.height.max(t.height).max(self.style.min_target),
+            front + child_size.width,
+            child_size.height.max(t.height).max(self.style.min_target),
         ));
         let y_track = ((size.height - t.height) * 0.5).max(0.0);
-        let y_anak = ((size.height - ukuran_anak.height) * 0.5).max(0.0);
+        let child_y = ((size.height - child_size.height) * 0.5).max(0.0);
 
         if ctx.direction().is_rtl() {
             self.track_rect = Rect::new(size.width - t.width, y_track, t.width, t.height);
             ctx.place_child(
-                anak,
-                Point::new((size.width - depan - ukuran_anak.width).max(0.0), y_anak),
+                child,
+                Point::new((size.width - front - child_size.width).max(0.0), child_y),
             );
         } else {
             self.track_rect = Rect::new(0.0, y_track, t.width, t.height);
-            ctx.place_child(anak, Point::new(depan, y_anak));
+            ctx.place_child(child, Point::new(front, child_y));
         }
         size
     }
@@ -807,15 +809,15 @@ impl RenderNode for SwitchNode {
             );
         }
 
-        let mut lintasan = Quad::new(track)
+        let mut rail = Quad::new(track)
             .background(self.bg.position())
             .corners(pill);
         if s.border_width > 0.0 {
-            lintasan = lintasan.border(s.border_width, s.border);
+            rail = rail.border(s.border_width, s.border);
         }
-        ctx.quad(lintasan);
+        ctx.quad(rail);
 
-        let thumb = self.thumb_tergambar();
+        let thumb = self.painted_thumb();
         if !thumb.size.is_empty() {
             ctx.shadowed(
                 Quad::new(thumb)
@@ -894,13 +896,13 @@ impl RenderNode for SwitchNode {
                     // Everything below the hover bookkeeping is the gesture's:
                     // capture, slop, total delta and the velocity handed to the
                     // spring all live in `DragGesture` now (§3.5).
-                    let Some(u) = self.seret.pointer(ctx, p) else {
+                    let Some(u) = self.drag_by.pointer(ctx, p) else {
                         return;
                     };
                     let travel = self.style.travel();
                     match u.phase {
                         DragPhase::Down => {
-                            self.awal_fraksi = self.progress.position();
+                            self.initial_fraction = self.progress.position();
                             self.pressed = true;
                             self.retarget();
                         }
@@ -908,7 +910,7 @@ impl RenderNode for SwitchNode {
                             // The thumb follows the finger **1:1**, with no
                             // spring: a control that lags the finger feels
                             // broken.
-                            let f = (self.awal_fraksi + u.delta.x / travel).clamp(0.0, 1.0);
+                            let f = (self.initial_fraction + u.delta.x / travel).clamp(0.0, 1.0);
                             self.progress.jump_to(f);
                             self.retarget();
                         }
@@ -925,18 +927,18 @@ impl RenderNode for SwitchNode {
                                 } else {
                                     0.0
                                 };
-                                let baru = if v.abs() >= FLING { v > 0.0 } else { f >= 0.5 };
+                                let new = if v.abs() >= FLING { v > 0.0 } else { f >= 0.5 };
                                 self.progress.set_velocity(v);
                                 // Retarget first so the thumb keeps moving even
                                 // if the application refuses the change.
                                 self.retarget();
-                                self.minta(baru);
-                            } else if di_dalam(ctx.size(), u.local) {
+                                self.ask(new);
+                            } else if inside(ctx.size(), u.local) {
                                 // An ordinary tap — and, like an AppKit button,
                                 // a finger dragged out before release means
                                 // cancelled.
                                 self.retarget();
-                                self.minta(!self.on);
+                                self.ask(!self.on);
                             } else {
                                 self.retarget();
                             }
@@ -958,18 +960,18 @@ impl RenderNode for SwitchNode {
                 // web alike. Enter deliberately does not: it belongs to a
                 // form's default button.
                 KeyCode::Named(NamedKey::Space) => {
-                    self.minta(!self.on);
+                    self.ask(!self.on);
                     ctx.request_animation();
                     ctx.request_paint();
                     ctx.handled();
                 }
                 KeyCode::Named(NamedKey::ArrowLeft) | KeyCode::Named(NamedKey::Home) => {
-                    self.minta(false);
+                    self.ask(false);
                     ctx.request_animation();
                     ctx.handled();
                 }
                 KeyCode::Named(NamedKey::ArrowRight) | KeyCode::Named(NamedKey::End) => {
-                    self.minta(true);
+                    self.ask(true);
                     ctx.request_animation();
                     ctx.handled();
                 }
@@ -980,7 +982,7 @@ impl RenderNode for SwitchNode {
                 self.focused = *f == FocusEvent::Gained;
                 if !self.focused {
                     self.pressed = false;
-                    self.seret.reset();
+                    self.drag_by.reset();
                 }
                 self.retarget();
                 ctx.request_animation();
@@ -1089,7 +1091,7 @@ impl ViewNode for SwitchProps {
             // Track size and the gap to the label are in here too, so a
             // preset switch really needs a relayout — not just a repaint.
             n.style = self.style;
-            n.seret.set_threshold(ambang_seret(&self.style));
+            n.drag_by.set_threshold(drag_threshold(&self.style));
             dirty |= Dirty::LAYOUT | Dirty::PAINT | Dirty::ANIMATION;
         }
         if n.label != self.label {
@@ -1113,7 +1115,7 @@ impl ViewNode for SwitchProps {
                 // pressed/hovered state: its pointer is never coming back.
                 n.pressed = false;
                 n.hovered = false;
-                n.seret.reset();
+                n.drag_by.reset();
             }
             dirty |= Dirty::PAINT | Dirty::ANIMATION;
         }
@@ -1208,9 +1210,9 @@ pub fn switch(label: impl Into<String>) -> Switch {
 /// # use silka_theme::{Appearance, Theme};
 /// # let fonts = Fonts::bundled_only();
 /// # let t = Theme::tailwind(Appearance::Light);
-/// switch_in(&fonts, &t, "Mode pesawat")
+/// switch_in(&fonts, &t, "Airplane mode")
 ///     .on(true)
-///     .on_change(|nyala| println!("sekarang {nyala}"));
+///     .on_change(|on| println!("now {on}"));
 /// ```
 pub fn switch_in(fonts: &Fonts, theme: &Theme, label: impl Into<String>) -> Switch {
     Switch {
@@ -1398,7 +1400,7 @@ impl From<Switch> for View {
         // The label is only drawn when there really is a text engine;
         // `switch_only` still has an a11y name without a single glyph.
         if let (Some(fonts), Some(label)) = (s.fonts, s.label) {
-            let warna = if s.disabled {
+            let color = if s.disabled {
                 t.color.disabled_label
             } else {
                 t.color.label
@@ -1408,7 +1410,7 @@ impl From<Switch> for View {
                     .size(t.typography.body_size)
                     .line_height(t.typography.body_line_height)
                     .weight(FontWeight::REGULAR)
-                    .color(warna)
+                    .color(color)
                     // The control's name is announced once, by the switch
                     // node — not twice (the same rule as `button`).
                     .role(AccessRole::Container),

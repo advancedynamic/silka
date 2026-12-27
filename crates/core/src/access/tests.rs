@@ -33,32 +33,32 @@ struct Stack {
 
 impl RenderNode for Stack {
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
-        let anak = ctx.child_count();
-        let longgar = match self.axis {
+        let child = ctx.child_count();
+        let loose = match self.axis {
             Axis::Vertical => BoxConstraints::new(0.0, constraints.max_width, 0.0, f32::INFINITY),
             Axis::Horizontal => {
                 BoxConstraints::new(0.0, f32::INFINITY, 0.0, constraints.max_height)
             }
         };
-        let mut utama = 0.0f32;
-        let mut silang = 0.0f32;
-        let mut ukuran = Vec::with_capacity(anak);
-        for i in 0..anak {
-            let s = ctx.layout_child(ctx.child(i), longgar);
-            utama += self.axis.main_of(s);
-            silang = silang.max(self.axis.cross_of(s));
-            ukuran.push(s);
+        let mut main_axis = 0.0f32;
+        let mut cross = 0.0f32;
+        let mut size = Vec::with_capacity(child);
+        for i in 0..child {
+            let s = ctx.layout_child(ctx.child(i), loose);
+            main_axis += self.axis.main_of(s);
+            cross = cross.max(self.axis.cross_of(s));
+            size.push(s);
         }
-        let mut posisi = 0.0f32;
-        for (i, s) in ukuran.iter().copied().enumerate() {
+        let mut position = 0.0f32;
+        for (i, s) in size.iter().copied().enumerate() {
             let offset = match self.axis {
-                Axis::Vertical => Point::new(0.0, posisi),
-                Axis::Horizontal => Point::new(posisi, 0.0),
+                Axis::Vertical => Point::new(0.0, position),
+                Axis::Horizontal => Point::new(position, 0.0),
             };
             ctx.place_child(ctx.child(i), offset);
-            posisi += self.axis.main_of(s);
+            position += self.axis.main_of(s);
         }
-        constraints.constrain(self.axis.size_of(utama, silang))
+        constraints.constrain(self.axis.size_of(main_axis, cross))
     }
 
     fn access(&self, node: &mut AccessNode) {
@@ -77,7 +77,7 @@ impl ViewNode for StackProps {
     }
 
     fn update(&self, node: &mut dyn RenderNode) -> Dirty {
-        let n = node.downcast_mut::<Stack>().expect("tipe view sama");
+        let n = node.downcast_mut::<Stack>().expect("same view type");
         if n.axis != self.axis {
             n.axis = self.axis;
             return Dirty::LAYOUT | Dirty::PAINT;
@@ -86,16 +86,16 @@ impl ViewNode for StackProps {
     }
 }
 
-fn tumpuk<C: Into<View>>(axis: Axis, children: impl IntoIterator<Item = C>) -> Builder<StackProps> {
+fn stack<C: Into<View>>(axis: Axis, children: impl IntoIterator<Item = C>) -> Builder<StackProps> {
     Builder::new(StackProps { axis }).children(children)
 }
 
-fn kolom<C: Into<View>>(children: impl IntoIterator<Item = C>) -> Builder<StackProps> {
-    tumpuk(Axis::Vertical, children)
+fn column<C: Into<View>>(children: impl IntoIterator<Item = C>) -> Builder<StackProps> {
+    stack(Axis::Vertical, children)
 }
 
-fn baris<C: Into<View>>(children: impl IntoIterator<Item = C>) -> Builder<StackProps> {
-    tumpuk(Axis::Horizontal, children)
+fn row<C: Into<View>>(children: impl IntoIterator<Item = C>) -> Builder<StackProps> {
+    stack(Axis::Horizontal, children)
 }
 
 /// A leaf that behaves like a real control: it has a name, a value, actions
@@ -132,7 +132,7 @@ impl ViewNode for ControlProps {
     }
 
     fn update(&self, node: &mut dyn RenderNode) -> Dirty {
-        let n = node.downcast_mut::<Control>().expect("tipe view sama");
+        let n = node.downcast_mut::<Control>().expect("same view type");
         let mut dirty = Dirty::NONE;
         if n.size != self.size {
             n.size = self.size;
@@ -153,12 +153,12 @@ fn control(w: f32, h: f32, node: AccessNode) -> View {
     })
 }
 
-fn tombol(nama: &str) -> View {
+fn button(name: &str) -> View {
     control(
         120.0,
         32.0,
         AccessNode::with_role(AccessRole::Button)
-            .label(nama)
+            .label(name)
             .with_actions(AccessActions::CLICK | AccessActions::FOCUS),
     )
 }
@@ -167,7 +167,7 @@ fn window(w: f32, h: f32) -> BoxConstraints {
     BoxConstraints::tight(Size::new(w, h))
 }
 
-fn anak(tree: &RenderTree, id: crate::tree::NodeId, i: usize) -> crate::tree::NodeId {
+fn child(tree: &RenderTree, id: crate::tree::NodeId, i: usize) -> crate::tree::NodeId {
     tree.children(id)[i]
 }
 
@@ -176,16 +176,16 @@ fn anak(tree: &RenderTree, id: crate::tree::NodeId, i: usize) -> crate::tree::No
 // ---------------------------------------------------------------------------
 
 #[test]
-fn dump_memuat_peran_nama_kotak_dan_aksi() {
+fn the_dump_holds_role_name_box_and_actions() {
     let mut tree = RenderTree::new();
-    tree.set_root_label("Laporan");
+    tree.set_root_label("Report");
     reconcile(
         &mut tree,
         pad(
             Insets::all(10.0),
-            kolom([
-                View::from(fixed(120.0, 24.0).label("Judul")),
-                tombol("Simpan"),
+            column([
+                View::from(fixed(120.0, 24.0).label("Title")),
+                button("Save"),
             ]),
         ),
     );
@@ -194,26 +194,26 @@ fn dump_memuat_peran_nama_kotak_dan_aksi() {
     assert_eq!(
         tree.access_tree(None).dump(),
         "\
-window \"Laporan\" [0,0 300x200] *focus
+window \"Report\" [0,0 300x200] *focus
   container [0,0 300x200]
     group [10,10 280x180]
-      label \"Judul\" [10,10 120x24]
-      button \"Simpan\" [10,34 120x32] actions=click|focus
+      label \"Title\" [10,10 120x24]
+      button \"Save\" [10,34 120x32] actions=click|focus
 "
     );
 }
 
 #[test]
-fn dump_menandai_nilai_keadaan_dan_fokus() {
+fn the_dump_marks_value_state_and_focus() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
-        baris([
+        row([
             control(
                 80.0,
                 20.0,
                 AccessNode::with_role(AccessRole::CheckBox)
-                    .label("Arsipkan")
+                    .label("Archive")
                     .toggled(AccessToggled::Mixed)
                     .with_actions(AccessActions::CLICK | AccessActions::FOCUS),
             ),
@@ -221,7 +221,7 @@ fn dump_menandai_nilai_keadaan_dan_fokus() {
                 80.0,
                 20.0,
                 AccessNode::with_role(AccessRole::TextInput)
-                    .label("Nama")
+                    .label("Name")
                     .value("Budi")
                     .disabled(true),
             ),
@@ -229,15 +229,15 @@ fn dump_menandai_nilai_keadaan_dan_fokus() {
     );
     tree.layout(window(200.0, 100.0));
 
-    let centang = anak(&tree, anak(&tree, tree.root(), 0), 0);
+    let check = child(&tree, child(&tree, tree.root(), 0), 0);
 
     assert_eq!(
-        tree.access_tree(Some(centang)).dump(),
+        tree.access_tree(Some(check)).dump(),
         "\
 window [0,0 200x100]
   group [0,0 200x100]
-    checkbox \"Arsipkan\" [0,0 80x20] actions=click|focus toggled=mixed *focus
-    text_input \"Nama\" =\"Budi\" [80,0 80x20] disabled
+    checkbox \"Archive\" [0,0 80x20] actions=click|focus toggled=mixed *focus
+    text_input \"Name\" =\"Budi\" [80,0 80x20] disabled
 "
     );
 }
@@ -247,49 +247,51 @@ window [0,0 200x100]
 // ---------------------------------------------------------------------------
 
 #[test]
-fn bounds_datang_dari_hasil_layout_bukan_dari_widget() {
+fn bounds_come_from_the_layout_result_not_the_widget() {
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, pad(Insets::all(10.0), kolom([tombol("Simpan")])));
+    reconcile(&mut tree, pad(Insets::all(10.0), column([button("Save")])));
     tree.layout(window(400.0, 400.0));
 
     let a11y = tree.access_tree(None);
-    let entri = a11y.find_label("Simpan").expect("tombol ada di pohon a11y");
-    assert_eq!(entri.bounds.origin, Point::new(10.0, 10.0));
-    assert_eq!(entri.bounds.size, Size::new(120.0, 32.0));
+    let entry = a11y
+        .find_label("Save")
+        .expect("the button is in the a11y tree");
+    assert_eq!(entry.bounds.origin, Point::new(10.0, 10.0));
+    assert_eq!(entry.bounds.size, Size::new(120.0, 32.0));
 
     // Move the content: the a11y box must follow, without the widget changing
     // anything.
-    reconcile(&mut tree, pad(Insets::all(40.0), kolom([tombol("Simpan")])));
+    reconcile(&mut tree, pad(Insets::all(40.0), column([button("Save")])));
     tree.perform_layout(window(400.0, 400.0));
     let a11y = tree.access_tree(None);
-    let entri = a11y.find_label("Simpan").expect("tombol masih ada");
-    assert_eq!(entri.bounds.origin, Point::new(40.0, 40.0));
+    let entry = a11y.find_label("Save").expect("the button is still there");
+    assert_eq!(entry.bounds.origin, Point::new(40.0, 40.0));
 }
 
 #[test]
-fn kotak_a11y_mengikuti_guliran_viewport() {
+fn a11y_boxes_follow_the_viewport_scroll() {
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, viewport(kolom([tombol("Baris")])));
+    reconcile(&mut tree, viewport(column([button("Row")])));
     tree.layout(window(200.0, 100.0));
     assert_eq!(
         tree.access_tree(None)
-            .find_label("Baris")
-            .expect("ada")
+            .find_label("Row")
+            .expect("present")
             .bounds
             .origin,
         Point::new(0.0, 0.0)
     );
 
-    reconcile(&mut tree, viewport(kolom([tombol("Baris")])).scroll(30.0));
+    reconcile(&mut tree, viewport(column([button("Row")])).scroll(30.0));
     tree.perform_layout(window(200.0, 100.0));
     assert_eq!(
         tree.access_tree(None)
-            .find_label("Baris")
-            .expect("ada")
+            .find_label("Row")
+            .expect("present")
             .bounds
             .origin,
         Point::new(0.0, -30.0),
-        "screen reader harus melihat posisi yang sama dengan yang digambar"
+        "the screen reader must see the same position that is drawn"
     );
 }
 
@@ -298,7 +300,7 @@ fn kotak_a11y_mengikuti_guliran_viewport() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn viewport_mengumumkan_aksi_gulir() {
+fn the_viewport_announces_scroll_actions() {
     let mut tree = RenderTree::new();
     reconcile(&mut tree, viewport(fixed(10.0, 10.0)));
     tree.layout(window(100.0, 100.0));
@@ -306,12 +308,12 @@ fn viewport_mengumumkan_aksi_gulir() {
     let a11y = tree.access_tree(None);
     let vp = a11y
         .find_role(AccessRole::ScrollView)
-        .expect("viewport muncul sebagai scroll view");
+        .expect("the viewport appears as a scroll view");
     assert!(vp.node.actions.contains(AccessActions::SCROLL));
 }
 
 #[test]
-fn wadah_struktural_menyatakan_dirinya_struktural() {
+fn structural_containers_declare_themselves_structural() {
     let mut tree = RenderTree::new();
     reconcile(&mut tree, pad(Insets::all(4.0), fixed(10.0, 10.0)));
     tree.layout(window(100.0, 100.0));
@@ -319,25 +321,25 @@ fn wadah_struktural_menyatakan_dirinya_struktural() {
     let a11y = tree.access_tree(None);
     let padding = a11y
         .find_role(AccessRole::Container)
-        .expect("padding adalah wadah struktural");
+        .expect("padding is a structural container");
     assert!(padding.node.role.is_structural());
     assert!(padding.node.label.is_none());
 }
 
 #[test]
-fn node_hidden_menghapus_seluruh_subtree() {
+fn a_hidden_node_removes_its_whole_subtree() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
-        kolom([
-            tombol("Terlihat"),
+        column([
+            button("Visible"),
             View::from(pad(
                 Insets::all(2.0),
                 control(
                     10.0,
                     10.0,
                     AccessNode::with_role(AccessRole::Image)
-                        .label("dekorasi")
+                        .label("decoration")
                         .hidden(true),
                 ),
             )),
@@ -346,26 +348,26 @@ fn node_hidden_menghapus_seluruh_subtree() {
     tree.layout(window(200.0, 200.0));
 
     let a11y = tree.access_tree(None);
-    assert!(a11y.find_label("Terlihat").is_some());
+    assert!(a11y.find_label("Visible").is_some());
     assert!(
-        a11y.find_label("dekorasi").is_none(),
-        "node hidden hilang dari pohon a11y"
+        a11y.find_label("decoration").is_none(),
+        "a hidden node disappears from the a11y tree"
     );
     assert!(
         a11y.find_role(AccessRole::Image).is_none(),
-        "keturunannya ikut hilang"
+        "its descendants disappear too"
     );
     // The render tree is still intact — only the a11y view loses them.
     assert!(tree.len() > a11y.len());
 }
 
 #[test]
-fn akar_tidak_pernah_hilang_meski_pohon_kosong() {
+fn the_root_never_disappears_even_when_the_tree_is_empty() {
     let tree = RenderTree::new();
     let a11y = tree.access_tree(None);
     assert_eq!(a11y.len(), 1);
     assert_eq!(a11y.root(), tree.root());
-    assert_eq!(a11y.focus(), tree.root(), "fokus jatuh ke window");
+    assert_eq!(a11y.focus(), tree.root(), "focus falls back to the window");
     assert!(a11y.is_empty());
 }
 
@@ -374,46 +376,50 @@ fn akar_tidak_pernah_hilang_meski_pohon_kosong() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn fokus_jatuh_ke_akar_bila_nodenya_mati() {
+fn focus_falls_back_to_the_root_when_its_node_is_dead() {
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, kolom([tombol("A"), tombol("B")]));
+    reconcile(&mut tree, column([button("A"), button("B")]));
     tree.layout(window(200.0, 200.0));
-    let b = anak(&tree, anak(&tree, tree.root(), 0), 1);
+    let b = child(&tree, child(&tree, tree.root(), 0), 1);
     assert_eq!(tree.access_tree(Some(b)).focus(), b);
 
     // Rebuild without button B: focus must not point at a ghost.
-    reconcile(&mut tree, kolom([tombol("A")]));
+    reconcile(&mut tree, column([button("A")]));
     tree.perform_layout(window(200.0, 200.0));
     assert_eq!(tree.access_tree(Some(b)).focus(), tree.root());
 }
 
 #[test]
-fn urutan_fokus_mengikuti_urutan_baca_bukan_koordinat() {
+fn focus_order_follows_reading_order_not_coordinates() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
-        kolom([
-            View::from(fixed(10.0, 10.0).label("bukan kontrol")),
-            tombol("Satu"),
+        column([
+            View::from(fixed(10.0, 10.0).label("not a control")),
+            button("One"),
             control(
                 10.0,
                 10.0,
                 AccessNode::with_role(AccessRole::Button)
-                    .label("Mati")
+                    .label("Off")
                     .with_actions(AccessActions::FOCUS)
                     .disabled(true),
             ),
-            tombol("Dua"),
+            button("Two"),
         ]),
     );
     tree.layout(window(200.0, 200.0));
 
     let a11y = tree.access_tree(None);
-    let nama: Vec<&str> = a11y
+    let name: Vec<&str> = a11y
         .focus_order()
         .filter_map(|id| a11y.get(id)?.node.label.as_deref())
         .collect();
-    assert_eq!(nama, ["Satu", "Dua"], "node disabled tidak ikut urutan Tab");
+    assert_eq!(
+        name,
+        ["One", "Two"],
+        "a disabled node is not part of the Tab order"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -421,9 +427,9 @@ fn urutan_fokus_mengikuti_urutan_baca_bukan_koordinat() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn snapshot_pertama_selalu_pohon_penuh() {
+fn the_first_snapshot_is_always_a_full_tree() {
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, kolom([tombol("Simpan")]));
+    reconcile(&mut tree, column([button("Save")]));
     tree.layout(window(200.0, 200.0));
 
     let a11y = tree.access_tree(None);
@@ -435,142 +441,142 @@ fn snapshot_pertama_selalu_pohon_penuh() {
 }
 
 #[test]
-fn frame_tanpa_perubahan_tidak_mengirim_apa_pun() {
+fn a_frame_without_changes_sends_nothing() {
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, kolom([tombol("Simpan")]));
+    reconcile(&mut tree, column([button("Save")]));
     tree.layout(window(200.0, 200.0));
 
-    let sebelum = tree.access_tree(None);
-    let sesudah = tree.access_tree(None);
-    let update = sesudah.changes_since(Some(&sebelum));
+    let before = tree.access_tree(None);
+    let after = tree.access_tree(None);
+    let update = after.changes_since(Some(&before));
     assert!(
         update.is_empty(),
-        "screen reader tidak boleh dibangunkan tanpa sebab"
+        "the screen reader must not be woken without a reason"
     );
     assert!(!update.full);
 }
 
 #[test]
-fn hanya_node_berubah_yang_dikirim() {
+fn only_changed_nodes_are_sent() {
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, kolom([tombol("Simpan"), tombol("Batal")]));
+    reconcile(&mut tree, column([button("Save"), button("Cancel")]));
     tree.layout(window(200.0, 200.0));
-    let sebelum = tree.access_tree(None);
+    let before = tree.access_tree(None);
 
-    reconcile(&mut tree, kolom([tombol("Simpan"), tombol("Tutup")]));
+    reconcile(&mut tree, column([button("Save"), button("Close")]));
     tree.perform_layout(window(200.0, 200.0));
-    let sesudah = tree.access_tree(None);
+    let after = tree.access_tree(None);
 
-    let update = sesudah.changes_since(Some(&sebelum));
-    let nama: Vec<Option<&str>> = update
+    let update = after.changes_since(Some(&before));
+    let name: Vec<Option<&str>> = update
         .changed
         .iter()
         .map(|e: &AccessEntry| e.node.label.as_deref())
         .collect();
-    assert_eq!(nama, [Some("Tutup")]);
+    assert_eq!(name, [Some("Close")]);
     assert!(update.removed.is_empty());
 }
 
 #[test]
-fn node_yang_menjadi_live_ikut_terkirim_dan_sampai_ke_accesskit() {
+fn a_node_that_becomes_live_is_sent_and_reaches_accesskit() {
     // A node turning live is exactly the "toast appeared" event: the
     // announcement only happens if the change reaches the platform, so the
     // diff must catch `live` like it catches a label.
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, kolom([tombol("Simpan")]));
+    reconcile(&mut tree, column([button("Save")]));
     tree.layout(window(200.0, 200.0));
-    let sebelum = tree.access_tree(None);
+    let before = tree.access_tree(None);
 
     let mut live_node = AccessNode::with_role(AccessRole::Button)
-        .label("Simpan")
+        .label("Save")
         .with_actions(AccessActions::CLICK | AccessActions::FOCUS);
     live_node.live = AccessLive::Assertive;
-    reconcile(&mut tree, kolom([control(120.0, 32.0, live_node)]));
+    reconcile(&mut tree, column([control(120.0, 32.0, live_node)]));
     tree.perform_layout(window(200.0, 200.0));
-    let sesudah = tree.access_tree(None);
+    let after = tree.access_tree(None);
 
-    let update = sesudah.changes_since(Some(&sebelum));
+    let update = after.changes_since(Some(&before));
     assert_eq!(
         update.changed.len(),
         1,
-        "perubahan live harus dianggap perubahan node"
+        "a live change must count as a node change"
     );
 
     // …and the AccessKit side really receives the polite/announce bit.
     let ak = update.to_tree_update(1.0);
-    let id = sesudah.find_label("Simpan").expect("ada").id;
+    let id = after.find_label("Save").expect("present").id;
     let (_, node) = ak
         .nodes
         .iter()
         .find(|(kid, _)| *kid == crate::access::accesskit_id(id))
-        .expect("node terkirim");
+        .expect("the node is sent");
     assert_eq!(node.live(), Some(accesskit::Live::Assertive));
 }
 
 #[test]
-fn live_bawaan_adalah_off_dan_tetap_terkirim_sebagai_off() {
+fn live_defaults_to_off_and_is_still_sent_as_off() {
     // `Off` is a statement, not an absence: it must reach AccessKit as `Off`
     // so a screen reader never treats an unmarked subtree as live.
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, kolom([tombol("Simpan")]));
+    reconcile(&mut tree, column([button("Save")]));
     tree.layout(window(200.0, 200.0));
 
     let a11y = tree.access_tree(None);
-    let id = a11y.find_label("Simpan").expect("ada").id;
+    let id = a11y.find_label("Save").expect("present").id;
     let ak = a11y.to_tree_update(1.0);
     let (_, node) = ak
         .nodes
         .iter()
         .find(|(kid, _)| *kid == crate::access::accesskit_id(id))
-        .expect("node terkirim");
+        .expect("the node is sent");
     assert_eq!(node.live(), Some(accesskit::Live::Off));
 }
 
 #[test]
-fn node_yang_dibuang_ikut_membawa_induknya_yang_berubah() {
+fn a_removed_node_brings_along_its_changed_parent() {
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, kolom([tombol("A"), tombol("B")]));
+    reconcile(&mut tree, column([button("A"), button("B")]));
     tree.layout(window(200.0, 200.0));
-    let sebelum = tree.access_tree(None);
-    let wadah = anak(&tree, tree.root(), 0);
-    let b = anak(&tree, wadah, 1);
+    let before = tree.access_tree(None);
+    let container = child(&tree, tree.root(), 0);
+    let b = child(&tree, container, 1);
 
-    reconcile(&mut tree, kolom([tombol("A")]));
+    reconcile(&mut tree, column([button("A")]));
     tree.perform_layout(window(200.0, 200.0));
-    let sesudah = tree.access_tree(None);
+    let after = tree.access_tree(None);
 
-    let update = sesudah.changes_since(Some(&sebelum));
+    let update = after.changes_since(Some(&before));
     assert_eq!(update.removed, [b]);
     assert!(
-        update.changed.iter().any(|e| e.id == wadah),
-        "induk wajib ikut supaya platform tahu anaknya hilang"
+        update.changed.iter().any(|e| e.id == container),
+        "the parent must be included so the platform knows its child is gone"
     );
 }
 
 #[test]
-fn perpindahan_fokus_saja_tetap_terkirim() {
+fn a_focus_move_alone_is_still_sent() {
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, kolom([tombol("A"), tombol("B")]));
+    reconcile(&mut tree, column([button("A"), button("B")]));
     tree.layout(window(200.0, 200.0));
-    let sebelum = tree.access_tree(None);
+    let before = tree.access_tree(None);
 
-    let b = anak(&tree, anak(&tree, tree.root(), 0), 1);
-    let sesudah = tree.access_tree(Some(b));
+    let b = child(&tree, child(&tree, tree.root(), 0), 1);
+    let after = tree.access_tree(Some(b));
 
-    let update = sesudah.changes_since(Some(&sebelum));
-    assert!(update.changed.is_empty(), "tidak ada node yang berubah isi");
+    let update = after.changes_since(Some(&before));
+    assert!(update.changed.is_empty(), "no node changed its content");
     assert!(update.focus_changed);
-    assert!(!update.is_empty(), "perpindahan fokus wajib diumumkan");
+    assert!(!update.is_empty(), "a focus move must be announced");
 }
 
 #[test]
-fn pohon_dari_window_lain_dianggap_pohon_baru() {
+fn a_tree_from_another_window_counts_as_a_new_tree() {
     let mut a = RenderTree::new();
-    reconcile(&mut a, kolom([tombol("A")]));
+    reconcile(&mut a, column([button("A")]));
     a.layout(window(200.0, 200.0));
 
     let mut b = RenderTree::new();
-    reconcile(&mut b, kolom([tombol("A")]));
+    reconcile(&mut b, column([button("A")]));
     b.layout(window(200.0, 200.0));
 
     let update = b
@@ -578,7 +584,7 @@ fn pohon_dari_window_lain_dianggap_pohon_baru() {
         .changes_since(Some(&a.access_tree(None)));
     assert!(
         update.full,
-        "id node dari window lain tidak boleh dicocokkan"
+        "node ids from another window must not be matched"
     );
 }
 
@@ -587,18 +593,18 @@ fn pohon_dari_window_lain_dianggap_pohon_baru() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn kemampuan_dan_permintaan_aksi_saling_menutup() {
+fn action_capabilities_and_requests_cover_each_other() {
     assert_eq!(AccessAction::Click.capability(), AccessActions::CLICK);
     assert_eq!(AccessAction::Blur.capability(), AccessActions::FOCUS);
     assert_eq!(
         AccessAction::ScrollDown.capability(),
         AccessActions::SCROLL,
-        "semua arah gulir bersandar pada satu kemampuan"
+        "every scroll direction relies on one capability"
     );
 }
 
 #[test]
-fn actions_adalah_bitset_dengan_nama_stabil() {
+fn actions_is_a_bitset_with_stable_names() {
     let mut a = AccessActions::CLICK;
     a |= AccessActions::FOCUS;
     assert!(a.contains(AccessActions::CLICK | AccessActions::FOCUS));
@@ -610,7 +616,7 @@ fn actions_adalah_bitset_dengan_nama_stabil() {
 }
 
 #[test]
-fn node_default_adalah_wadah_tanpa_nama() {
+fn the_default_node_is_an_unnamed_container() {
     let n = AccessNode::new();
     assert_eq!(n.role, AccessRole::Container);
     assert!(n.label.is_none());
@@ -628,10 +634,10 @@ mod accesskit_bridge {
     use crate::access::{accesskit, accesskit_id};
 
     #[test]
-    fn tree_update_membawa_peran_nama_dan_kotak_piksel_fisik() {
+    fn tree_update_carries_role_name_and_physical_pixel_box() {
         let mut tree = RenderTree::new();
-        tree.set_root_label("Laporan");
-        reconcile(&mut tree, pad(Insets::all(10.0), kolom([tombol("Simpan")])));
+        tree.set_root_label("Report");
+        reconcile(&mut tree, pad(Insets::all(10.0), column([button("Save")])));
         tree.layout(window(300.0, 200.0));
 
         let a11y = tree.access_tree(None);
@@ -644,14 +650,14 @@ mod accesskit_bridge {
             Some("silka")
         );
 
-        let tombol_id = a11y.find_label("Simpan").expect("ada").id;
+        let button_id = a11y.find_label("Save").expect("present").id;
         let (_, node) = update
             .nodes
             .iter()
-            .find(|(id, _)| *id == accesskit_id(tombol_id))
-            .expect("tombol ikut terkirim");
+            .find(|(id, _)| *id == accesskit_id(button_id))
+            .expect("the button is sent as well");
         assert_eq!(node.role(), accesskit::Role::Button);
-        assert_eq!(node.label(), Some("Simpan"));
+        assert_eq!(node.label(), Some("Save"));
         assert!(node.supports_action(accesskit::Action::Click));
         assert!(node.supports_action(accesskit::Action::Focus));
         // Logical points (10,10) 120×32 on a Retina display.
@@ -662,110 +668,112 @@ mod accesskit_bridge {
     }
 
     #[test]
-    fn wadah_struktural_dipetakan_ke_generic_container() {
+    fn structural_containers_map_to_generic_container() {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, pad(Insets::all(4.0), fixed(10.0, 10.0)));
         tree.layout(window(100.0, 100.0));
 
         let a11y = tree.access_tree(None);
-        let padding = a11y.find_role(AccessRole::Container).expect("ada");
+        let padding = a11y.find_role(AccessRole::Container).expect("present");
         let update = a11y.to_tree_update(1.0);
         let (_, node) = update
             .nodes
             .iter()
             .find(|(id, _)| *id == accesskit_id(padding.id))
-            .expect("ada");
+            .expect("present");
         assert_eq!(node.role(), accesskit::Role::GenericContainer);
     }
 
     #[test]
-    fn id_tidak_pernah_diwarisi_slot_yang_dipakai_ulang() {
+    fn an_id_is_never_inherited_by_a_reused_slot() {
         let mut tree = RenderTree::new();
-        reconcile(&mut tree, kolom([tombol("A")]));
+        reconcile(&mut tree, column([button("A")]));
         tree.layout(window(200.0, 200.0));
-        let lama = anak(&tree, anak(&tree, tree.root(), 0), 0);
+        let old = child(&tree, child(&tree, tree.root(), 0), 0);
 
-        tree.remove_subtree(lama);
-        reconcile(&mut tree, kolom([tombol("A")]));
+        tree.remove_subtree(old);
+        reconcile(&mut tree, column([button("A")]));
         tree.perform_layout(window(200.0, 200.0));
-        let baru = anak(&tree, anak(&tree, tree.root(), 0), 0);
+        let new = child(&tree, child(&tree, tree.root(), 0), 0);
 
-        assert_eq!(baru.index(), lama.index(), "slot arena dipakai ulang");
+        assert_eq!(new.index(), old.index(), "the arena slot is reused");
         assert_ne!(
-            accesskit_id(baru),
-            accesskit_id(lama),
-            "id a11y wajib ikut generasi, kalau tidak screen reader salah orang"
+            accesskit_id(new),
+            accesskit_id(old),
+            "the a11y id must include the generation, or the screen reader addresses the wrong node"
         );
     }
 
     #[test]
-    fn delta_tidak_membawa_data_pohon_ulang() {
+    fn a_delta_does_not_carry_the_tree_data_again() {
         let mut tree = RenderTree::new();
-        reconcile(&mut tree, kolom([tombol("A"), tombol("B")]));
+        reconcile(&mut tree, column([button("A"), button("B")]));
         tree.layout(window(200.0, 200.0));
-        let sebelum = tree.access_tree(None);
+        let before = tree.access_tree(None);
 
-        reconcile(&mut tree, kolom([tombol("A"), tombol("C")]));
+        reconcile(&mut tree, column([button("A"), button("C")]));
         tree.perform_layout(window(200.0, 200.0));
-        let update = tree.access_tree(None).changes_since(Some(&sebelum));
+        let update = tree.access_tree(None).changes_since(Some(&before));
         let ak = update.to_tree_update(1.0);
-        assert!(ak.tree.is_none(), "hanya update penuh yang membawa Tree");
+        assert!(ak.tree.is_none(), "only a full update carries a Tree");
         assert_eq!(ak.nodes.len(), 1);
     }
 
     #[test]
-    fn permintaan_aksi_diterjemahkan_dan_divalidasi() {
+    fn action_requests_are_translated_and_validated() {
         let mut tree = RenderTree::new();
-        reconcile(&mut tree, kolom([tombol("Simpan")]));
+        reconcile(&mut tree, column([button("Save")]));
         tree.layout(window(200.0, 200.0));
         let a11y = tree.access_tree(None);
-        let tombol_id = a11y.find_label("Simpan").expect("ada").id;
+        let button_id = a11y.find_label("Save").expect("present").id;
 
-        let sah = accesskit::ActionRequest {
+        let is_valid = accesskit::ActionRequest {
             action: accesskit::Action::Click,
             target_tree: accesskit::TreeId::ROOT,
-            target_node: accesskit_id(tombol_id),
+            target_node: accesskit_id(button_id),
             data: None,
         };
-        let req = a11y.action_request(&sah).expect("permintaan sah diterima");
-        assert_eq!(req.target, tombol_id);
+        let req = a11y
+            .action_request(&is_valid)
+            .expect("a valid request is accepted");
+        assert_eq!(req.target, button_id);
         assert_eq!(req.action, AccessAction::Click);
 
         // An action that node does not advertise is rejected, not forwarded.
-        let tak_sah = accesskit::ActionRequest {
+        let invalid = accesskit::ActionRequest {
             action: accesskit::Action::Increment,
             target_tree: accesskit::TreeId::ROOT,
-            target_node: accesskit_id(tombol_id),
+            target_node: accesskit_id(button_id),
             data: None,
         };
-        assert!(a11y.action_request(&tak_sah).is_none());
+        assert!(a11y.action_request(&invalid).is_none());
 
         // A node that died one frame ago is rejected too.
-        let hantu = accesskit::ActionRequest {
+        let ghost = accesskit::ActionRequest {
             action: accesskit::Action::Click,
             target_tree: accesskit::TreeId::ROOT,
             target_node: accesskit::NodeId(u64::MAX),
             data: None,
         };
-        assert!(a11y.action_request(&hantu).is_none());
+        assert!(a11y.action_request(&ghost).is_none());
     }
 
     #[test]
-    fn nilai_baru_ikut_di_permintaan_set_value() {
+    fn the_new_value_comes_with_a_set_value_request() {
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
-            kolom([control(
+            column([control(
                 100.0,
                 20.0,
                 AccessNode::with_role(AccessRole::TextInput)
-                    .label("Nama")
+                    .label("Name")
                     .with_actions(AccessActions::SET_VALUE | AccessActions::FOCUS),
             )]),
         );
         tree.layout(window(200.0, 200.0));
         let a11y = tree.access_tree(None);
-        let field = a11y.find_label("Nama").expect("ada").id;
+        let field = a11y.find_label("Name").expect("present").id;
 
         let req = a11y
             .action_request(&accesskit::ActionRequest {
@@ -774,7 +782,7 @@ mod accesskit_bridge {
                 target_node: accesskit_id(field),
                 data: Some(accesskit::ActionData::Value("Budi".into())),
             })
-            .expect("permintaan sah");
+            .expect("valid request");
         assert_eq!(req.action, AccessAction::SetValue);
         assert_eq!(req.value.as_deref(), Some("Budi"));
     }

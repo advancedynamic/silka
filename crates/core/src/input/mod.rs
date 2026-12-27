@@ -36,16 +36,16 @@
 //! tree.layout(BoxConstraints::loose(Size::new(320.0, 200.0)));
 //!
 //! let mut router = InputRouter::new();
-//! let tombol = tree.children(tree.root())[0];
+//! let button = tree.children(tree.root())[0];
 //!
-//! let tekan = PointerEvent::new(PointerPhase::Down, Point::new(60.0, 22.0), Duration::ZERO)
+//! let press = PointerEvent::new(PointerPhase::Down, Point::new(60.0, 22.0), Duration::ZERO)
 //!     .button(PointerButton::Primary);
-//! let hasil = router.dispatch(&mut tree, &Event::Pointer(tekan));
+//! let result = router.dispatch(&mut tree, &Event::Pointer(press));
 //!
-//! assert!(hasil.handled);
+//! assert!(result.handled);
 //! // Pressing a button moves keyboard focus to it — the focus ring follows.
-//! assert_eq!(router.focus().focused(), Some(tombol));
-//! assert!(!hasil.dirty.is_empty(), "hover/press butuh gambar ulang");
+//! assert_eq!(router.focus().focused(), Some(button));
+//! assert!(!result.dirty.is_empty(), "hover/press needs a redraw");
 //! ```
 //!
 //! ## What is deliberately **not** here

@@ -37,7 +37,7 @@ use silka_widgets::{
     button, button_variant, icon, icon_button, progress_bar, text, ButtonVariant, IconName,
 };
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
 pub const TITLE: &str = "File upload";
@@ -307,9 +307,9 @@ fn human_size(bytes: u64) -> String {
 
 /// The view tree for the whole page.
 pub fn page(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
+    let t = header::start(cx);
     let uploads: Uploads = cx.expect_env();
-    kepala::halaman(
+    header::page(
         cx,
         &t,
         TITLE,
@@ -322,7 +322,7 @@ pub fn page(cx: &BuildCtx) -> View {
 /// changes while they are held over the window.
 fn drop_area(uploads: Uploads) -> View {
     component("drop-area", move |cx| {
-        let t = kepala::mulai(cx);
+        let t = header::start(cx);
         let hovering = uploads.hovering.get();
         let (fill, edge, ink) = if hovering {
             (t.color.accent_muted, t.color.accent, ColorToken::Accent)
@@ -372,16 +372,16 @@ fn drop_area(uploads: Uploads) -> View {
 /// The files so far, one row each, under a line that counts them.
 fn file_list(uploads: Uploads) -> View {
     component("file-list", move |cx| {
-        let t = kepala::mulai(cx);
+        let t = header::start(cx);
         let files = uploads.files.get();
         if files.is_empty() {
-            return kepala::catatan(&t, "No files yet.");
+            return header::notes(&t, "No files yet.");
         }
         let done = files
             .iter()
             .filter(|f| f.progress == Progress::Done)
             .count();
-        let mut rows = vec![kepala::bagian(
+        let mut rows = vec![header::part(
             &t,
             &format!("{done} of {} files ready", files.len()),
         )];
@@ -468,14 +468,14 @@ fn file_row(t: &Theme, uploads: &Uploads, tasks: &Tasks, file: &Upload) -> View 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::Halaman;
+    use crate::catalog::Page;
     use silka_core::input::{Event, PointerButton, PointerEvent, PointerPhase};
     use silka_theme::{Appearance, Preset};
     use std::time::Duration;
 
-    fn gallery(page: Halaman, preset: Preset) -> AppRuntime {
+    fn gallery(page: Page, preset: Preset) -> AppRuntime {
         let theme = Theme::new(preset, Appearance::Light);
-        let mut ui = crate::shell::aplikasi(theme, page, false).sized(1200.0, 800.0);
+        let mut ui = crate::shell::application(theme, page, false).sized(1200.0, 800.0);
         ui.frame();
         ui
     }
@@ -526,7 +526,7 @@ mod tests {
     #[test]
     fn dropped_files_are_read_refused_or_fail_each_with_its_reason() {
         for preset in Preset::ALL {
-            let mut ui = gallery(Halaman::FileUpload, preset);
+            let mut ui = gallery(Page::FileUpload, preset);
             drop_files(
                 &mut ui,
                 &["../../README.md", "Cargo.toml", "src", "missing.png"],
@@ -548,7 +548,7 @@ mod tests {
 
     #[test]
     fn a_failed_file_can_be_retried_and_any_file_removed() {
-        let mut ui = gallery(Halaman::FileUpload, Preset::Cupertino);
+        let mut ui = gallery(Page::FileUpload, Preset::Cupertino);
         drop_files(&mut ui, &["missing.png"]);
         press(&mut ui, "Retry");
         settle(&mut ui);
@@ -563,14 +563,14 @@ mod tests {
 
     #[test]
     fn the_same_file_is_not_listed_twice() {
-        let mut ui = gallery(Halaman::FileUpload, Preset::Cupertino);
+        let mut ui = gallery(Page::FileUpload, Preset::Cupertino);
         drop_files(&mut ui, &["../../README.md", "../../README.md"]);
         assert_eq!(uploads(&ui).files.peek().len(), 1);
     }
 
     #[test]
     fn a_file_dropped_on_another_page_is_left_alone() {
-        let mut ui = gallery(Halaman::Tombol, Preset::Cupertino);
+        let mut ui = gallery(Page::Button, Preset::Cupertino);
         drop_files(&mut ui, &["../../README.md"]);
         assert!(uploads(&ui).files.peek().is_empty());
         assert!(!uploads(&ui).hovering.peek());
@@ -578,7 +578,7 @@ mod tests {
 
     #[test]
     fn the_button_asks_the_window_for_the_chooser() {
-        let mut ui = gallery(Halaman::FileUpload, Preset::Cupertino);
+        let mut ui = gallery(Page::FileUpload, Preset::Cupertino);
         press(&mut ui, CHOOSE);
         assert!(uploads(&ui).waiting.borrow().choose);
     }

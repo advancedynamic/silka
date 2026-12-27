@@ -10,21 +10,22 @@ rust-version.workspace = true
 
 [dependencies]
 silka-paint.workspace = true
-# Satu-satunya crate di workspace yang boleh bergantung pada wgpu (§3.2).
+# The only crate in the workspace allowed to depend on wgpu (§3.2).
 wgpu.workspace = true
-# Window handle sebagai batas: renderer tidak pernah tahu apa itu winit.
+# The window handle is the boundary: the renderer never knows what winit is.
 raw-window-handle.workspace = true
-# Hanya untuk menunggu future inisialisasi adapter/device — bukan runtime async
-# aplikasi (cerita async ada di §9.6).
+# Only to wait for the adapter/device initialisation futures; not the
+# application's async runtime (the async story is in §9.6).
 pollster.workspace = true
 
 [dev-dependencies]
-# Front-end WGSL milik wgpu sendiri: dipakai unit test untuk mem-parse dan
-# MEMVALIDASI `shaders/sdf.wgsl` tanpa GPU, sehingga shader yang rusak
-# ketahuan di `cargo test` di CI — bukan saat pengguna membuka window.
+# wgpu's own WGSL front end: unit tests use it to parse and VALIDATE
+# `shaders/sdf.wgsl` without a GPU, so a broken shader is caught by `cargo test`
+# in CI and not when a user opens a window.
 naga.workspace = true
-# HANYA dev-dependency: uji rasterisasi teks memakai glyph sungguhan dari font
-# bundel supaya yang dibuktikan adalah jalur lengkap (shaping → atlas → tekstur
-# → piksel), bukan atlas buatan test. Kode renderer sendiri tetap TIDAK boleh
-# menyebut `silka_text`: ia hanya berbicara lewat `silka_paint::GlyphSource`.
+# Dev-dependency ONLY: the text rasterization tests use real glyphs from the
+# bundled font, so what they prove is the whole path (shaping → atlas → texture
+# → pixels) and not an atlas made up by the test. The renderer's own code must
+# still NOT mention `silka_text`: it only speaks through
+# `silka_paint::GlyphSource`.
 silka-text.workspace = true

@@ -143,46 +143,46 @@ pub fn apply_delta(current: f32, delta: f32, max: f32, viewport: f32, coefficien
     }
     let max = max.max(0.0);
     let mut pos = current;
-    let mut sisa = delta;
+    let mut remaining = delta;
 
     // 1. Head home first: any existing displacement is spent without damping.
-    if pos < 0.0 && sisa > 0.0 {
-        let langkah = sisa.min(-pos);
-        pos += langkah;
-        sisa -= langkah;
-    } else if pos > max && sisa < 0.0 {
-        let langkah = (-sisa).min(pos - max);
-        pos -= langkah;
-        sisa += langkah;
+    if pos < 0.0 && remaining > 0.0 {
+        let step = remaining.min(-pos);
+        pos += step;
+        remaining -= step;
+    } else if pos > max && remaining < 0.0 {
+        let step = (-remaining).min(pos - max);
+        pos -= step;
+        remaining += step;
     }
-    if sisa == 0.0 {
+    if remaining == 0.0 {
         return pos;
     }
 
     // 2. Inside the bounds: 1:1.
     if pos >= 0.0 && pos <= max {
-        let ruang = if sisa > 0.0 { max - pos } else { pos };
-        let langkah = sisa.abs().min(ruang) * sisa.signum();
-        pos += langkah;
-        sisa -= langkah;
+        let space = if remaining > 0.0 { max - pos } else { pos };
+        let step = remaining.abs().min(space) * remaining.signum();
+        pos += step;
+        remaining -= step;
     }
-    if sisa == 0.0 {
+    if remaining == 0.0 {
         return pos;
     }
 
     // 3. Past the edge: along the curve, not by a per-step multiplication.
-    let (batas, arah) = if sisa > 0.0 {
+    let (limit, direction) = if remaining > 0.0 {
         (max, 1.0f32)
     } else {
         (0.0, -1.0)
     };
-    let simpangan = (pos - batas).abs();
-    let mentah = rubber_band_raw(simpangan, viewport, coefficient) + sisa.abs();
-    let baru = rubber_band_offset(mentah, viewport, coefficient);
-    if baru.is_finite() {
-        batas + baru * arah
+    let displacement = (pos - limit).abs();
+    let raw = rubber_band_raw(displacement, viewport, coefficient) + remaining.abs();
+    let new = rubber_band_offset(raw, viewport, coefficient);
+    if new.is_finite() {
+        limit + new * direction
     } else {
-        batas + overscroll_limit(viewport, coefficient) * arah
+        limit + overscroll_limit(viewport, coefficient) * direction
     }
 }
 
@@ -233,23 +233,23 @@ pub fn thumb(viewport: f32, content: f32, offset: f32, min_length: f32) -> Optio
     let ideal = viewport * (viewport / content);
     let mut length = ideal.clamp(minimum, viewport);
 
-    let simpangan = overshoot(offset, max).abs();
-    if simpangan > 0.0 {
-        length = (length - simpangan).max(minimum);
+    let displacement = overshoot(offset, max).abs();
+    if displacement > 0.0 {
+        length = (length - displacement).max(minimum);
     }
 
-    let jalur = (viewport - length).max(0.0);
-    let posisi = if offset < 0.0 {
+    let path = (viewport - length).max(0.0);
+    let position = if offset < 0.0 {
         0.0
     } else if offset > max {
-        jalur
+        path
     } else if max <= 0.0 {
         0.0
     } else {
-        (offset / max) * jalur
+        (offset / max) * path
     };
     Some(Thumb {
-        offset: posisi.clamp(0.0, jalur),
+        offset: position.clamp(0.0, path),
         length,
     })
 }
@@ -262,12 +262,12 @@ pub fn scroll_for_thumb(viewport: f32, content: f32, thumb_offset: f32, min_leng
     let Some(t) = thumb(viewport, content, 0.0, min_length) else {
         return 0.0;
     };
-    let jalur = (viewport - t.length).max(0.0);
-    if jalur <= 0.0 {
+    let path = (viewport - t.length).max(0.0);
+    if path <= 0.0 {
         return 0.0;
     }
     let max = max_scroll(viewport, content);
-    clamp_scroll(thumb_offset / jalur * max, max)
+    clamp_scroll(thumb_offset / path * max, max)
 }
 
 // ---------------------------------------------------------------------------
@@ -289,15 +289,15 @@ pub fn page_step(viewport: f32, line: f32) -> f32 {
 /// `scroll_into_view` from hopping about as focus moves between items that are
 /// already both on screen.
 pub fn scroll_to_reveal(offset: f32, viewport: f32, start: f32, extent: f32, padding: f32) -> f32 {
-    let atas = start - padding;
-    let bawah = start + extent.max(0.0) + padding;
-    if atas < offset {
-        atas
-    } else if bawah > offset + viewport {
+    let top = start - padding;
+    let bottom = start + extent.max(0.0) + padding;
+    if top < offset {
+        top
+    } else if bottom > offset + viewport {
         // Content taller than the viewport is aligned to its leading edge:
         // seeing the start of a long item is always more useful than
         // seeing its end.
-        (bawah - viewport).min(atas)
+        (bottom - viewport).min(top)
     } else {
         offset
     }
@@ -325,14 +325,14 @@ mod tests {
     const VIEWPORT: f32 = 400.0;
 
     #[test]
-    fn max_scroll_nol_saat_isi_muat() {
+    fn max_scroll_is_zero_when_the_content_fits() {
         assert_eq!(max_scroll(400.0, 300.0), 0.0);
         assert_eq!(max_scroll(400.0, 400.0), 0.0);
         assert_eq!(max_scroll(400.0, 1000.0), 600.0);
     }
 
     #[test]
-    fn simpangan_hanya_di_luar_batas() {
+    fn displacement_exists_only_outside_the_bounds() {
         assert_eq!(overshoot(0.0, 600.0), 0.0);
         assert_eq!(overshoot(300.0, 600.0), 0.0);
         assert_eq!(overshoot(-20.0, 600.0), -20.0);
@@ -342,21 +342,21 @@ mod tests {
     }
 
     #[test]
-    fn faktor_rubber_band_turun_dari_satu_ke_nol() {
+    fn rubber_band_factor_falls_from_one_to_zero() {
         let f0 = rubber_band_factor(0.0, VIEWPORT, RUBBER_BAND);
-        assert!((f0 - 1.0).abs() < 1e-6, "di tepi harus bebas: {f0}");
+        assert!((f0 - 1.0).abs() < 1e-6, "must be free at the edge: {f0}");
 
         let limit = overscroll_limit(VIEWPORT, RUBBER_BAND);
         assert_eq!(rubber_band_factor(limit, VIEWPORT, RUBBER_BAND), 0.0);
         assert_eq!(rubber_band_factor(limit * 2.0, VIEWPORT, RUBBER_BAND), 0.0);
 
         // Monotonically decreasing, and never outside 0..1.
-        let mut sebelumnya = f0;
+        let mut previous = f0;
         for i in 1..=40 {
             let f = rubber_band_factor(limit * i as f32 / 40.0, VIEWPORT, RUBBER_BAND);
-            assert!((0.0..=1.0).contains(&f), "faktor liar: {f}");
-            assert!(f <= sebelumnya, "faktor naik di langkah {i}");
-            sebelumnya = f;
+            assert!((0.0..=1.0).contains(&f), "wild factor: {f}");
+            assert!(f <= previous, "the factor rises at step {i}");
+            previous = f;
         }
         // The sign of the displacement makes no difference: stretching up and
         // stretching down behave identically.
@@ -367,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn viewport_nol_tidak_pernah_menghasilkan_nan() {
+    fn zero_viewport_never_produces_nan() {
         assert_eq!(rubber_band_factor(10.0, 0.0, RUBBER_BAND), 0.0);
         assert_eq!(rubber_band_offset(10.0, 0.0, RUBBER_BAND), 0.0);
         assert_eq!(apply_delta(0.0, 50.0, 0.0, 0.0, RUBBER_BAND), 0.0);
@@ -375,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn simpangan_tidak_pernah_melewati_batasnya() {
+    fn displacement_never_exceeds_its_limit() {
         let limit = overscroll_limit(VIEWPORT, RUBBER_BAND);
         assert_eq!(limit, VIEWPORT * RUBBER_BAND);
         // Any pull, however large, stops at the limit.
@@ -384,34 +384,34 @@ mod tests {
         // The sign follows the direction of the pull.
         assert!(rubber_band_offset(-100.0, VIEWPORT, RUBBER_BAND) < 0.0);
         // Nearly 1:1 at first — the content must feel stuck to the finger.
-        let kecil = rubber_band_offset(1.0, VIEWPORT, RUBBER_BAND);
-        assert!(kecil > 0.99 && kecil < 1.0, "{kecil}");
+        let small = rubber_band_offset(1.0, VIEWPORT, RUBBER_BAND);
+        assert!(small > 0.99 && small < 1.0, "{small}");
     }
 
     /// The per-step factor and the closed form must be **the same formula**:
     /// summing up small steps has to land on `f(x)`.
     #[test]
-    fn integral_faktor_sama_dengan_bentuk_tertutup() {
-        let langkah = 0.05f32;
+    fn factor_integral_equals_the_closed_form() {
+        let step = 0.05f32;
         let mut pos = 0.0f32;
-        let mut tarik = 0.0f32;
-        while tarik < 200.0 {
-            pos = apply_delta(pos, -langkah, 0.0, VIEWPORT, RUBBER_BAND);
-            tarik += langkah;
+        let mut pull = 0.0f32;
+        while pull < 200.0 {
+            pos = apply_delta(pos, -step, 0.0, VIEWPORT, RUBBER_BAND);
+            pull += step;
         }
-        let tutup = rubber_band_offset(-tarik, VIEWPORT, RUBBER_BAND);
+        let close = rubber_band_offset(-pull, VIEWPORT, RUBBER_BAND);
         assert!(
-            (pos - tutup).abs() < 0.5,
-            "integral {pos} vs bentuk tertutup {tutup}"
+            (pos - close).abs() < 0.5,
+            "integral {pos} vs closed form {close}"
         );
     }
 
     #[test]
-    fn jarak_tarik_dan_simpangan_bolak_balik() {
+    fn pull_distance_and_displacement_round_trip() {
         for raw in [0.0f32, 3.0, 40.0, 500.0] {
             let y = rubber_band_offset(raw, VIEWPORT, RUBBER_BAND);
-            let kembali = rubber_band_raw(y, VIEWPORT, RUBBER_BAND);
-            assert!((kembali - raw).abs() < 0.01, "{raw} -> {y} -> {kembali}");
+            let returned = rubber_band_raw(y, VIEWPORT, RUBBER_BAND);
+            assert!((returned - raw).abs() < 0.01, "{raw} -> {y} -> {returned}");
         }
         // At the limit (and beyond) the pull is infinite — which is the right
         // answer, and `apply_delta` handles it as "stop at the limit".
@@ -421,24 +421,24 @@ mod tests {
     }
 
     #[test]
-    fn redaman_tidak_bergantung_ukuran_langkah() {
+    fn damping_does_not_depend_on_the_step_size() {
         // One 100-point step must land in the same place as a hundred 1-point
         // steps. This is what breaks if the per-step factor is applied as-is
         // to deltas the size of a scroll event.
         let max = 600.0;
-        let sekali = apply_delta(600.0, 100.0, max, VIEWPORT, RUBBER_BAND);
-        let mut bertahap = 600.0;
+        let once = apply_delta(600.0, 100.0, max, VIEWPORT, RUBBER_BAND);
+        let mut staged = 600.0;
         for _ in 0..100 {
-            bertahap = apply_delta(bertahap, 1.0, max, VIEWPORT, RUBBER_BAND);
+            staged = apply_delta(staged, 1.0, max, VIEWPORT, RUBBER_BAND);
         }
         assert!(
-            (sekali - bertahap).abs() < 0.01,
-            "sekali {sekali} vs bertahap {bertahap}"
+            (once - staged).abs() < 0.01,
+            "at once {once} vs staged {staged}"
         );
     }
 
     #[test]
-    fn di_dalam_batas_bergerak_satu_banding_satu() {
+    fn within_bounds_it_moves_one_to_one() {
         let max = 600.0;
         assert_eq!(apply_delta(0.0, 120.0, max, VIEWPORT, RUBBER_BAND), 120.0);
         assert_eq!(apply_delta(120.0, -50.0, max, VIEWPORT, RUBBER_BAND), 70.0);
@@ -447,18 +447,18 @@ mod tests {
     }
 
     #[test]
-    fn melewati_tepi_langsung_teredam() {
+    fn crossing_the_edge_is_damped_immediately() {
         let max = 600.0;
-        let baru = apply_delta(590.0, 60.0, max, VIEWPORT, RUBBER_BAND);
-        assert!(baru > 600.0, "harus melar melewati tepi: {baru}");
+        let new = apply_delta(590.0, 60.0, max, VIEWPORT, RUBBER_BAND);
+        assert!(new > 600.0, "must stretch past the edge: {new}");
         assert!(
-            baru < 650.0,
-            "50 poin sisanya harus teredam, bukan bergerak penuh: {baru}"
+            new < 650.0,
+            "the remaining 50 points must be damped, not move in full: {new}"
         );
     }
 
     #[test]
-    fn kembali_dari_simpangan_tidak_pernah_diredam() {
+    fn returning_from_displacement_is_never_damped() {
         let max = 600.0;
         // Stretched 40 points past the top; a 40-point pull must land exactly on 0.
         assert_eq!(apply_delta(-40.0, 40.0, max, VIEWPORT, RUBBER_BAND), 0.0);
@@ -469,72 +469,75 @@ mod tests {
     }
 
     #[test]
-    fn tarikan_gila_tetap_berhenti_di_limit() {
+    fn extreme_pull_still_stops_at_the_limit() {
         let max = 600.0;
         let limit = overscroll_limit(VIEWPORT, RUBBER_BAND);
-        let atas = apply_delta(0.0, -1.0e9, max, VIEWPORT, RUBBER_BAND);
-        assert!(atas >= -limit && atas <= 0.0, "{atas}");
-        let bawah = apply_delta(max, 1.0e9, max, VIEWPORT, RUBBER_BAND);
-        assert!(bawah <= max + limit, "{bawah}");
+        let top = apply_delta(0.0, -1.0e9, max, VIEWPORT, RUBBER_BAND);
+        assert!(top >= -limit && top <= 0.0, "{top}");
+        let bottom = apply_delta(max, 1.0e9, max, VIEWPORT, RUBBER_BAND);
+        assert!(bottom <= max + limit, "{bottom}");
         assert!(apply_delta(0.0, f32::NAN, max, VIEWPORT, RUBBER_BAND) == 0.0);
     }
 
     #[test]
-    fn thumb_tidak_ada_saat_isi_muat() {
+    fn there_is_no_thumb_when_the_content_fits() {
         assert!(thumb(400.0, 400.0, 0.0, 44.0).is_none());
         assert!(thumb(400.0, 200.0, 0.0, 44.0).is_none());
         assert!(thumb(400.0, 401.0, 0.0, 44.0).is_some());
     }
 
     #[test]
-    fn panjang_thumb_sebanding_porsi_terlihat() {
-        let t = thumb(400.0, 800.0, 0.0, 10.0).expect("bisa digulir");
+    fn thumb_length_is_proportional_to_the_visible_share() {
+        let t = thumb(400.0, 800.0, 0.0, 10.0).expect("can be scrolled");
         assert!((t.length - 200.0).abs() < 1e-3, "{t:?}");
         assert_eq!(t.offset, 0.0);
 
         // At the bottom end the thumb sits flush with the trailing edge.
-        let t = thumb(400.0, 800.0, 400.0, 10.0).expect("bisa digulir");
+        let t = thumb(400.0, 800.0, 400.0, 10.0).expect("can be scrolled");
         assert!((t.end() - 400.0).abs() < 1e-3, "{t:?}");
 
         // Halfway down, exactly halfway along its track.
-        let t = thumb(400.0, 800.0, 200.0, 10.0).expect("bisa digulir");
+        let t = thumb(400.0, 800.0, 200.0, 10.0).expect("can be scrolled");
         assert!((t.offset - 100.0).abs() < 1e-3, "{t:?}");
     }
 
     #[test]
-    fn thumb_tidak_pernah_lebih_pendek_dari_hit_target() {
+    fn thumb_is_never_shorter_than_the_hit_target() {
         // Content 100× the viewport: proportional sizing would give 4 points —
         // undraggable by anyone.
-        let t = thumb(400.0, 40_000.0, 0.0, 44.0).expect("bisa digulir");
+        let t = thumb(400.0, 40_000.0, 0.0, 44.0).expect("can be scrolled");
         assert!(t.length >= 44.0, "{t:?}");
         // A viewport shorter than the hit target still gives a sane result.
-        let t = thumb(30.0, 300.0, 0.0, 44.0).expect("bisa digulir");
+        let t = thumb(30.0, 300.0, 0.0, 44.0).expect("can be scrolled");
         assert!(t.length <= 30.0, "{t:?}");
     }
 
     #[test]
-    fn thumb_menyusut_saat_isi_melar() {
-        let normal = thumb(400.0, 800.0, 0.0, 10.0).expect("bisa digulir");
-        let melar = thumb(400.0, 800.0, -60.0, 10.0).expect("bisa digulir");
-        assert!(melar.length < normal.length, "{melar:?} vs {normal:?}");
-        assert_eq!(melar.offset, 0.0, "menempel di tepi yang dilewati");
+    fn thumb_shrinks_when_the_content_stretches() {
+        let normal = thumb(400.0, 800.0, 0.0, 10.0).expect("can be scrolled");
+        let stretched = thumb(400.0, 800.0, -60.0, 10.0).expect("can be scrolled");
+        assert!(
+            stretched.length < normal.length,
+            "{stretched:?} vs {normal:?}"
+        );
+        assert_eq!(stretched.offset, 0.0, "sticks to the edge that was passed");
 
-        let bawah = thumb(400.0, 800.0, 460.0, 10.0).expect("bisa digulir");
-        assert!(bawah.length < normal.length);
-        assert!((bawah.end() - 400.0).abs() < 1e-3, "{bawah:?}");
+        let bottom = thumb(400.0, 800.0, 460.0, 10.0).expect("can be scrolled");
+        assert!(bottom.length < normal.length);
+        assert!((bottom.end() - 400.0).abs() < 1e-3, "{bottom:?}");
         // Never shrinks below the hit target.
-        let ekstrem = thumb(400.0, 800.0, -1000.0, 44.0).expect("bisa digulir");
-        assert!(ekstrem.length >= 44.0);
+        let extreme = thumb(400.0, 800.0, -1000.0, 44.0).expect("can be scrolled");
+        assert!(extreme.length >= 44.0);
     }
 
     #[test]
-    fn thumb_dan_kebalikannya_bolak_balik() {
+    fn thumb_and_its_inverse_round_trip() {
         for offset in [0.0f32, 37.0, 200.0, 399.5, 400.0] {
-            let t = thumb(400.0, 800.0, offset, 44.0).expect("bisa digulir");
-            let kembali = scroll_for_thumb(400.0, 800.0, t.offset, 44.0);
+            let t = thumb(400.0, 800.0, offset, 44.0).expect("can be scrolled");
+            let returned = scroll_for_thumb(400.0, 800.0, t.offset, 44.0);
             assert!(
-                (kembali - offset).abs() < 0.01,
-                "{offset} -> {t:?} -> {kembali}"
+                (returned - offset).abs() < 0.01,
+                "{offset} -> {t:?} -> {returned}"
             );
         }
         // Drags outside the track are clamped, not turned into wild positions.
@@ -544,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn satu_halaman_menyisakan_satu_baris_tumpang_tindih() {
+    fn one_page_leaves_one_line_of_overlap() {
         assert_eq!(page_step(400.0, 20.0), 380.0);
         // A tiny viewport must never produce a zero or negative step.
         assert_eq!(page_step(30.0, 20.0), 15.0);
@@ -552,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn scroll_to_reveal_diam_bila_sudah_terlihat() {
+    fn scroll_to_reveal_stays_put_when_already_visible() {
         // An item in the middle of the viewport: no reason to move.
         assert_eq!(scroll_to_reveal(100.0, 400.0, 200.0, 40.0, 8.0), 100.0);
         // Above the screen → scroll up to the top edge + padding.
@@ -564,7 +567,7 @@ mod tests {
     }
 
     #[test]
-    fn kecepatan_dari_dua_sampel() {
+    fn velocity_from_two_samples() {
         assert_eq!(velocity_from(30.0, Duration::from_millis(10)), 3000.0);
         assert_eq!(velocity_from(30.0, Duration::ZERO), 0.0);
         assert_eq!(velocity_from(f32::NAN, Duration::from_millis(10)), 0.0);

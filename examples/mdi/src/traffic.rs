@@ -20,7 +20,7 @@
 //! (§3.5), and a pointer that leaves halfway through the fade reverses
 //! **carrying its velocity** instead of restarting.
 //!
-//! The gallery's `sentuh` module is the same idea for tooltips; this one is
+//! The gallery's `touch` module is the same idea for tooltips; this one is
 //! smaller because it needs no timer, and it publishes into the application's
 //! own model instead of a side table.
 //!

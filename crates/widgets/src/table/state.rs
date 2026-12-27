@@ -130,9 +130,9 @@ impl TableState {
     /// order that points at columns which no longer exist is not something
     /// guesswork can repair.
     pub fn order(&self, count: usize) -> Vec<usize> {
-        let tersimpan = self.order.get();
-        if tersimpan.len() == count && tersimpan.iter().all(|i| *i < count) {
-            tersimpan.as_ref().clone()
+        let stored = self.order.get();
+        if stored.len() == count && stored.iter().all(|i| *i < count) {
+            stored.as_ref().clone()
         } else {
             (0..count).collect()
         }
@@ -155,16 +155,16 @@ impl TableState {
         if !self.widths.is_alive() {
             return;
         }
-        let lama = self.widths.peek();
-        if lama.get(column).copied().flatten() == width {
+        let old = self.widths.peek();
+        if old.get(column).copied().flatten() == width {
             return;
         }
-        let mut baru = lama.as_ref().clone();
-        if baru.len() <= column {
-            baru.resize(column + 1, None);
+        let mut new = old.as_ref().clone();
+        if new.len() <= column {
+            new.resize(column + 1, None);
         }
-        baru[column] = width;
-        self.widths.set(Rc::new(baru));
+        new[column] = width;
+        self.widths.set(Rc::new(new));
     }
 
     /// Return every column to its default width.
@@ -264,7 +264,7 @@ mod tests {
     use crate::table::column::{SortBy, SortDirection};
 
     #[test]
-    fn urutan_kolom_kembali_ke_asal_saat_jumlahnya_berubah() {
+    fn column_order_resets_when_the_column_count_changes() {
         let rt = Runtime::new();
         let s = TableState::new(&rt);
         assert_eq!(s.order(3), vec![0, 1, 2]);
@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_yang_menunjuk_kolom_tak_ada_ditolak() {
+    fn an_order_naming_a_missing_column_is_rejected() {
         let rt = Runtime::new();
         let s = TableState::new(&rt);
         s.set_order(vec![0, 9, 1]);
@@ -283,13 +283,13 @@ mod tests {
     }
 
     #[test]
-    fn lebar_hasil_resize_tersimpan_per_kolom_data() {
+    fn resized_widths_are_stored_per_data_column() {
         let rt = Runtime::new();
         let s = TableState::new(&rt);
         assert_eq!(s.width_of(2), None);
         s.set_width(2, Some(180.0));
         assert_eq!(s.width_of(2), Some(180.0));
-        assert_eq!(s.width_of(0), None, "kolom lain tidak ikut berubah");
+        assert_eq!(s.width_of(0), None, "other columns do not change");
         s.set_width(2, None);
         assert_eq!(s.width_of(2), None);
         s.set_width(1, Some(90.0));
@@ -298,22 +298,22 @@ mod tests {
     }
 
     #[test]
-    fn seleksi_bertahan_dan_bisa_diganti_seluruhnya() {
+    fn selection_persists_and_can_be_replaced_entirely() {
         let rt = Runtime::new();
         let s = TableState::new(&rt);
         assert!(s.peek_selection().is_empty());
         s.select_row(4);
         assert!(s.peek_selection().contains(4));
-        let mut banyak = Selection::default();
-        banyak.select_all(1000);
-        s.set_selection(banyak);
+        let mut many = Selection::default();
+        many.select_all(1000);
+        s.set_selection(many);
         assert_eq!(s.peek_selection().len(), 1000);
         s.clear_selection();
         assert!(s.peek_selection().is_empty());
     }
 
     #[test]
-    fn pengurutan_adalah_signal_biasa() {
+    fn sorting_is_an_ordinary_signal() {
         let rt = Runtime::new();
         let s = TableState::new(&rt);
         assert_eq!(s.sort.peek(), None);
@@ -328,7 +328,7 @@ mod tests {
     }
 
     #[test]
-    fn guliran_memakai_kanal_yang_sama_dengan_daftar() {
+    fn scrolling_uses_the_same_channel_as_the_list() {
         let rt = Runtime::new();
         let s = TableState::new(&rt);
         s.scroll_state().publish_content(44.0 * 1000.0, 44.0, 32.0);
@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn kunci_komponen_berbeda_untuk_dua_tabel() {
+    fn two_tables_get_different_component_keys() {
         let rt = Runtime::new();
         let a = TableState::new(&rt);
         let b = TableState::new(&rt);

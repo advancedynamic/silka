@@ -16,8 +16,8 @@
 //!
 //! ```text
 //! Document
-//!   └── Block  { kind: Heading2, spans: [ Span{"Rilis ", plain}, Span{"1.0", bold} ] }
-//!   └── Block  { kind: Bullet,   spans: [ Span{"lihat ", plain}, Span{"catatan", link} ] }
+//!   └── Block  { kind: Heading2, spans: [ Span{"Issue ", plain}, Span{"1.0", bold} ] }
+//!   └── Block  { kind: Bullet,   spans: [ Span{"visit ", plain}, Span{"notes", link} ] }
 //! ```
 //!
 //! Three invariants hold after **every** mutation in this file, and everything
@@ -359,8 +359,8 @@ pub fn normalize(spans: &mut Vec<Span>) {
     let mut i = 1;
     while i < spans.len() {
         if spans[i - 1].style == spans[i].style {
-            let ekor = spans.remove(i).text;
-            spans[i - 1].text.push_str(&ekor);
+            let tail = spans.remove(i).text;
+            spans[i - 1].text.push_str(&tail);
         } else {
             i += 1;
         }
@@ -384,34 +384,34 @@ pub fn spans_text(spans: &[Span]) -> String {
 /// Cut `spans` in two at byte offset `at`, splitting a span if the cut falls
 /// inside one.
 pub fn split_spans(spans: &[Span], at: usize) -> (Vec<Span>, Vec<Span>) {
-    let mut kiri = Vec::new();
-    let mut kanan = Vec::new();
+    let mut left = Vec::new();
+    let mut right = Vec::new();
     let mut pos = 0;
     for span in spans {
-        let akhir = pos + span.len();
-        if akhir <= at {
-            kiri.push(span.clone());
+        let end = pos + span.len();
+        if end <= at {
+            left.push(span.clone());
         } else if pos >= at {
-            kanan.push(span.clone());
+            right.push(span.clone());
         } else {
             // The cut lands inside this span: it becomes one span on each side,
             // both keeping the style.
-            let potong = at - pos;
-            kiri.push(Span::new(&span.text[..potong], span.style.clone()));
-            kanan.push(Span::new(&span.text[potong..], span.style.clone()));
+            let cut = at - pos;
+            left.push(Span::new(&span.text[..cut], span.style.clone()));
+            right.push(Span::new(&span.text[cut..], span.style.clone()));
         }
-        pos = akhir;
+        pos = end;
     }
-    normalize(&mut kiri);
-    normalize(&mut kanan);
-    (kiri, kanan)
+    normalize(&mut left);
+    normalize(&mut right);
+    (left, right)
 }
 
 /// The part of `spans` covered by `range`, styles preserved.
 pub fn slice_spans(spans: &[Span], range: Range<usize>) -> Vec<Span> {
-    let (_, sisa) = split_spans(spans, range.start);
-    let (tengah, _) = split_spans(&sisa, range.end.saturating_sub(range.start));
-    tengah
+    let (_, remaining) = split_spans(spans, range.start);
+    let (center, _) = split_spans(&remaining, range.end.saturating_sub(range.start));
+    center
 }
 
 /// The style at byte offset `at`.
@@ -422,20 +422,20 @@ pub fn slice_spans(spans: &[Span], range: Range<usize>) -> Vec<Span> {
 /// to sit to the right.
 pub fn style_at(spans: &[Span], at: usize, before: bool) -> InlineStyle {
     let mut pos = 0;
-    let mut terakhir = InlineStyle::plain();
+    let mut last = InlineStyle::plain();
     for span in spans {
-        let akhir = pos + span.len();
-        // `at == akhir` is the boundary case: it belongs to this span when the
+        let end = pos + span.len();
+        // `at == end` is the boundary case: it belongs to this span when the
         // caller wants the character to the left, and to the next one when it
         // wants the character to the right.
-        if at < akhir || (at == akhir && before) {
+        if at < end || (at == end && before) {
             return span.style.clone();
         }
-        terakhir = span.style.clone();
-        pos = akhir;
+        last = span.style.clone();
+        pos = end;
     }
     if before {
-        terakhir
+        last
     } else {
         InlineStyle::plain()
     }
@@ -582,12 +582,12 @@ impl Fragment {
     pub fn plain(text: &str, style: &InlineStyle) -> Self {
         let pieces = text
             .split('\n')
-            .map(|baris| Piece {
+            .map(|row| Piece {
                 kind: BlockKind::Paragraph,
-                spans: if baris.is_empty() {
+                spans: if row.is_empty() {
                     Vec::new()
                 } else {
-                    vec![Span::new(baris, style.clone())]
+                    vec![Span::new(row, style.clone())]
                 },
             })
             .collect();
@@ -623,7 +623,7 @@ impl Fragment {
     /// detached piece of document can honestly know.
     pub fn plain_text(&self) -> String {
         let mut out = String::new();
-        let mut nomor = 0usize;
+        let mut number = 0usize;
         for (i, p) in self.pieces.iter().enumerate() {
             if i > 0 {
                 out.push('\n');
@@ -631,14 +631,14 @@ impl Fragment {
             match p.kind {
                 BlockKind::Bullet => out.push_str("• "),
                 BlockKind::Numbered => {
-                    nomor += 1;
-                    out.push_str(&format!("{nomor}. "));
+                    number += 1;
+                    out.push_str(&format!("{number}. "));
                 }
                 BlockKind::Quote => out.push_str("> "),
                 _ => {}
             }
             if p.kind != BlockKind::Numbered {
-                nomor = 0;
+                number = 0;
             }
             out.push_str(&spans_text(&p.spans));
         }
@@ -751,7 +751,7 @@ impl Document {
     /// the clipboard when the destination has no idea what a link is.
     pub fn plain_text(&self) -> String {
         let mut out = String::new();
-        let mut nomor = 0usize;
+        let mut number = 0usize;
         for (i, b) in self.blocks.iter().enumerate() {
             if i > 0 {
                 out.push('\n');
@@ -762,14 +762,14 @@ impl Document {
             match b.kind {
                 BlockKind::Bullet => out.push_str("• "),
                 BlockKind::Numbered => {
-                    nomor += 1;
-                    out.push_str(&format!("{nomor}. "));
+                    number += 1;
+                    out.push_str(&format!("{number}. "));
                 }
                 BlockKind::Quote => out.push_str("> "),
                 _ => {}
             }
             if b.kind != BlockKind::Numbered {
-                nomor = 0;
+                number = 0;
             }
             out.push_str(&b.text());
         }
@@ -813,14 +813,14 @@ impl Document {
     /// Clamp a position into the document and snap it to a grapheme boundary.
     pub fn clamp(&self, pos: DocPos) -> DocPos {
         let block = pos.block.min(self.blocks.len() - 1);
-        let teks = self.blocks[block].text();
-        let offset = snap_grapheme(&teks, pos.offset.min(teks.len()));
+        let text = self.blocks[block].text();
+        let offset = snap_grapheme(&text, pos.offset.min(text.len()));
         DocPos::new(block, offset)
     }
 
     /// Clamp both ends of a selection.
-    pub fn clamp_selection(&self, sel: DocSelection) -> DocSelection {
-        DocSelection::new(self.clamp(sel.anchor), self.clamp(sel.focus))
+    pub fn clamp_selection(&self, cell: DocSelection) -> DocSelection {
+        DocSelection::new(self.clamp(cell.anchor), self.clamp(cell.focus))
     }
 
     /// The 1-based number a numbered list item shows.
@@ -851,11 +851,11 @@ impl Document {
             if pos.block == 0 {
                 return pos;
             }
-            let atas = pos.block - 1;
-            return DocPos::new(atas, self.blocks[atas].len());
+            let top = pos.block - 1;
+            return DocPos::new(top, self.blocks[top].len());
         }
-        let teks = self.block(pos.block).text();
-        DocPos::new(pos.block, prev_grapheme(&teks, pos.offset))
+        let text = self.block(pos.block).text();
+        DocPos::new(pos.block, prev_grapheme(&text, pos.offset))
     }
 
     /// The position one grapheme cluster after `pos`.
@@ -867,14 +867,14 @@ impl Document {
             }
             return DocPos::new(pos.block + 1, 0);
         }
-        let teks = b.text();
-        DocPos::new(pos.block, next_grapheme(&teks, pos.offset))
+        let text = b.text();
+        DocPos::new(pos.block, next_grapheme(&text, pos.offset))
     }
 
     /// The word around `pos` — what a double click selects.
     pub fn word_at(&self, pos: DocPos) -> DocRange {
-        let teks = self.block(pos.block).text();
-        let r = word_range(&teks, pos.offset.min(teks.len()));
+        let text = self.block(pos.block).text();
+        let r = word_range(&text, pos.offset.min(text.len()));
         DocRange::new(
             DocPos::new(pos.block, r.start),
             DocPos::new(pos.block, r.end),
@@ -887,18 +887,18 @@ impl Document {
     /// edits **that** link rather than making a new one inside it.
     pub fn link_at(&self, pos: DocPos) -> Option<(DocRange, String)> {
         let b = self.block(pos.block);
-        let mut awal = 0;
+        let mut initial = 0;
         for span in &b.spans {
-            let akhir = awal + span.len();
+            let end = initial + span.len();
             if let Some(url) = &span.style.link {
-                if pos.offset >= awal && pos.offset <= akhir {
+                if pos.offset >= initial && pos.offset <= end {
                     return Some((
-                        DocRange::new(DocPos::new(pos.block, awal), DocPos::new(pos.block, akhir)),
+                        DocRange::new(DocPos::new(pos.block, initial), DocPos::new(pos.block, end)),
                         url.clone(),
                     ));
                 }
             }
-            awal = akhir;
+            initial = end;
         }
         None
     }
@@ -918,10 +918,10 @@ impl Document {
             };
         }
         let mut pieces = Vec::new();
-        let awal = self.block(range.start.block);
+        let initial = self.block(range.start.block);
         pieces.push(Piece {
-            kind: awal.kind,
-            spans: split_spans(&awal.spans, range.start.offset).1,
+            kind: initial.kind,
+            spans: split_spans(&initial.spans, range.start.offset).1,
         });
         for block in &self.blocks[range.start.block + 1..range.end.block] {
             pieces.push(Piece {
@@ -929,10 +929,10 @@ impl Document {
                 spans: block.spans.clone(),
             });
         }
-        let akhir = self.block(range.end.block);
+        let end = self.block(range.end.block);
         pieces.push(Piece {
-            kind: akhir.kind,
-            spans: split_spans(&akhir.spans, range.end.offset).0,
+            kind: end.kind,
+            spans: split_spans(&end.spans, range.end.offset).0,
         });
         Fragment { pieces }
     }
@@ -946,26 +946,26 @@ impl Document {
                 break;
             }
             let b = &self.blocks[i];
-            let mulai = if i == range.start.block {
+            let start = if i == range.start.block {
                 range.start.offset
             } else {
                 0
             };
-            let akhir = if i == range.end.block {
+            let end = if i == range.end.block {
                 range.end.offset
             } else {
                 b.len()
             };
-            if akhir <= mulai {
+            if end <= start {
                 continue;
             }
-            let runs = slice_spans(&b.spans, mulai..akhir)
+            let runs = slice_spans(&b.spans, start..end)
                 .into_iter()
                 .map(|s| (s.len(), s.style))
                 .collect();
             out.push(StyleRuns {
                 block: i,
-                start: mulai,
+                start,
                 runs,
             });
         }
@@ -993,54 +993,54 @@ impl Document {
         if fragment.pieces.is_empty() {
             return at;
         }
-        let akhir = fragment.end_from(at);
-        let blok = &self.blocks[at.block];
-        let (kepala, ekor) = split_spans(&blok.spans, at.offset);
+        let end = fragment.end_from(at);
+        let block = &self.blocks[at.block];
+        let (header, tail) = split_spans(&block.spans, at.offset);
 
         if fragment.pieces.len() == 1 {
-            let mut spans = kepala;
+            let mut spans = header;
             spans.extend(fragment.pieces[0].spans.iter().cloned());
-            spans.extend(ekor);
+            spans.extend(tail);
             normalize(&mut spans);
             self.blocks[at.block].spans = spans;
-            return akhir;
+            return end;
         }
 
         // The first piece finishes the block that was there; its kind is
         // deliberately untouched.
-        let mut spans = kepala;
+        let mut spans = header;
         spans.extend(fragment.pieces[0].spans.iter().cloned());
         normalize(&mut spans);
         self.blocks[at.block].spans = spans;
 
-        let mut baru: Vec<Block> = Vec::new();
-        let terakhir = fragment.pieces.len() - 1;
+        let mut new: Vec<Block> = Vec::new();
+        let last = fragment.pieces.len() - 1;
         for (i, piece) in fragment.pieces.iter().enumerate().skip(1) {
             let mut spans = piece.spans.clone();
-            if i == terakhir {
-                spans.extend(ekor.iter().cloned());
+            if i == last {
+                spans.extend(tail.iter().cloned());
             }
-            baru.push(Block::new(piece.kind, spans));
+            new.push(Block::new(piece.kind, spans));
         }
-        let sisip = at.block + 1;
-        for (i, b) in baru.into_iter().enumerate() {
-            self.blocks.insert(sisip + i, b);
+        let insert = at.block + 1;
+        for (i, b) in new.into_iter().enumerate() {
+            self.blocks.insert(insert + i, b);
         }
-        akhir
+        end
     }
 
     /// Delete everything `range` covers, handing back what was removed.
     pub fn delete_range(&mut self, range: DocRange) -> Fragment {
         let range = DocRange::new(self.clamp(range.start), self.clamp(range.end));
-        let diambil = self.slice(range);
+        let taken = self.slice(range);
         if range.is_empty() {
-            return diambil;
+            return taken;
         }
-        let kepala = split_spans(&self.blocks[range.start.block].spans, range.start.offset).0;
-        let ekor = split_spans(&self.blocks[range.end.block].spans, range.end.offset).1;
+        let header = split_spans(&self.blocks[range.start.block].spans, range.start.offset).0;
+        let tail = split_spans(&self.blocks[range.end.block].spans, range.end.offset).1;
 
-        let mut spans = kepala;
-        spans.extend(ekor);
+        let mut spans = header;
+        spans.extend(tail);
         normalize(&mut spans);
         self.blocks[range.start.block].spans = spans;
         if range.end.block > range.start.block {
@@ -1050,7 +1050,7 @@ impl Document {
         if self.blocks.is_empty() {
             self.blocks.push(Block::empty());
         }
-        diambil
+        taken
     }
 
     /// Put a recorded stretch of styles back, verbatim.
@@ -1059,27 +1059,27 @@ impl Document {
             if rec.block >= self.blocks.len() || rec.is_empty() {
                 continue;
             }
-            let panjang = rec.len();
-            let blok = &self.blocks[rec.block];
-            let (kepala, sisa) = split_spans(&blok.spans, rec.start);
-            let (tengah, ekor) = split_spans(&sisa, panjang);
-            let teks = spans_text(&tengah);
+            let length = rec.len();
+            let block = &self.blocks[rec.block];
+            let (header, remaining) = split_spans(&block.spans, rec.start);
+            let (center, tail) = split_spans(&remaining, length);
+            let text = spans_text(&center);
 
-            let mut spans = kepala;
+            let mut spans = header;
             let mut pos = 0;
             for (n, style) in &rec.runs {
-                let akhir = (pos + *n).min(teks.len());
-                if akhir > pos {
-                    spans.push(Span::new(&teks[pos..akhir], style.clone()));
+                let end = (pos + *n).min(text.len());
+                if end > pos {
+                    spans.push(Span::new(&text[pos..end], style.clone()));
                 }
-                pos = akhir;
+                pos = end;
             }
-            if pos < teks.len() {
+            if pos < text.len() {
                 // Defensive: a record shorter than the text it covers leaves the
                 // remainder unstyled rather than losing it.
-                spans.push(Span::plain(&teks[pos..]));
+                spans.push(Span::plain(&text[pos..]));
             }
-            spans.extend(ekor);
+            spans.extend(tail);
             normalize(&mut spans);
             self.blocks[rec.block].spans = spans;
         }
@@ -1099,22 +1099,22 @@ impl Document {
 mod tests {
     use super::*;
 
-    fn dok() -> Document {
+    fn doc() -> Document {
         Document::from_blocks(vec![
             Block::new(
                 BlockKind::Heading2,
                 vec![
-                    Span::plain("Rilis "),
+                    Span::plain("Issue "),
                     Span::new("1.0", InlineStyle::with_marks(Marks::BOLD)),
                 ],
             ),
-            Block::plain(BlockKind::Bullet, "satu"),
-            Block::plain(BlockKind::Bullet, "dua"),
+            Block::plain(BlockKind::Bullet, "one"),
+            Block::plain(BlockKind::Bullet, "two"),
         ])
     }
 
     #[test]
-    fn span_kosong_dan_kembar_selalu_dirapikan() {
+    fn empty_and_duplicate_spans_are_always_tidied_up() {
         let mut spans = vec![
             Span::plain("a"),
             Span::plain(""),
@@ -1122,79 +1122,79 @@ mod tests {
             Span::new("c", InlineStyle::with_marks(Marks::BOLD)),
         ];
         normalize(&mut spans);
-        assert_eq!(spans.len(), 2, "tetangga bergaya sama harus menyatu");
+        assert_eq!(spans.len(), 2, "neighbours with the same style must merge");
         assert_eq!(spans[0].text, "ab");
     }
 
     #[test]
-    fn memotong_span_mempertahankan_gaya_di_kedua_sisi() {
-        let spans = vec![Span::new("tebal", InlineStyle::with_marks(Marks::BOLD))];
-        let (kiri, kanan) = split_spans(&spans, 2);
-        assert_eq!(kiri[0].text, "te");
-        assert_eq!(kanan[0].text, "bal");
-        assert!(kiri[0].style.marks.contains(Marks::BOLD));
-        assert!(kanan[0].style.marks.contains(Marks::BOLD));
+    fn splitting_a_span_keeps_the_style_on_both_sides() {
+        let spans = vec![Span::new("thick", InlineStyle::with_marks(Marks::BOLD))];
+        let (left, right) = split_spans(&spans, 2);
+        assert_eq!(left[0].text, "th");
+        assert_eq!(right[0].text, "ick");
+        assert!(left[0].style.marks.contains(Marks::BOLD));
+        assert!(right[0].style.marks.contains(Marks::BOLD));
     }
 
     #[test]
-    fn hapus_lalu_sisip_ulang_mengembalikan_jenis_blok() {
-        let mut d = dok();
+    fn deleting_then_reinserting_restores_the_block_kind() {
+        let mut d = doc();
         let range = DocRange::new(DocPos::new(0, 2), DocPos::new(2, 1));
-        let potongan = d.delete_range(range);
-        assert_eq!(d.block_count(), 1, "tiga blok menjadi satu");
+        let piece = d.delete_range(range);
+        assert_eq!(d.block_count(), 1, "three blocks become one");
 
-        d.insert_fragment(range.start, &potongan);
+        d.insert_fragment(range.start, &piece);
         assert_eq!(d.block_count(), 3);
         assert_eq!(d.block(0).kind, BlockKind::Heading2);
         assert_eq!(d.block(1).kind, BlockKind::Bullet);
         assert_eq!(d.block(2).kind, BlockKind::Bullet);
-        assert_eq!(d.block(0).text(), "Rilis 1.0");
-        assert_eq!(d.block(2).text(), "dua");
+        assert_eq!(d.block(0).text(), "Issue 1.0");
+        assert_eq!(d.block(2).text(), "two");
     }
 
     #[test]
-    fn nomor_daftar_dihitung_bukan_disimpan() {
+    fn list_numbers_are_computed_not_stored() {
         let d = Document::from_blocks(vec![
             Block::plain(BlockKind::Numbered, "a"),
             Block::plain(BlockKind::Numbered, "b"),
-            Block::plain(BlockKind::Paragraph, "jeda"),
+            Block::plain(BlockKind::Paragraph, "break"),
             Block::plain(BlockKind::Numbered, "c"),
         ]);
         assert_eq!(d.list_number(0), 1);
         assert_eq!(d.list_number(1), 2);
-        assert_eq!(d.list_number(3), 1, "paragraf memutus penomoran");
+        assert_eq!(d.list_number(3), 1, "a paragraph interrupts the numbering");
     }
 
     #[test]
-    fn posisi_selalu_jatuh_di_batas_grapheme() {
+    fn positions_always_land_on_a_grapheme_boundary() {
         // "é" as e + combining acute: one grapheme, two chars.
         let d = Document::from_plain("cafe\u{301}");
         // Byte 5 sits between "e" and its combining accent: snapping goes back
         // to the start of the cluster, never into the middle of it.
-        let tengah = d.clamp(DocPos::new(0, 5));
-        assert_eq!(tengah.offset, 3, "caret tidak boleh membelah grapheme");
+        let center = d.clamp(DocPos::new(0, 5));
+        assert_eq!(center.offset, 3, "the caret must not split a grapheme");
         assert_eq!(
-            d.next_position(tengah).offset,
+            d.next_position(center).offset,
             6,
-            "satu langkah melewati e+aksen"
+            "one step crosses e+accent"
         );
         assert_eq!(d.prev_position(DocPos::new(0, 6)).offset, 3);
     }
 
     #[test]
-    fn gaya_di_caret_mengikuti_karakter_sebelah_kiri() {
-        let d = dok();
+    fn the_style_at_the_caret_follows_the_character_to_its_left() {
+        let d = doc();
         let g = d.style_at(DocPos::new(0, 9), true);
         assert!(
             g.marks.contains(Marks::BOLD),
-            "ujung teks tebal tetap tebal"
+            "the end of bold text is still bold"
         );
         let h = d.style_at(DocPos::new(0, 3), true);
         assert!(!h.marks.contains(Marks::BOLD));
     }
 
     #[test]
-    fn teks_polos_menurunkan_penanda_daftar() {
-        assert_eq!(dok().plain_text(), "Rilis 1.0\n• satu\n• dua");
+    fn plain_text_carries_over_the_list_markers() {
+        assert_eq!(doc().plain_text(), "Issue 1.0\n• one\n• two");
     }
 }

@@ -519,15 +519,15 @@ impl WindowConfig {
     /// #   fn take_dirty(&mut self, _: silka_paint::GlyphFormat) -> Option<silka_paint::AtlasRegion> { None }
     /// #   fn placement(&self, _: silka_paint::GlyphImageId) -> Option<silka_paint::GlyphPlacement> { None }
     /// # }
-    /// let mesin = Rc::new(RefCell::new(TextEngine));
-    /// let untuk_scene = mesin.clone();
-    /// window("Aplikasi")
+    /// let engine = Rc::new(RefCell::new(TextEngine));
+    /// let for_scene = engine.clone();
+    /// window("My app")
     ///     .on_frame(move |ctx| {
-    ///         let mut mesin = untuk_scene.borrow_mut();
-    ///         // … mesin.draw(&mut scene, …) …
+    ///         let mut engine = for_scene.borrow_mut();
+    ///         // … engine.draw(&mut scene, …) …
     ///         Scene::new(ctx.theme().color.background)
     ///     })
-    ///     .glyphs(mesin);
+    ///     .glyphs(engine);
     /// ```
     ///
     /// The contract still holds: all that crosses over is the
@@ -589,7 +589,7 @@ impl WindowConfig {
     /// # use std::rc::Rc;
     /// let tree = Rc::new(RefCell::new(RenderTree::new()));
     /// let router = Rc::new(RefCell::new(InputRouter::new()));
-    /// window("Aplikasi")
+    /// window("My app")
     ///     .on_input(move |event| router.borrow_mut().dispatch(&mut tree.borrow_mut(), event))
     ///     .run()
     ///     .unwrap();
@@ -653,10 +653,10 @@ impl WindowConfig {
     ///
     /// ```no_run
     /// # use silka_platform::{window, NativeFlow};
-    /// # let ada_perubahan_belum_disimpan = || true;
+    /// # let has_unsaved_changes = || true;
     /// window("Editor")
     ///     .on_native_event(move |e| {
-    ///         if e.is_close_requested() && ada_perubahan_belum_disimpan() {
+    ///         if e.is_close_requested() && has_unsaved_changes() {
     ///             // The window stays open; the application shows its own
     ///             // "save changes?" dialog.
     ///             return NativeFlow::Consume;
@@ -728,7 +728,7 @@ impl WindowConfig {
     /// ```no_run
     /// # use silka_platform::{window, SystemSettings};
     /// # use silka_core::animation::Motion;
-    /// window("Cuplikan")
+    /// window("Snapshot")
     ///     .system_settings(SystemSettings {
     ///         motion: Motion::Reduced,
     ///         ..SystemSettings::DEFAULT
@@ -750,8 +750,8 @@ impl WindowConfig {
     ///
     /// ```no_run
     /// # use silka_platform::{window, FileStore};
-    /// window("Galeri")
-    ///     .restore_state(FileStore::for_app("Galeri"))
+    /// window("Gallery")
+    ///     .restore_state(FileStore::for_app("Gallery"))
     ///     .run()
     ///     .unwrap();
     /// ```
@@ -784,9 +784,9 @@ impl WindowConfig {
     ///
     /// ```no_run
     /// # use silka_platform::window;
-    /// # let dokumen_terbuka = || "/tmp/a.txt".to_string();
+    /// # let open_document = || "/tmp/a.txt".to_string();
     /// window("Editor")
-    ///     .on_quit(move |quit| quit.remember("dokumen", dokumen_terbuka()))
+    ///     .on_quit(move |quit| quit.remember("document", open_document()))
     ///     .run()
     ///     .unwrap();
     /// ```
@@ -1085,9 +1085,9 @@ impl WindowConfig {
 /// use silka_core::signals::use_signal;
 /// use silka_core::view::{column, fixed};
 ///
-/// run_app(window("Hitung").size(480.0, 320.0), |_cx| {
+/// run_app(window("Counter").size(480.0, 320.0), |_cx| {
 ///     let count = use_signal(|| 0i32);
-///     column([component("angka", move |_| {
+///     column([component("number", move |_| {
 ///         fixed(120.0, 20.0 + count.get() as f32).into()
 ///     })])
 ///     .into()
@@ -1120,7 +1120,7 @@ pub fn run_app(
     config: WindowConfig,
     build: impl Fn(&BuildCtx) -> View + 'static,
 ) -> Result<(), PlatformError> {
-    sambungkan_app(config, build).run()
+    connect_app(config, build).run()
 }
 
 /// [`run_app`] **with an animation driver** — the shape used by applications
@@ -1149,7 +1149,7 @@ pub fn run_app_with(
     build: impl Fn(&BuildCtx) -> View + 'static,
     animate: impl FnMut(&mut RenderTree, &Tick) -> Dirty + 'static,
 ) -> Result<(), PlatformError> {
-    sambungkan_app_with(config, build, animate).run()
+    connect_app_with(config, build, animate).run()
 }
 
 /// [`run_app_with`] for a runtime that already exists.
@@ -1232,15 +1232,12 @@ pub fn headless_app(theme: Theme, build: impl Fn(&BuildCtx) -> View + 'static) -
 /// Split out so the seams can be tested headlessly: tests call the `scene_fn`,
 /// `input_fn`, and `access_fn` installed here with a hand-made
 /// [`FrameContext`], without a window and without a GPU.
-fn sambungkan_app(
-    config: WindowConfig,
-    build: impl Fn(&BuildCtx) -> View + 'static,
-) -> WindowConfig {
-    sambungkan_app_with(config, build, |_, _| Dirty::NONE)
+fn connect_app(config: WindowConfig, build: impl Fn(&BuildCtx) -> View + 'static) -> WindowConfig {
+    connect_app_with(config, build, |_, _| Dirty::NONE)
 }
 
-/// [`sambungkan_app`] with an animation driver (see [`run_app_with`]).
-fn sambungkan_app_with(
+/// [`connect_app`] with an animation driver (see [`run_app_with`]).
+fn connect_app_with(
     config: WindowConfig,
     build: impl Fn(&BuildCtx) -> View + 'static,
     animate: impl FnMut(&mut RenderTree, &Tick) -> Dirty + 'static,
@@ -1274,13 +1271,13 @@ fn connect_runtime(
     let mut before_frame = config.before_frame.take();
     let mut theme_file = config.theme_file.take().map(LiveThemeFile::new);
 
-    let untuk_frame = app.clone();
-    let untuk_input = app.clone();
-    let untuk_access = app;
+    let for_frame = app.clone();
+    let for_input = app.clone();
+    let for_access = app;
 
     config
         .on_frame(move |ctx| {
-            let mut ui = untuk_frame.borrow_mut();
+            let mut ui = for_frame.borrow_mut();
             // Changes from the shell land first so this frame's rebuild
             // already sees them — not one frame later.
             ui.resize(ctx.size());
@@ -1318,14 +1315,14 @@ fn connect_runtime(
             // 16.6 ms constant.
             ui.animate(&mut animate);
 
-            let laporan = ui.frame();
+            let report = ui.frame();
             // The frame reconciled the router with the tree it just produced
             // (`InputRouter::sync`). Everything that reconciliation asks for is
             // already in the scheduler except the IME session of a text field
             // that has just been removed — that one has no event to travel back
             // on and must be handed to the shell here.
-            if let Some(permintaan) = laporan.ime {
-                ctx.request_ime(permintaan);
+            if let Some(request) = report.ime {
+                ctx.request_ime(request);
             }
 
             // The only way a next frame happens: something is still dirty (an
@@ -1335,8 +1332,8 @@ fn connect_runtime(
             }
             ui.scene().clone()
         })
-        .on_input(move |event| untuk_input.borrow_mut().dispatch(event))
-        .on_access(move || untuk_access.borrow().access_tree())
+        .on_input(move |event| for_input.borrow_mut().dispatch(event))
+        .on_access(move || for_access.borrow().access_tree())
 }
 
 /// The theme the user actually sees: the configured theme with the OS
@@ -1345,41 +1342,41 @@ fn connect_runtime(
 /// A free function rather than a method so the rule can be tested without a
 /// window — the shell is unreachable from a unit test, and "which theme does a
 /// frame get?" is exactly the kind of question that must not go untested.
-fn tema_efektif(theme: Theme, settings: SystemSettings, accent: AccentSource) -> Theme {
+fn effective_theme(theme: Theme, settings: SystemSettings, accent: AccentSource) -> Theme {
     settings.apply(theme, accent)
 }
 
-/// Carry out one IME request on the window, keeping `aktif` in step with what
+/// Carry out one IME request on the window, keeping `active` in step with what
 /// the OS has actually been told.
 ///
 /// Shared by the two paths that can produce one: an event routed through
-/// [`Shell::masukan`], and a frame that pruned the focus of a text field which
+/// [`Shell::input`], and a frame that pruned the focus of a text field which
 /// has just been removed from the tree. Without the second one, the candidate
 /// window keeps hovering over a panel that no longer exists.
-fn terapkan_ime(window: &Window, aktif: &mut bool, request: Option<ImeRequest>) {
+fn apply_ime(window: &Window, active: &mut bool, request: Option<ImeRequest>) {
     match request {
         Some(ImeRequest::Enable { area }) => {
-            if !*aktif {
+            if !*active {
                 window.set_ime_allowed(true);
-                *aktif = true;
+                *active = true;
             }
-            let (posisi, ukuran) = ime_area_to_winit(area);
-            window.set_ime_cursor_area(posisi, ukuran);
+            let (position, size) = ime_area_to_winit(area);
+            window.set_ime_cursor_area(position, size);
         }
         Some(ImeRequest::Update { area }) => {
-            let (posisi, ukuran) = ime_area_to_winit(area);
-            window.set_ime_cursor_area(posisi, ukuran);
+            let (position, size) = ime_area_to_winit(area);
+            window.set_ime_cursor_area(position, size);
         }
-        Some(ImeRequest::Disable) if *aktif => {
+        Some(ImeRequest::Disable) if *active => {
             window.set_ime_allowed(false);
-            *aktif = false;
+            *active = false;
         }
         // An IME that is already off does not need turning off again.
         Some(ImeRequest::Disable) | None => {}
     }
 }
 
-fn latar_dari_token(ctx: &FrameContext<'_>) -> Scene {
+fn background_from_token(ctx: &FrameContext<'_>) -> Scene {
     Scene::new(ctx.theme().color.background)
 }
 
@@ -1389,7 +1386,7 @@ fn latar_dari_token(ctx: &FrameContext<'_>) -> Scene {
 /// **visible** to a screen reader — its window has a name and can be focused.
 /// Total blindness (GPUI, Floem, Makepad — §7.2) is not a default state that
 /// can happen here.
-fn pohon_window_saja(title: String) -> AccessFn {
+fn window_only_tree(title: String) -> AccessFn {
     let mut tree = RenderTree::new();
     tree.set_root_label(title);
     Box::new(move || tree.access_tree(None))
@@ -1434,7 +1431,7 @@ struct Shell {
     /// Whether the stored geometry has already been consumed. A window that is
     /// rebuilt mid-session (`suspended` → `resumed`) must come back where the
     /// user last dragged it, not where the *previous run* left it.
-    geometri_dipulihkan: bool,
+    geometry_restored: bool,
     /// The geometry the window would return to if it were unmaximized right
     /// now — tracked live, because at quit time the window may be minimized
     /// and reporting nonsense.
@@ -1464,7 +1461,7 @@ struct Shell {
     /// the rest of the desktop, so it is owned for the shell's whole life.
     hotkeys: Option<HotkeyRegistration>,
     input: WinitInput,
-    ime_aktif: bool,
+    ime_active: bool,
     proxy: EventLoopProxy<ShellEvent>,
     state: Option<ShellState>,
     started: Instant,
@@ -1477,7 +1474,7 @@ impl Shell {
     fn new(config: WindowConfig, proxy: EventLoopProxy<ShellEvent>) -> Self {
         let access_fn = config
             .access_fn
-            .unwrap_or_else(|| pohon_window_saja(config.title.clone()));
+            .unwrap_or_else(|| window_only_tree(config.title.clone()));
         Self {
             title: config.title,
             size: config.size,
@@ -1487,7 +1484,7 @@ impl Shell {
             appearance_source: config.appearance_source,
             scene_fn: config
                 .scene_fn
-                .unwrap_or_else(|| Box::new(latar_dari_token)),
+                .unwrap_or_else(|| Box::new(background_from_token)),
             glyphs: config.glyphs,
             images: config.images,
             access_fn,
@@ -1501,7 +1498,7 @@ impl Shell {
             store: config.store,
             quit_fn: config.quit_fn,
             restore_geometry: config.restore_geometry,
-            geometri_dipulihkan: false,
+            geometry_restored: false,
             placement: WindowPlacement::sized(config.size),
             state_saved: false,
             menubar: config.menubar,
@@ -1519,7 +1516,7 @@ impl Shell {
             tray: None,
             hotkeys: None,
             input: WinitInput::new(),
-            ime_aktif: false,
+            ime_active: false,
             proxy,
             state: None,
             started: Instant::now(),
@@ -1535,20 +1532,20 @@ impl Shell {
     /// Derived rather than stored, so there is exactly one copy of the truth —
     /// a cached effective theme is how "the accent changed but the focus ring
     /// did not" happens.
-    fn tema_efektif(&self) -> Theme {
-        tema_efektif(self.theme, self.settings, self.accent)
+    fn effective_theme(&self) -> Theme {
+        effective_theme(self.theme, self.settings, self.accent)
     }
 
     /// Read the OS settings and adopt them, without asking for a frame.
     ///
     /// Used at startup, where the first frame is coming anyway.
-    fn baca_setelan(&mut self) {
+    fn read_settings(&mut self) {
         if self.settings_pinned {
             return;
         }
         self.settings = SystemSettings::read(self.theme.appearance);
         #[cfg(debug_assertions)]
-        eprintln!("silka: setelan OS — {}", self.settings.label());
+        eprintln!("silka: OS settings — {}", self.settings.label());
     }
 
     /// Re-read the OS settings and, if anything moved, schedule the frame that
@@ -1558,26 +1555,26 @@ impl Shell {
     /// regaining focus after a trip to System Settings. **Never on a timer**:
     /// polling would keep the process awake for a setting that changes twice a
     /// year (§3.5).
-    fn segarkan_setelan(&mut self) {
+    fn refresh_settings(&mut self) {
         if self.settings_pinned {
             return;
         }
-        let baru = SystemSettings::read(self.theme.appearance);
-        let dirty = self.settings.diff(&baru);
+        let new = SystemSettings::read(self.theme.appearance);
+        let dirty = self.settings.diff(&new);
         if dirty.is_empty() {
             return;
         }
-        self.settings = baru;
-        self.minta(dirty);
+        self.settings = new;
+        self.ask(dirty);
     }
 
     /// Load the saved geometry and turn it into something safe to open now.
-    fn pulihkan_geometri(&mut self, event_loop: &ActiveEventLoop) {
-        if !self.restore_geometry || self.geometri_dipulihkan {
+    fn restore_geometry(&mut self, event_loop: &ActiveEventLoop) {
+        if !self.restore_geometry || self.geometry_restored {
             return;
         }
-        self.geometri_dipulihkan = true;
-        let Some(tersimpan) = self.store.as_ref().and_then(|s| s.load().placement()) else {
+        self.geometry_restored = true;
+        let Some(stored) = self.store.as_ref().and_then(|s| s.load().placement()) else {
             return;
         };
         let monitors: Vec<MonitorArea> = event_loop
@@ -1588,9 +1585,9 @@ impl Shell {
                 MonitorArea::new(pos.x, pos.y, size.width, size.height, m.scale_factor())
             })
             .collect();
-        let dipulihkan = restore_placement(tersimpan, &monitors);
-        self.size = dipulihkan.size;
-        self.placement = dipulihkan;
+        let restored = restore_placement(stored, &monitors);
+        self.size = restored.size;
+        self.placement = restored;
     }
 
     /// Write down where the window is *right now*.
@@ -1600,7 +1597,7 @@ impl Shell {
     /// screen, not the size the user chose). What gets remembered for a
     /// maximized window is therefore the size it will return to — which is what
     /// every well-behaved application does.
-    fn rekam_geometri(&mut self) {
+    fn record_geometry(&mut self) {
         let Some(state) = self.state.as_ref() else {
             return;
         };
@@ -1612,9 +1609,9 @@ impl Shell {
         if self.placement.maximized {
             return;
         }
-        let ukuran = state.surface.logical_size();
-        if ukuran.width > 0.0 && ukuran.height > 0.0 {
-            self.placement.size = ukuran;
+        let size = state.surface.logical_size();
+        if size.width > 0.0 && size.height > 0.0 {
+            self.placement.size = size;
         }
         if let Ok(pos) = state.window.outer_position() {
             self.placement.position = Some((pos.x, pos.y));
@@ -1627,22 +1624,22 @@ impl Shell {
     /// its save **exactly once**, however many ways the same quit arrives — the
     /// user closing the window is immediately followed by the event loop
     /// exiting, and saving twice would mean the second, emptier save wins.
-    fn tutup(&mut self, reason: QuitReason) -> bool {
+    fn close(&mut self, reason: QuitReason) -> bool {
         if self.state_saved {
             return true;
         }
         // Loaded rather than built from scratch: values the application wrote
         // in an earlier run, and has not touched this time, must survive.
         let mut state: SessionState = self.store.as_ref().map(|s| s.load()).unwrap_or_default();
-        self.rekam_geometri();
+        self.record_geometry();
         state.set_placement(self.placement);
 
         let mut ctx = QuitContext::new(reason, state);
         if let Some(f) = self.quit_fn.as_mut() {
             f(&mut ctx);
         }
-        let (state, dibatalkan) = ctx.finish();
-        if dibatalkan {
+        let (state, cancelled) = ctx.finish();
+        if cancelled {
             // Nothing has been written and nothing has been marked done: a
             // later, real quit still gets its turn.
             return false;
@@ -1662,35 +1659,35 @@ impl Shell {
 
     /// Send the a11y tree to the adapter.
     ///
-    /// Split out from [`Shell::gambar`] so it can also be called when assistive
+    /// Split out from [`Shell::draw`] so it can also be called when assistive
     /// technology asks for the initial tree — a moment that does not always
     /// coincide with a frame.
-    fn kirim_a11y(&mut self, penuh: bool) {
+    fn send_a11y(&mut self, full: bool) {
         let Shell {
             state, access_fn, ..
         } = self;
         let Some(state) = state.as_mut() else { return };
         let scale = state.surface.scale_factor();
-        if penuh {
-            let pohon = (access_fn)();
-            state.access.update_full(scale, pohon);
+        if full {
+            let tree = (access_fn)();
+            state.access.update_full(scale, tree);
         } else {
             state.access.update_with(scale, access_fn);
         }
     }
 
-    fn gagal(&mut self, event_loop: &ActiveEventLoop, error: PlatformError) {
+    fn failed(&mut self, event_loop: &ActiveEventLoop, error: PlatformError) {
         if self.error.is_none() {
             self.error = Some(error);
         }
         event_loop.exit();
     }
 
-    fn buat_window(&mut self, event_loop: &ActiveEventLoop) -> Result<(), PlatformError> {
+    fn create_window(&mut self, event_loop: &ActiveEventLoop) -> Result<(), PlatformError> {
         // Session restore happens **before** the window is created: geometry is
         // a window attribute, and applying it afterwards would show the window
         // jumping into place (INTEGRASI-NATIVE §6).
-        self.pulihkan_geometri(event_loop);
+        self.restore_geometry(event_loop);
 
         // Deliberately hidden at first: the accessibility adapter **must** be
         // attached before the window is ever visible (§3.8). The window is
@@ -1738,7 +1735,7 @@ impl Shell {
         // …and only now the rest of the §6 settings: the OS accent is a
         // light/dark **pair**, so reading it before the appearance is known
         // would pick the wrong half of it.
-        self.baca_setelan();
+        self.read_settings();
 
         let PhysicalSize { width, height } = window.inner_size();
         // Input speaks logical points; its DPI divisor is learned here.
@@ -1793,7 +1790,7 @@ impl Shell {
                 eprintln!("silka: the material was not applied — {e}");
             }
         }
-        self.pasang_traffic_light(&window);
+        self.place_traffic_lights(&window);
 
         if self.tray.is_none() {
             if let Some(cfg) = self.tray_config.take() {
@@ -1829,7 +1826,7 @@ impl Shell {
         });
 
         // The first frame: the only frame not triggered by a change.
-        self.minta(Dirty::LAYOUT | Dirty::PAINT);
+        self.ask(Dirty::LAYOUT | Dirty::PAINT);
         Ok(())
     }
 
@@ -1841,29 +1838,29 @@ impl Shell {
     /// candidate window anchors to the caret, §3.8), and a cursor becomes
     /// `set_cursor`. The frame path has one IME request of its own — the
     /// session of a text field the diff removed — and it goes through the same
-    /// [`terapkan_ime`].
-    fn masukan(&mut self, event: InputEvent) {
+    /// [`apply_ime`].
+    fn input(&mut self, event: InputEvent) {
         let Shell {
             input_fn,
             state,
-            ime_aktif,
+            ime_active,
             title_band,
             ..
         } = self;
         let Some(input_fn) = input_fn.as_mut() else {
             return;
         };
-        let hasil = input_fn(&event);
+        let result = input_fn(&event);
 
         if let Some(state) = state.as_ref() {
-            terapkan_ime(&state.window, ime_aktif, hasil.ime);
-            if let Some(cursor) = hasil.cursor {
+            apply_ime(&state.window, ime_active, result.ime);
+            if let Some(cursor) = result.cursor {
                 state.window.set_cursor(cursor_to_winit(cursor));
             }
             // The top band is the titlebar here, so a press nobody claimed in it
             // moves the window, exactly as an AppKit toolbar does.
-            if title_band.is_some_and(|h| !hasil.handled && presses_band(&event, h)) {
-                if hasil.click_count == 2 {
+            if title_band.is_some_and(|h| !result.handled && presses_band(&event, h)) {
+                if result.click_count == 2 {
                     NativeWindow::new(state.window.clone()).titlebar_double_click();
                 } else {
                     // A refused drag leaves the window where it is, which is all
@@ -1873,8 +1870,8 @@ impl Shell {
             }
         }
 
-        if !hasil.dirty.is_empty() {
-            self.minta(hasil.dirty);
+        if !result.dirty.is_empty() {
+            self.ask(result.dirty);
         }
     }
 
@@ -1902,7 +1899,7 @@ impl Shell {
     /// fullscreen, which puts the buttons back where it wants them. Doing this
     /// only once at startup is the classic way to get a custom titlebar that
     /// looks right until the user drags a corner.
-    fn pasang_traffic_light(&self, window: &Window) {
+    fn place_traffic_lights(&self, window: &Window) {
         if let Some(inset) = self.traffic_light_inset {
             set_traffic_light_inset(window, inset);
         }
@@ -1915,7 +1912,7 @@ impl Shell {
         };
         let dirty = f(&activation);
         if !dirty.is_empty() {
-            self.minta(dirty);
+            self.ask(dirty);
         }
     }
 
@@ -1926,7 +1923,7 @@ impl Shell {
         };
         let dirty = f(&activation);
         if !dirty.is_empty() {
-            self.minta(dirty);
+            self.ask(dirty);
         }
     }
 
@@ -1942,7 +1939,7 @@ impl Shell {
         };
         let dirty = f(&key);
         if !dirty.is_empty() {
-            self.minta(dirty);
+            self.ask(dirty);
         }
     }
 
@@ -1953,12 +1950,12 @@ impl Shell {
         };
         let dirty = f(&activation);
         if !dirty.is_empty() {
-            self.minta(dirty);
+            self.ask(dirty);
         }
     }
 
     /// Mark dirty and — only when genuinely needed — wake the vsync source.
-    fn minta(&mut self, dirty: Dirty) {
+    fn ask(&mut self, dirty: Dirty) {
         if self.scheduler.request(dirty) == Wake::Schedule {
             if let Some(state) = self.state.as_ref() {
                 state.vsync.schedule();
@@ -1966,13 +1963,13 @@ impl Shell {
         }
     }
 
-    fn gambar(&mut self) -> Result<(), PlatformError> {
+    fn draw(&mut self) -> Result<(), PlatformError> {
         // The theme the frame is drawn with is the *effective* one — preset and
         // appearance with the OS accent and transparency preference already
         // folded in (§6). Computed here, once, so no caller can accidentally
         // paint with the raw configured theme.
-        let efektif = self.tema_efektif();
-        let setelan = self.settings;
+        let effective = self.effective_theme();
+        let settings = self.settings;
         let Shell {
             state,
             scheduler,
@@ -1981,7 +1978,7 @@ impl Shell {
             images,
             started,
             logger,
-            ime_aktif,
+            ime_active,
             ..
         } = self;
         let Some(state) = state.as_mut() else {
@@ -2000,7 +1997,7 @@ impl Shell {
         // the window outlives every pointer read from it.
         let native = NativeWindow::new(state.window.clone());
         let ctx = FrameContext {
-            theme: &efektif,
+            theme: &effective,
             size: state.surface.logical_size(),
             scale_factor: state.surface.scale_factor(),
             frame: start.index(),
@@ -2009,13 +2006,13 @@ impl Shell {
             animate: &animate,
             ime: Some(&ime),
             native: Some(&native),
-            settings: setelan,
+            settings,
         };
         let scene = (scene_fn)(&ctx);
 
         // A frame can prune the focus of a node its own diff removed; when that
         // node owned the IME session, this is the only chance to turn it off.
-        terapkan_ime(&state.window, ime_aktif, ime.get());
+        apply_ime(&state.window, ime_active, ime.get());
 
         // The boundary between our work and the swapchain queue. Without this
         // marker, time spent waiting for vsync would be recorded as a "slow
@@ -2027,27 +2024,27 @@ impl Shell {
         state.window.pre_present_notify();
         // Both atlases are borrowed ONLY while drawing — the scene closure is
         // already done with them, so there are never two borrowers at once.
-        let hasil = match (glyphs.as_ref(), images.as_ref()) {
+        let result = match (glyphs.as_ref(), images.as_ref()) {
             (Some(g), Some(i)) => {
-                let mut teks = g.borrow_mut();
-                let mut gambar = i.borrow_mut();
+                let mut text = g.borrow_mut();
+                let mut draw = i.borrow_mut();
                 state
                     .surface
-                    .render_with_sources(&state.gpu, &scene, &mut *teks, &mut *gambar)
+                    .render_with_sources(&state.gpu, &scene, &mut *text, &mut *draw)
             }
             (Some(g), None) => {
-                let mut teks = g.borrow_mut();
+                let mut text = g.borrow_mut();
                 state
                     .surface
-                    .render_with_glyphs(&state.gpu, &scene, &mut *teks)
+                    .render_with_glyphs(&state.gpu, &scene, &mut *text)
             }
             (None, Some(i)) => {
-                let mut gambar = i.borrow_mut();
+                let mut draw = i.borrow_mut();
                 state.surface.render_with_sources(
                     &state.gpu,
                     &scene,
                     &mut silka_paint::NoGlyphs,
-                    &mut *gambar,
+                    &mut *draw,
                 )
             }
             (None, None) => state.surface.render(&state.gpu, &scene),
@@ -2058,7 +2055,7 @@ impl Shell {
         let timing = scheduler.end_frame(
             start,
             Instant::now(),
-            matches!(hasil, Ok(FrameOutcome::Presented)),
+            matches!(result, Ok(FrameOutcome::Presented)),
         );
 
         // Measurement always runs. Printing is on by default in debug builds,
@@ -2081,7 +2078,7 @@ impl Shell {
         // vsync. macOS promises `WindowEvent::Occluded(false)` once a covered
         // window is visible, so there an occluded one sleeps until then. No
         // other platform makes that promise, and sleeping would freeze it.
-        let parked = cfg!(target_os = "macos") && matches!(hasil, Ok(FrameOutcome::Occluded));
+        let parked = cfg!(target_os = "macos") && matches!(result, Ok(FrameOutcome::Occluded));
         if !timing.presented {
             if parked {
                 scheduler.set_visible(false);
@@ -2091,14 +2088,14 @@ impl Shell {
             }
         }
 
-        hasil?;
+        result?;
 
         // The a11y tree is rebuilt after the frame, from that same frame's
         // geometry — and **only** if assistive technology is listening.
-        self.kirim_a11y(false);
+        self.send_a11y(false);
 
         if animate.get() {
-            self.minta(Dirty::ANIMATION);
+            self.ask(Dirty::ANIMATION);
         }
 
         // No work left → stop the clock. This is what makes idle truly idle,
@@ -2112,12 +2109,12 @@ impl Shell {
     }
 
     /// Change window visibility (occlusion/minimize) without wasted drawing.
-    fn set_terlihat(&mut self, terlihat: bool) {
-        if self.scheduler.set_visible(terlihat) == Wake::Schedule {
+    fn set_shown(&mut self, visible: bool) {
+        if self.scheduler.set_visible(visible) == Wake::Schedule {
             if let Some(state) = self.state.as_ref() {
                 state.vsync.schedule();
             }
-        } else if !terlihat {
+        } else if !visible {
             if let Some(state) = self.state.as_ref() {
                 state.vsync.idle();
             }
@@ -2145,29 +2142,29 @@ impl ApplicationHandler<ShellEvent> for Shell {
             // A background task delivered something (§9.6). The payload is
             // already in the channel; one frame is all that is needed, and
             // `AppRuntime::frame` applies it before it drains the dirty scopes.
-            ShellEvent::Wake => return self.minta(Dirty::LAYOUT | Dirty::PAINT),
+            ShellEvent::Wake => return self.ask(Dirty::LAYOUT | Dirty::PAINT),
         };
-        let cocok = self
+        let matches = self
             .state
             .as_ref()
             .is_some_and(|s| s.window.id() == event.window_id());
-        if !cocok {
+        if !matches {
             return;
         }
-        let hasil = match self.state.as_mut() {
+        let result = match self.state.as_mut() {
             Some(state) => state.access.handle(&event),
             None => return,
         };
-        match hasil {
+        match result {
             // A screen reader was just switched on: it has no history at all,
             // so what we send must be the complete tree.
-            AccessOutcome::NeedsFullTree => self.kirim_a11y(true),
+            AccessOutcome::NeedsFullTree => self.send_a11y(true),
             AccessOutcome::Action(request) => {
                 if let Some(f) = self.access_action_fn.as_mut() {
                     f(request);
                     // An action from assistive technology is input just like a
                     // mouse click: whatever it changes must be drawn.
-                    self.minta(Dirty::PAINT);
+                    self.ask(Dirty::PAINT);
                 }
             }
             AccessOutcome::Idle => {}
@@ -2183,8 +2180,8 @@ impl ApplicationHandler<ShellEvent> for Shell {
         if self.state.is_some() {
             return;
         }
-        if let Err(e) = self.buat_window(event_loop) {
-            self.gagal(event_loop, e);
+        if let Err(e) = self.create_window(event_loop) {
+            self.failed(event_loop, e);
         }
     }
 
@@ -2193,10 +2190,10 @@ impl ApplicationHandler<ShellEvent> for Shell {
     ///
     /// This is the last line of defence for session state — and the only one
     /// on the paths that never produce a `CloseRequested`. Saving is idempotent
-    /// ([`Shell::tutup`]), so arriving here after a normal window close costs
+    /// ([`Shell::close`]), so arriving here after a normal window close costs
     /// nothing.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        let _ = self.tutup(QuitReason::Exiting);
+        let _ = self.close(QuitReason::Exiting);
     }
 
     fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
@@ -2211,18 +2208,18 @@ impl ApplicationHandler<ShellEvent> for Shell {
         window_id: WindowId,
         event: WindowEvent,
     ) {
-        let cocok = self
+        let matches = self
             .state
             .as_ref()
             .is_some_and(|s| s.window.id() == window_id);
-        if !cocok {
+        if !matches {
             return;
         }
 
         // The escape hatch gets first refusal (INTEGRASI-NATIVE §8): the
         // application sees the raw event before the framework acts on it, and
         // may keep it.
-        let alur = self.hook_native(&event);
+        let flow = self.hook_native(&event);
 
         // The a11y adapter sees the event next — even when the hook consumed
         // it. It only *observes* window focus and geometry; dropping it there
@@ -2234,7 +2231,7 @@ impl ApplicationHandler<ShellEvent> for Shell {
             state.access.process_event(&window, &event);
         }
 
-        if alur.is_consumed() {
+        if flow.is_consumed() {
             return;
         }
 
@@ -2242,14 +2239,14 @@ impl ApplicationHandler<ShellEvent> for Shell {
             // The one moment state can still be saved (§6). A handler may
             // refuse — an unsaved document — and then the window simply stays.
             WindowEvent::CloseRequested => {
-                if self.tutup(QuitReason::CloseRequested) {
+                if self.close(QuitReason::CloseRequested) {
                     event_loop.exit();
                 }
             }
 
             // Where the window is now, remembered while it is still true: at
             // quit time the window may be minimized and reporting nonsense.
-            WindowEvent::Moved(_) => self.rekam_geometri(),
+            WindowEvent::Moved(_) => self.record_geometry(),
 
             WindowEvent::Resized(PhysicalSize { width, height }) => {
                 if let Some(state) = self.state.as_mut() {
@@ -2258,19 +2255,19 @@ impl ApplicationHandler<ShellEvent> for Shell {
                 // A minimized window arrives as a 0×0 size. Without this, an
                 // animation that keeps asking for the next frame would spin
                 // forever drawing into an undrawable surface.
-                let bisa_digambar = self
+                let drawable = self
                     .state
                     .as_ref()
                     .is_some_and(|s| s.surface.geometry().is_renderable());
-                self.set_terlihat(bisa_digambar);
-                if bisa_digambar {
-                    self.rekam_geometri();
+                self.set_shown(drawable);
+                if drawable {
+                    self.record_geometry();
                     // AppKit moved the traffic lights back during its own
                     // titlebar relayout; put them where the application asked.
                     if let Some(window) = self.state.as_ref().map(|s| s.window.clone()) {
-                        self.pasang_traffic_light(&window);
+                        self.place_traffic_lights(&window);
                     }
-                    self.minta(Dirty::SURFACE | Dirty::LAYOUT);
+                    self.ask(Dirty::SURFACE | Dirty::LAYOUT);
                 }
             }
 
@@ -2284,33 +2281,33 @@ impl ApplicationHandler<ShellEvent> for Shell {
                 // A new monitor may refresh at a different rate — the old
                 // estimate is void.
                 self.scheduler.reset_vsync_estimate();
-                self.minta(Dirty::SURFACE | Dirty::LAYOUT);
+                self.ask(Dirty::SURFACE | Dirty::LAYOUT);
             }
 
             WindowEvent::ThemeChanged(theme) => {
-                if let Some(baru) = crate::appearance::apply_system_appearance(
+                if let Some(new) = crate::appearance::apply_system_appearance(
                     self.theme,
                     self.appearance_source,
                     appearance_from_winit(theme),
                 ) {
-                    self.theme = baru;
-                    self.minta(Dirty::THEME);
+                    self.theme = new;
+                    self.ask(Dirty::THEME);
                 }
                 // The accent is a light/dark pair, so it moves *with* the
                 // appearance even when the user changed nothing else (§6).
-                self.segarkan_setelan();
+                self.refresh_settings();
             }
 
             // The window is fully covered: do not burn GPU on pixels nobody
             // will ever see.
-            WindowEvent::Occluded(occluded) => self.set_terlihat(!occluded),
+            WindowEvent::Occluded(occluded) => self.set_shown(!occluded),
 
             // -- input (INTEGRASI-NATIVE §3) ---------------------------------
             WindowEvent::ModifiersChanged(modifiers) => self.input.modifiers_changed(modifiers),
 
             WindowEvent::CursorMoved { position, .. } => {
                 let e = self.input.cursor_moved(position);
-                self.masukan(e);
+                self.input(e);
             }
 
             // `CursorEntered` carries no coordinates; the useful `Enter` is
@@ -2319,30 +2316,30 @@ impl ApplicationHandler<ShellEvent> for Shell {
 
             WindowEvent::CursorLeft { .. } => {
                 if let Some(e) = self.input.cursor_left() {
-                    self.masukan(e);
+                    self.input(e);
                 }
             }
 
             WindowEvent::MouseInput { state, button, .. } => {
                 if let Some(e) = self.input.mouse_input(state, button) {
-                    self.masukan(e);
+                    self.input(e);
                 }
             }
 
             WindowEvent::MouseWheel { delta, phase, .. } => {
                 if let Some(e) = self.input.mouse_wheel(delta, phase) {
-                    self.masukan(e);
+                    self.input(e);
                 }
             }
 
             WindowEvent::KeyboardInput { event, .. } => {
                 let e = self.input.keyboard_input(&event);
-                self.masukan(e);
+                self.input(e);
             }
 
             WindowEvent::Ime(ime) => {
                 let e = self.input.ime(ime);
-                self.masukan(e);
+                self.input(e);
             }
 
             // The window lost focus: an in-flight interaction is **cancelled**,
@@ -2350,7 +2347,7 @@ impl ApplicationHandler<ShellEvent> for Shell {
             // not produce a click.
             WindowEvent::Focused(false) => {
                 if let Some(e) = self.input.cancel() {
-                    self.masukan(e);
+                    self.input(e);
                 }
             }
 
@@ -2358,11 +2355,11 @@ impl ApplicationHandler<ShellEvent> for Shell {
             // accent or the reduce-motion switch has just changed. Re-reading
             // here is what makes those settings live without a single timer
             // (§6, §3.5).
-            WindowEvent::Focused(true) => self.segarkan_setelan(),
+            WindowEvent::Focused(true) => self.refresh_settings(),
 
             WindowEvent::RedrawRequested => {
-                if let Err(e) = self.gambar() {
-                    self.gagal(event_loop, e);
+                if let Err(e) = self.draw() {
+                    self.failed(event_loop, e);
                 }
             }
 
@@ -2403,7 +2400,7 @@ pub fn default_clear_color(theme: &Theme) -> Color {
 fn frame_log_every(default: u64) -> u64 {
     use std::sync::OnceLock;
     static EVERY: OnceLock<Option<u64>> = OnceLock::new();
-    let dari_env = *EVERY.get_or_init(|| {
+    let from_env = *EVERY.get_or_init(|| {
         let v = std::env::var("SILKA_FRAME_LOG").ok()?;
         let v = v.trim().to_ascii_lowercase();
         match v.as_str() {
@@ -2411,7 +2408,7 @@ fn frame_log_every(default: u64) -> u64 {
             _ => v.parse::<u64>().ok().filter(|n| *n > 0),
         }
     });
-    dari_env.unwrap_or(default)
+    from_env.unwrap_or(default)
 }
 
 /// Whether frame timings are printed to stderr this run.
@@ -2465,13 +2462,13 @@ mod tests {
     /// A fake atlas source — enough to prove the path is wired up, without
     /// dragging the text stack into the shell tests.
     #[derive(Default)]
-    struct AtlasPalsu {
-        diminta: std::cell::Cell<u32>,
+    struct FakeAtlas {
+        requested: std::cell::Cell<u32>,
     }
 
-    impl GlyphSource for AtlasPalsu {
+    impl GlyphSource for FakeAtlas {
         fn atlas_size(&self, _format: silka_paint::GlyphFormat) -> u32 {
-            self.diminta.set(self.diminta.get() + 1);
+            self.requested.set(self.requested.get() + 1);
             0
         }
 
@@ -2524,67 +2521,67 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_glyphs_window_tetap_bisa_dibangun() {
+    fn without_glyphs_a_window_can_still_be_built() {
         // An application without text pays nothing: no atlas source, and the
         // plain `render` path is used.
-        assert!(window("Tanpa teks").glyphs.is_none());
+        assert!(window("Without text").glyphs.is_none());
         // Nor does one without images.
-        assert!(window("Tanpa gambar").images.is_none());
+        assert!(window("Without images").images.is_none());
     }
 
     #[test]
-    fn sumber_gambar_terpasang_lewat_method_chaining() {
+    fn the_image_source_is_attached_through_method_chaining() {
         // The image atlas travels the same way the glyph atlas does: shared, not
         // copied, so the bitmap a scene closure inserts is the one the backend
         // uploads on the very same frame.
         let atlas = Rc::new(RefCell::new(silka_paint::ImageAtlas::new()));
-        let config = window("Dengan gambar").images(atlas.clone());
-        let terpasang = config.images.expect("sumber gambar tersimpan");
+        let config = window("With images").images(atlas.clone());
+        let installed = config.images.expect("the image source is stored");
         assert!(Rc::ptr_eq(
             &(atlas as Rc<RefCell<dyn ImageSource>>),
-            &terpasang
+            &installed
         ));
     }
 
     #[test]
-    fn sumber_atlas_terpasang_lewat_method_chaining() {
-        let atlas = Rc::new(RefCell::new(AtlasPalsu::default()));
-        let config = window("Dengan teks").glyphs(atlas.clone());
-        let terpasang = config.glyphs.expect("sumber atlas tersimpan");
+    fn the_atlas_source_is_attached_through_method_chaining() {
+        let atlas = Rc::new(RefCell::new(FakeAtlas::default()));
+        let config = window("With text").glyphs(atlas.clone());
+        let installed = config.glyphs.expect("the atlas source is stored");
         // The same object, not a copy: the atlas the scene closure fills is
         // exactly the one the backend reads.
         assert!(Rc::ptr_eq(
             &(atlas as Rc<RefCell<dyn GlyphSource>>),
-            &terpasang
+            &installed
         ));
     }
 
     #[test]
-    fn pohon_a11y_bawaan_menyebut_judul_window() {
-        let mut bangun = pohon_window_saja("Laporan".into());
-        let a11y = bangun();
-        assert_eq!(a11y.len(), 1, "hanya node window");
-        let root = a11y.get(a11y.root()).expect("akar selalu ada");
+    fn the_default_a11y_tree_names_the_window_title() {
+        let mut build = window_only_tree("Report".into());
+        let a11y = build();
+        assert_eq!(a11y.len(), 1, "only the window node");
+        let root = a11y.get(a11y.root()).expect("the root always exists");
         assert_eq!(root.node.role, AccessRole::Window);
         assert_eq!(
             root.node.label.as_deref(),
-            Some("Laporan"),
-            "screen reader harus bisa menyebut nama aplikasinya"
+            Some("Report"),
+            "a screen reader must be able to say the application's name"
         );
         assert_eq!(a11y.focus(), a11y.root());
     }
 
     #[test]
-    fn on_access_menggantikan_pohon_bawaan() {
-        let c = window("Uji").on_access(|| RenderTree::new().access_tree(None));
+    fn on_access_replaces_the_default_tree() {
+        let c = window("Test").on_access(|| RenderTree::new().access_tree(None));
         assert!(c.access_fn.is_some());
-        assert!(window("Uji").access_fn.is_none());
+        assert!(window("Test").access_fn.is_none());
     }
 
     #[test]
-    fn nilai_bawaan_window_masuk_akal() {
-        let c = window("Uji");
-        assert_eq!(c.title, "Uji");
+    fn the_window_defaults_make_sense() {
+        let c = window("Test");
+        assert_eq!(c.title, "Test");
         assert_eq!(c.size, Size::new(1024.0, 720.0));
         assert!(c.resizable);
         assert_eq!(c.appearance_source, AppearanceSource::System);
@@ -2593,37 +2590,37 @@ mod tests {
     }
 
     #[test]
-    fn chaining_mengubah_hanya_yang_disebut() {
-        let c = window("Uji").size(800.0, 600.0).min_size(320.0, 240.0);
+    fn chaining_changes_only_what_is_named() {
+        let c = window("Test").size(800.0, 600.0).min_size(320.0, 240.0);
         assert_eq!(c.size, Size::new(800.0, 600.0));
         assert_eq!(c.min_size, Some(Size::new(320.0, 240.0)));
         assert!(c.resizable);
     }
 
     #[test]
-    fn menyetel_theme_mengunci_appearance() {
-        let c = window("Uji").theme(Theme::tailwind(Appearance::Dark));
+    fn setting_the_theme_locks_the_appearance() {
+        let c = window("Test").theme(Theme::tailwind(Appearance::Dark));
         assert_eq!(c.appearance_source, AppearanceSource::Locked);
         assert_eq!(c.theme.appearance, Appearance::Dark);
     }
 
     #[test]
-    fn follow_system_membuka_kunci_lagi() {
-        let c = window("Uji")
+    fn follow_system_unlocks_it_again() {
+        let c = window("Test")
             .appearance(Appearance::Dark)
             .follow_system_appearance();
         assert_eq!(c.appearance_source, AppearanceSource::System);
     }
 
     #[test]
-    fn ganti_preset_tidak_mengunci_appearance() {
-        let c = window("Uji").preset(Preset::Tailwind);
+    fn switching_presets_does_not_lock_the_appearance() {
+        let c = window("Test").preset(Preset::Tailwind);
         assert_eq!(c.theme.preset, Preset::Tailwind);
         assert_eq!(c.appearance_source, AppearanceSource::System);
     }
 
     #[test]
-    fn clear_color_bawaan_adalah_token_background() {
+    fn the_default_clear_color_is_the_background_token() {
         for theme in [
             Theme::cupertino(Appearance::Light),
             Theme::cupertino(Appearance::Dark),
@@ -2635,7 +2632,7 @@ mod tests {
     }
 
     #[test]
-    fn scene_bawaan_memakai_token_background() {
+    fn the_default_scene_uses_the_background_token() {
         let theme = Theme::cupertino(Appearance::Dark);
         let animate = Cell::new(false);
         let ctx = FrameContext {
@@ -2653,15 +2650,15 @@ mod tests {
             native: None,
             settings: SystemSettings::DEFAULT,
         };
-        let scene = latar_dari_token(&ctx);
+        let scene = background_from_token(&ctx);
         assert_eq!(scene.clear_color(), theme.color.background);
         assert!(scene.is_empty());
     }
 
     #[test]
-    fn on_frame_menggantikan_scene_bawaan() {
-        let mut c = window("Uji").on_frame(|ctx| Scene::new(ctx.theme().color.accent));
-        let f = c.scene_fn.as_mut().expect("scene_fn terpasang");
+    fn on_frame_replaces_the_default_scene() {
+        let mut c = window("Test").on_frame(|ctx| Scene::new(ctx.theme().color.accent));
+        let f = c.scene_fn.as_mut().expect("scene_fn is attached");
         let theme = Theme::tailwind(Appearance::Light);
         let animate = Cell::new(false);
         let ctx = FrameContext {
@@ -2687,33 +2684,33 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_on_input_event_tidak_ke_mana_mana() {
+    fn without_on_input_events_go_nowhere() {
         // A window with no input handler is still valid — it simply never gets
         // woken by input.
-        assert!(window("Uji").input_fn.is_none());
+        assert!(window("Test").input_fn.is_none());
     }
 
     #[test]
-    fn on_input_menerima_event_dan_hasilnya_dipakai() {
+    fn on_input_receives_events_and_its_result_is_used() {
         use silka_core::input::{Event, PointerEvent, PointerPhase};
         use silka_paint::Point;
 
-        let mut c = window("Uji").on_input(|event| {
-            let mut hasil = InputResponse::default();
+        let mut c = window("Test").on_input(|event| {
+            let mut result = InputResponse::default();
             if matches!(event, Event::Pointer(_)) {
-                hasil.dirty |= Dirty::PAINT;
-                hasil.handled = true;
+                result.dirty |= Dirty::PAINT;
+                result.handled = true;
             }
-            hasil
+            result
         });
-        let f = c.input_fn.as_mut().expect("input_fn terpasang");
-        let hasil = f(&Event::Pointer(PointerEvent::new(
+        let f = c.input_fn.as_mut().expect("input_fn is attached");
+        let result = f(&Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
             Point::new(4.0, 8.0),
             Duration::ZERO,
         )));
-        assert!(hasil.handled);
-        assert!(hasil.dirty.contains(Dirty::PAINT));
+        assert!(result.handled);
+        assert!(result.dirty.contains(Dirty::PAINT));
     }
 
     /// A skeleton [`FrameContext`] for tests — the only part of a frame that
@@ -2734,7 +2731,7 @@ mod tests {
     }
 
     /// [`frame_ctx`] with the OS settings of the day (INTEGRASI-NATIVE §6).
-    fn frame_ctx_dengan<'a>(
+    fn frame_ctx_with<'a>(
         theme: &'a Theme,
         animate: &'a Cell<bool>,
         settings: SystemSettings,
@@ -2746,20 +2743,20 @@ mod tests {
     }
 
     #[test]
-    fn run_app_menyusun_scene_dari_siklus_hidup_bukan_dari_tangan() {
+    fn run_app_builds_the_scene_from_the_lifecycle_not_by_hand() {
         use silka_core::app::component;
         use silka_core::signals::{use_signal, Signal};
         use silka_core::view::{column, fixed};
         use silka_paint::Command;
         use std::rc::Rc;
 
-        let pegangan: Rc<Cell<Option<Signal<i32>>>> = Rc::default();
-        let simpan = pegangan.clone();
+        let handle: Rc<Cell<Option<Signal<i32>>>> = Rc::default();
+        let save = handle.clone();
 
-        let mut c = sambungkan_app(window("Uji"), move |_cx| {
+        let mut c = connect_app(window("Test"), move |_cx| {
             let count = use_signal(|| 0i32);
-            simpan.set(Some(count));
-            column([component("angka", move |_| {
+            save.set(Some(count));
+            column([component("number", move |_| {
                 fixed(40.0, 20.0 + count.get() as f32 * 10.0)
                     .background(silka_paint::Color::WHITE)
                     .into()
@@ -2770,12 +2767,12 @@ mod tests {
         let theme = Theme::cupertino(Appearance::Dark);
         let animate = Cell::new(false);
         let ctx = frame_ctx(&theme, &animate);
-        let f = c.scene_fn.as_mut().expect("run_app memasang scene_fn");
+        let f = c.scene_fn.as_mut().expect("run_app attaches scene_fn");
 
         // First frame: the scene comes from the render tree's paint pass.
         let scene = f(&ctx);
         assert_eq!(scene.clear_color(), theme.color.background);
-        let tinggi: Vec<f32> = scene
+        let height: Vec<f32> = scene
             .commands()
             .iter()
             .filter_map(|c| match c {
@@ -2783,16 +2780,16 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(tinggi, vec![20.0]);
+        assert_eq!(height, vec![20.0]);
         assert!(
             !animate.get(),
-            "tanpa perubahan signal, window kembali idle"
+            "with no signal change, the window goes back to idle"
         );
 
         // A signal change → the next frame carries a different scene.
-        pegangan.get().unwrap().set(2);
+        handle.get().unwrap().set(2);
         let scene = f(&ctx);
-        let tinggi: Vec<f32> = scene
+        let height: Vec<f32> = scene
             .commands()
             .iter()
             .filter_map(|c| match c {
@@ -2800,38 +2797,38 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(tinggi, vec![40.0]);
+        assert_eq!(height, vec![40.0]);
         assert!(!animate.get());
     }
 
     #[test]
-    fn run_app_menyambungkan_input_dan_a11y_ke_pohon_yang_sama() {
+    fn run_app_wires_input_and_a11y_to_the_same_tree() {
         use silka_core::app::component;
         use silka_core::input::{Event, PointerButton, PointerEvent, PointerPhase};
         use silka_core::view::{fixed, interactive};
         use silka_paint::Point;
 
-        let mut c = sambungkan_app(window("Uji"), |_cx| {
-            component("tombol", |_| {
-                interactive(fixed(120.0, 44.0)).label("Simpan").into()
+        let mut c = connect_app(window("Test"), |_cx| {
+            component("button", |_| {
+                interactive(fixed(120.0, 44.0)).label("Save").into()
             })
         });
 
         let theme = Theme::cupertino(Appearance::Light);
         let animate = Cell::new(false);
         let ctx = frame_ctx(&theme, &animate);
-        let _ = c.scene_fn.as_mut().expect("scene_fn terpasang")(&ctx);
+        let _ = c.scene_fn.as_mut().expect("scene_fn is attached")(&ctx);
 
         // a11y reads the tree that was just laid out, not an empty one.
-        let pohon = c.access_fn.as_mut().expect("access_fn terpasang")();
-        assert!(pohon.find_label("Simpan").is_some(), "{}", pohon.dump());
+        let tree = c.access_fn.as_mut().expect("access_fn is attached")();
+        assert!(tree.find_label("Save").is_some(), "{}", tree.dump());
 
         // Input flows into the same tree and schedules a frame.
-        let tekan = PointerEvent::new(PointerPhase::Down, Point::new(20.0, 20.0), Duration::ZERO)
+        let press = PointerEvent::new(PointerPhase::Down, Point::new(20.0, 20.0), Duration::ZERO)
             .button(PointerButton::Primary);
-        let hasil = c.input_fn.as_mut().expect("input_fn terpasang")(&Event::Pointer(tekan));
-        assert!(hasil.handled);
-        assert!(!hasil.dirty.is_empty());
+        let result = c.input_fn.as_mut().expect("input_fn is attached")(&Event::Pointer(press));
+        assert!(result.handled);
+        assert!(!result.dirty.is_empty());
     }
 
     /// Runs one frame of a connected window under the window theme `theme`.
@@ -2887,7 +2884,7 @@ mod tests {
     #[test]
     fn switching_the_appearance_keeps_a_custom_accent() {
         let accent = Color::hex(0x7C3AED);
-        let light = tema_efektif(
+        let light = effective_theme(
             Theme::cupertino(Appearance::Light),
             SystemSettings::DEFAULT,
             AccentSource::Custom(accent),
@@ -3001,51 +2998,54 @@ mod tests {
     }
 
     #[test]
-    fn run_app_menitipkan_theme_sebagai_signal() {
+    fn run_app_provides_the_theme_as_a_signal() {
         use silka_core::signals::Signal;
         use silka_core::view::fixed;
         use std::cell::RefCell;
         use std::rc::Rc;
 
-        let terbaca: Rc<RefCell<Vec<Appearance>>> = Rc::default();
-        let catat = terbaca.clone();
+        let readable: Rc<RefCell<Vec<Appearance>>> = Rc::default();
+        let note_down = readable.clone();
 
-        let mut c = sambungkan_app(window("Uji").appearance(Appearance::Light), move |cx| {
+        let mut c = connect_app(window("Test").appearance(Appearance::Light), move |cx| {
             let theme: Signal<Theme> = cx.expect_env();
-            catat.borrow_mut().push(theme.get().appearance);
+            note_down.borrow_mut().push(theme.get().appearance);
             fixed(10.0, 10.0).into()
         });
 
         let animate = Cell::new(false);
-        let terang = Theme::cupertino(Appearance::Light);
-        let f = c.scene_fn.as_mut().expect("scene_fn terpasang");
-        let _ = f(&frame_ctx(&terang, &animate));
-        assert_eq!(*terbaca.borrow(), vec![Appearance::Light]);
+        let light = Theme::cupertino(Appearance::Light);
+        let f = c.scene_fn.as_mut().expect("scene_fn is attached");
+        let _ = f(&frame_ctx(&light, &animate));
+        assert_eq!(*readable.borrow(), vec![Appearance::Light]);
 
         // OS dark mode changes → the theme signal is written → the components
         // that read it are rebuilt, all within the same frame.
-        let gelap = Theme::cupertino(Appearance::Dark);
-        let scene = f(&frame_ctx(&gelap, &animate));
-        assert_eq!(*terbaca.borrow(), vec![Appearance::Light, Appearance::Dark]);
-        assert_eq!(scene.clear_color(), gelap.color.background);
+        let dark = Theme::cupertino(Appearance::Dark);
+        let scene = f(&frame_ctx(&dark, &animate));
+        assert_eq!(
+            *readable.borrow(),
+            vec![Appearance::Light, Appearance::Dark]
+        );
+        assert_eq!(scene.clear_color(), dark.color.background);
         assert!(
             !animate.get(),
-            "theme yang sudah diterapkan tidak menyisakan kerja"
+            "a theme that is already applied leaves no work behind"
         );
     }
 
     #[test]
-    fn tanpa_hook_native_aplikasi_tidak_membayar_apa_apa() {
+    fn without_a_native_hook_an_application_pays_nothing() {
         // The escape hatch is opt-in: an application that never asks for it
         // does not even get a `NativeWindow` built (INTEGRASI-NATIVE §8).
-        let c = window("Uji");
+        let c = window("Test");
         assert!(c.native_ready_fn.is_none());
         assert!(c.native_event_fn.is_none());
     }
 
     #[test]
-    fn hook_native_terpasang_lewat_method_chaining() {
-        let c = window("Uji")
+    fn the_native_hook_is_attached_through_method_chaining() {
+        let c = window("Test")
             .on_native_ready(|_| {})
             .on_native_event(|_| NativeFlow::Continue);
         assert!(c.native_ready_fn.is_some());
@@ -3053,7 +3053,7 @@ mod tests {
     }
 
     #[test]
-    fn frame_headless_tidak_punya_window_native() {
+    fn a_headless_frame_has_no_native_window() {
         // A test must never be able to reach a window that does not exist —
         // hence `Option`, not a stub (§9.5).
         let theme = Theme::cupertino(Appearance::Light);
@@ -3063,8 +3063,8 @@ mod tests {
     }
 
     #[test]
-    fn nilai_bawaan_lifecycle_masuk_akal() {
-        let c = window("Uji");
+    fn the_lifecycle_defaults_make_sense() {
+        let c = window("Test");
         // The OS accent is followed by default — an app that wants its own
         // brand has to say so, which is the way round that makes the *silent*
         // choice the native-looking one (§6).
@@ -3078,37 +3078,37 @@ mod tests {
     }
 
     #[test]
-    fn sumber_aksen_diatur_lewat_method_chaining() {
-        assert_eq!(window("Uji").preset_accent().accent, AccentSource::Preset);
+    fn the_accent_source_is_set_through_method_chaining() {
+        assert_eq!(window("Test").preset_accent().accent, AccentSource::Preset);
         assert_eq!(
-            window("Uji").accent(Color::hex(0x7C3AED)).accent,
+            window("Test").accent(Color::hex(0x7C3AED)).accent,
             AccentSource::Custom(Color::hex(0x7C3AED))
         );
         assert_eq!(
-            window("Uji").preset_accent().follow_system_accent().accent,
+            window("Test").preset_accent().follow_system_accent().accent,
             AccentSource::System
         );
     }
 
     #[test]
-    fn setelan_yang_dipatok_menggantikan_pembacaan_os() {
-        let dipatok = SystemSettings {
+    fn pinned_settings_replace_reading_the_os() {
+        let pinned = SystemSettings {
             motion: silka_core::animation::Motion::Reduced,
             ..SystemSettings::DEFAULT
         };
-        let c = window("Cuplikan").system_settings(dipatok);
-        assert_eq!(c.settings, Some(dipatok));
+        let c = window("Snapshot").system_settings(pinned);
+        assert_eq!(c.settings, Some(pinned));
     }
 
     #[test]
-    fn theme_frame_memakai_aksen_os() {
+    fn the_frame_theme_uses_the_os_accent() {
         // The whole §6 accent path in one line: what the OS reported must be
         // what the frame is painted with.
         let settings = SystemSettings {
             accent: Some(Color::hex(0xFF375F)),
             ..SystemSettings::DEFAULT
         };
-        let t = tema_efektif(
+        let t = effective_theme(
             Theme::cupertino(Appearance::Dark),
             settings,
             AccentSource::System,
@@ -3118,15 +3118,18 @@ mod tests {
     }
 
     #[test]
-    fn aplikasi_bermerek_tidak_ikut_berubah_dengan_aksen_os() {
+    fn a_branded_application_does_not_follow_the_os_accent() {
         let settings = SystemSettings {
             accent: Some(Color::hex(0xFF375F)),
             ..SystemSettings::DEFAULT
         };
-        let asal = Theme::tailwind(Appearance::Light);
-        assert_eq!(tema_efektif(asal, settings, AccentSource::Preset), asal);
+        let origin = Theme::tailwind(Appearance::Light);
         assert_eq!(
-            tema_efektif(asal, settings, AccentSource::Custom(Color::hex(0x7C3AED)))
+            effective_theme(origin, settings, AccentSource::Preset),
+            origin
+        );
+        assert_eq!(
+            effective_theme(origin, settings, AccentSource::Custom(Color::hex(0x7C3AED)))
                 .color
                 .accent,
             Color::hex(0x7C3AED)
@@ -3134,29 +3137,29 @@ mod tests {
     }
 
     #[test]
-    fn reduce_transparency_sampai_ke_theme_frame() {
+    fn reduce_transparency_reaches_the_frame_theme() {
         let settings = SystemSettings {
             transparency: silka_theme::Transparency::Reduced,
             ..SystemSettings::DEFAULT
         };
-        let t = tema_efektif(
+        let t = effective_theme(
             Theme::cupertino(Appearance::Dark),
             settings,
             AccentSource::System,
         );
         assert_eq!(
             t.color.surface_hover.a, 1.0,
-            "tidak boleh tersisa tembus pandang"
+            "nothing translucent may remain"
         );
     }
 
     #[test]
-    fn setelan_bawaan_tidak_menyentuh_theme_sama_sekali() {
+    fn default_settings_do_not_touch_the_theme_at_all() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 assert_eq!(
-                    tema_efektif(t, SystemSettings::DEFAULT, AccentSource::System),
+                    effective_theme(t, SystemSettings::DEFAULT, AccentSource::System),
                     t
                 );
             }
@@ -3164,45 +3167,45 @@ mod tests {
     }
 
     #[test]
-    fn reduced_motion_os_sampai_ke_tick_yang_dilihat_widget() {
+    fn os_reduced_motion_reaches_the_tick_widgets_see() {
         use silka_core::animation::Motion;
         use silka_core::view::fixed;
         use std::rc::Rc;
 
         // The whole chain: the OS setting → `FrameContext::motion` →
         // `AppRuntime::set_motion` → the `Tick` every animated widget reads.
-        let terlihat: Rc<Cell<Option<Motion>>> = Rc::default();
-        let catat = terlihat.clone();
-        let mut c = sambungkan_app_with(
-            window("Uji"),
+        let visible: Rc<Cell<Option<Motion>>> = Rc::default();
+        let note_down = visible.clone();
+        let mut c = connect_app_with(
+            window("Test"),
             |_cx| fixed(40.0, 20.0).into(),
             move |_tree, tick| {
-                catat.set(Some(tick.motion()));
+                note_down.set(Some(tick.motion()));
                 Dirty::NONE
             },
         );
 
         let theme = Theme::cupertino(Appearance::Light);
         let animate = Cell::new(false);
-        let f = c.scene_fn.as_mut().expect("scene_fn terpasang");
+        let f = c.scene_fn.as_mut().expect("scene_fn is attached");
 
-        let _ = f(&frame_ctx_dengan(&theme, &animate, SystemSettings::DEFAULT));
-        assert_eq!(terlihat.get(), Some(Motion::Full));
+        let _ = f(&frame_ctx_with(&theme, &animate, SystemSettings::DEFAULT));
+        assert_eq!(visible.get(), Some(Motion::Full));
 
-        let dikurangi = SystemSettings {
+        let reduced = SystemSettings {
             motion: Motion::Reduced,
             ..SystemSettings::DEFAULT
         };
-        let _ = f(&frame_ctx_dengan(&theme, &animate, dikurangi));
+        let _ = f(&frame_ctx_with(&theme, &animate, reduced));
         assert_eq!(
-            terlihat.get(),
+            visible.get(),
             Some(Motion::Reduced),
-            "widget harus melihat preferensi OS tanpa bertanya sendiri"
+            "widgets must see the OS preference without asking for it themselves"
         );
     }
 
     #[test]
-    fn perubahan_reduced_motion_diterapkan_dalam_frame_yang_sama() {
+    fn a_reduced_motion_change_is_applied_in_the_same_frame() {
         use silka_core::animation::Motion;
         use silka_core::view::fixed;
 
@@ -3213,30 +3216,33 @@ mod tests {
         // ticking (§3.5).
         //
         // The other half — waking an idle window when the setting changes — is
-        // the shell's `segarkan_setelan`, and rests on
+        // the shell's `refresh_settings`, and rests on
         // `SystemSettings::diff` naming `Dirty::ANIMATION`
-        // (`lifecycle::tests::diff_hanya_menandai_yang_benar_benar_berubah`).
-        let mut c = sambungkan_app(window("Uji"), |_cx| fixed(40.0, 20.0).into());
+        // (`lifecycle::tests::diff_flags_only_what_really_changed`).
+        let mut c = connect_app(window("Test"), |_cx| fixed(40.0, 20.0).into());
         let theme = Theme::cupertino(Appearance::Light);
         let animate = Cell::new(false);
-        let f = c.scene_fn.as_mut().expect("scene_fn terpasang");
+        let f = c.scene_fn.as_mut().expect("scene_fn is attached");
 
-        let _ = f(&frame_ctx_dengan(&theme, &animate, SystemSettings::DEFAULT));
-        assert!(!animate.get(), "tanpa perubahan, window kembali idle");
+        let _ = f(&frame_ctx_with(&theme, &animate, SystemSettings::DEFAULT));
+        assert!(
+            !animate.get(),
+            "with no change, the window goes back to idle"
+        );
 
-        let dikurangi = SystemSettings {
+        let reduced = SystemSettings {
             motion: Motion::Reduced,
             ..SystemSettings::DEFAULT
         };
-        let _ = f(&frame_ctx_dengan(&theme, &animate, dikurangi));
+        let _ = f(&frame_ctx_with(&theme, &animate, reduced));
         assert!(
             !animate.get(),
-            "perubahan setelan tidak boleh menyisakan frame yang berputar"
+            "a settings change must not leave frames spinning"
         );
     }
 
     #[test]
-    fn frame_membawa_setelan_os_apa_adanya() {
+    fn a_frame_carries_the_os_settings_as_they_are() {
         let theme = Theme::cupertino(Appearance::Light);
         let animate = Cell::new(false);
         let settings = SystemSettings {
@@ -3244,16 +3250,16 @@ mod tests {
             motion: silka_core::animation::Motion::Reduced,
             ..SystemSettings::DEFAULT
         };
-        let ctx = frame_ctx_dengan(&theme, &animate, settings);
+        let ctx = frame_ctx_with(&theme, &animate, settings);
         assert_eq!(ctx.settings(), settings);
         assert_eq!(ctx.motion(), silka_core::animation::Motion::Reduced);
     }
 
     #[test]
-    fn store_dan_handler_quit_terpasang_lewat_method_chaining() {
-        let c = window("Uji")
+    fn store_and_quit_handler_are_attached_through_chaining() {
+        let c = window("Test")
             .restore_state(crate::lifecycle::MemoryStore::new())
-            .on_quit(|q| q.remember("halaman", "chart"))
+            .on_quit(|q| q.remember("page", "chart"))
             .restore_geometry(false);
         assert!(c.store.is_some());
         assert!(c.quit_fn.is_some());
@@ -3261,30 +3267,30 @@ mod tests {
     }
 
     #[test]
-    fn handler_quit_menulis_ke_state_yang_akan_disimpan() {
+    fn the_quit_handler_writes_to_the_state_about_to_be_saved() {
         // The handler's shape, exercised without a window: what it writes is
         // what the store would receive.
-        let mut c = window("Uji").on_quit(|q| {
-            q.remember("dokumen", "/tmp/a.txt");
+        let mut c = window("Test").on_quit(|q| {
+            q.remember("document", "/tmp/a.txt");
             if q.reason() == QuitReason::CloseRequested {
-                q.remember("lewat", "tombol tutup");
+                q.remember("via", "close button");
             }
         });
-        let f = c.quit_fn.as_mut().expect("on_quit terpasang");
+        let f = c.quit_fn.as_mut().expect("on_quit is attached");
 
         let mut ctx = QuitContext::new(QuitReason::CloseRequested, SessionState::new());
         f(&mut ctx);
-        let (state, dibatalkan) = ctx.finish();
-        assert!(!dibatalkan);
-        assert_eq!(state.get("dokumen"), Some("/tmp/a.txt"));
-        assert_eq!(state.get("lewat"), Some("tombol tutup"));
+        let (state, cancelled) = ctx.finish();
+        assert!(!cancelled);
+        assert_eq!(state.get("document"), Some("/tmp/a.txt"));
+        assert_eq!(state.get("via"), Some("close button"));
     }
 
     #[test]
-    fn nilai_bawaan_native_tidak_mengubah_apa_pun() {
+    fn the_native_defaults_change_nothing() {
         // A window that asks for nothing native must look exactly like a plain
         // window: no menubar installed, no tray icon, OS titlebar, no material.
-        let c = window("Uji");
+        let c = window("Test");
         assert!(c.menubar.is_none());
         assert!(c.menu_fn.is_none());
         assert!(c.tray.is_none());
@@ -3295,49 +3301,49 @@ mod tests {
     }
 
     #[test]
-    fn menubar_terpasang_lewat_method_chaining_dengan_edit_menu() {
+    fn menubar_with_edit_menu_is_attached_through_chaining() {
         use crate::menu::{item, menu, menubar};
-        let c =
-            window("Uji").menubar(menubar("Uji").menu(menu("File").item(item("file.new", "New"))));
-        let bar = c.menubar.as_ref().expect("menubar tersimpan");
+        let c = window("Test")
+            .menubar(menubar("Test").menu(menu("File").item(item("file.new", "New"))));
+        let bar = c.menubar.as_ref().expect("the menubar is stored");
         assert!(
             bar.has_standard_edit_menu(),
-            "⌘C/⌘V butuh Edit menu standar"
+            "⌘C/⌘V need the standard Edit menu"
         );
         assert!(bar.ids().iter().any(|i| i.as_str() == "file.new"));
     }
 
     #[test]
-    fn handler_menu_menentukan_apakah_ada_frame() {
+    fn the_menu_handler_decides_whether_there_is_a_frame() {
         use crate::menu::MenuActivation;
         // The shell has no way to know whether a handler changed anything, so
         // the handler says — and "nothing changed" must leave the window
         // asleep (§3.5).
-        let mut c = window("Uji").on_menu(|a| {
-            if a.is("ubah") {
+        let mut c = window("Test").on_menu(|a| {
+            if a.is("change") {
                 Dirty::LAYOUT
             } else {
                 Dirty::NONE
             }
         });
-        let f = c.menu_fn.as_mut().expect("menu_fn terpasang");
-        assert_eq!(f(&MenuActivation::new("ubah")), Dirty::LAYOUT);
-        assert!(f(&MenuActivation::new("lain")).is_empty());
+        let f = c.menu_fn.as_mut().expect("menu_fn is attached");
+        assert_eq!(f(&MenuActivation::new("change")), Dirty::LAYOUT);
+        assert!(f(&MenuActivation::new("other")).is_empty());
     }
 
     #[test]
-    fn handler_tray_memakai_kontrak_yang_sama() {
-        let mut c = window("Uji").on_tray(|_| Dirty::PAINT);
-        let f = c.tray_fn.as_mut().expect("tray_fn terpasang");
+    fn the_tray_handler_uses_the_same_contract() {
+        let mut c = window("Test").on_tray(|_| Dirty::PAINT);
+        let f = c.tray_fn.as_mut().expect("tray_fn is attached");
         assert_eq!(
-            f(&TrayActivation::Leave { id: "utama".into() }),
+            f(&TrayActivation::Leave { id: "main".into() }),
             Dirty::PAINT
         );
     }
 
     #[test]
-    fn titlebar_dan_material_tersimpan_apa_adanya() {
-        let c = window("Uji")
+    fn titlebar_and_material_are_stored_as_is() {
+        let c = window("Test")
             .titlebar(TitlebarStyle::Transparent)
             .material(Material::Sidebar)
             .material_state(MaterialState::Active)
@@ -3353,14 +3359,14 @@ mod tests {
     }
 
     #[test]
-    fn interval_log_frame_bisa_diatur() {
-        let c = window("Uji");
+    fn the_frame_log_interval_is_configurable() {
+        let c = window("Test");
         assert_eq!(c.frame_log_every, DEFAULT_FRAME_LOG_EVERY);
-        assert_eq!(window("Uji").frame_log_every(0).frame_log_every, 0);
+        assert_eq!(window("Test").frame_log_every(0).frame_log_every, 0);
     }
 
     #[test]
-    fn vsync_belum_diketahui_tidak_diganti_tebakan() {
+    fn an_unknown_vsync_is_not_replaced_by_a_guess() {
         let theme = Theme::cupertino(Appearance::Light);
         let animate = Cell::new(false);
         let ctx = FrameContext {
@@ -3383,7 +3389,7 @@ mod tests {
     }
 
     #[test]
-    fn scene_fn_bisa_meminta_frame_berikutnya() {
+    fn scene_fn_can_request_the_next_frame() {
         let theme = Theme::cupertino(Appearance::Light);
         let animate = Cell::new(false);
         let ctx = FrameContext {
@@ -3401,13 +3407,16 @@ mod tests {
             native: None,
             settings: SystemSettings::DEFAULT,
         };
-        assert!(!animate.get(), "frame tanpa animasi harus kembali idle");
+        assert!(
+            !animate.get(),
+            "a frame without animation must go back to idle"
+        );
         ctx.request_animation_frame();
         assert!(animate.get());
     }
 
     #[test]
-    fn permintaan_ime_dari_frame_sampai_ke_shell() {
+    fn an_ime_request_from_a_frame_reaches_the_shell() {
         let theme = Theme::cupertino(Appearance::Light);
         let animate = Cell::new(false);
         let ime = Cell::new(None);
@@ -3428,7 +3437,7 @@ mod tests {
 
         // Headlessly there is no window to tell, and a test must not be able to
         // pretend there is one.
-        let buta = frame_ctx(&theme, &animate);
-        buta.request_ime(ImeRequest::Disable);
+        let blind = frame_ctx(&theme, &animate);
+        blind.request_ime(ImeRequest::Disable);
     }
 }

@@ -21,7 +21,7 @@
 //! This is the trap worth stating loudly: on macOS a notification is delivered
 //! **to a bundle**, and `cargo run` produces a bare executable with no bundle
 //! identifier. Nothing is shown, and nothing errors either. That is not a bug in
-//! this module — see [`needs_bundle`], and `catatan/SISA-PEKERJAAN.md` §I1 for
+//! this module — see [`needs_bundle`], and `notes/SISA-PEKERJAAN.md` §I1 for
 //! the signing work that makes it real.
 //!
 //! ```no_run
@@ -473,23 +473,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn notifikasi_tanpa_ringkasan_ditolak() {
+    fn a_notification_without_a_summary_is_rejected() {
         // Every platform draws the summary as the headline; an empty headline
         // is a banner the user cannot identify.
         assert_eq!(notify("").check(), Err(NotificationError::NoSummary));
         assert_eq!(notify("   ").check(), Err(NotificationError::NoSummary));
-        assert!(notify("Selesai").check().is_ok());
+        assert!(notify("Done").check().is_ok());
     }
 
     #[test]
-    fn urgensi_bawaan_tidak_berteriak() {
+    fn the_default_urgency_does_not_shout() {
         assert_eq!(Urgency::default(), Urgency::Normal);
         assert!(Urgency::Critical.stays_until_dismissed());
         assert!(!Urgency::Low.stays_until_dismissed());
     }
 
     #[test]
-    fn timeout_nol_milidetik_bukan_berarti_selamanya() {
+    fn a_zero_millisecond_timeout_does_not_mean_forever() {
         // In the D-Bus spec `0` means "never expire", so a duration that
         // rounds to zero would mean the exact opposite of what it says.
         assert_eq!(Timeout::After(Duration::from_micros(1)).millis(), Some(1));
@@ -498,14 +498,14 @@ mod tests {
     }
 
     #[test]
-    fn timeout_yang_kepanjangan_jadi_tidak_kedaluwarsa() {
+    fn an_overlong_timeout_becomes_never_expires() {
         // Rather than wrapping into a banner that vanishes instantly.
         let forever = Timeout::After(Duration::from_secs(u64::MAX / 1000));
         assert_eq!(forever.millis(), Some(0));
     }
 
     #[test]
-    fn timeout_dipetakan_ke_notify_rust_apa_adanya() {
+    fn timeout_maps_to_notify_rust_as_is() {
         assert_eq!(
             notify("x").notify_rust_timeout_of(),
             notify_rust::Timeout::Default
@@ -524,7 +524,7 @@ mod tests {
 
     #[cfg(not(target_os = "macos"))]
     #[test]
-    fn urgensi_dipetakan_ke_notify_rust_apa_adanya() {
+    fn urgency_maps_to_notify_rust_as_is() {
         assert_eq!(
             notify_rust_urgency(Urgency::Critical),
             notify_rust::Urgency::Critical
@@ -533,31 +533,31 @@ mod tests {
     }
 
     #[test]
-    fn deskripsi_lengkap_terbawa_ke_nilai_notify_rust() {
+    fn the_full_description_carries_into_the_notify_rust_value() {
         // The mapping is exercised without anything appearing on a screen.
-        let n = notify("Ekspor selesai")
-            .body("report.pdf siap")
+        let n = notify("Export finished")
+            .body("report.pdf is ready")
             .app_name("Silka")
             .icon("document-save")
-            .action(NotificationAction::new("open", "Buka"))
+            .action(NotificationAction::new("open", "Open"))
             .to_notify_rust();
-        assert_eq!(n.summary, "Ekspor selesai");
-        assert_eq!(n.body, "report.pdf siap");
+        assert_eq!(n.summary, "Export finished");
+        assert_eq!(n.body, "report.pdf is ready");
         assert_eq!(n.appname, "Silka");
         assert_eq!(n.icon, "document-save");
     }
 
     #[test]
-    fn tombol_membawa_id_dan_labelnya() {
-        let a = NotificationAction::new("open", "Buka folder");
+    fn a_button_carries_its_id_and_label() {
+        let a = NotificationAction::new("open", "Open folder");
         assert_eq!(a.id(), "open");
-        assert_eq!(a.label(), "Buka folder");
+        assert_eq!(a.label(), "Open folder");
         let n = notify("x").action(a);
         assert_eq!(n.actions().len(), 1);
     }
 
     #[test]
-    fn macos_perlu_bundle_dan_itu_bisa_ditanya() {
+    fn macos_needs_a_bundle_and_that_can_be_queried() {
         // The trap this whole module documents: an unbundled macOS binary
         // shows nothing and reports success.
         assert_eq!(needs_bundle(), cfg!(target_os = "macos"));

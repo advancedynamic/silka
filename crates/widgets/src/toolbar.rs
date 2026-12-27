@@ -160,24 +160,24 @@ pub fn fit_plan(
         };
     }
 
-    let jarak = spacing.max(0.0);
-    let lebar = |visible: &[bool], dengan_pemicu: bool| -> f32 {
-        let mut jumlah = 0.0f32;
-        let mut hitung = 0usize;
+    let distance = spacing.max(0.0);
+    let width = |visible: &[bool], with_trigger: bool| -> f32 {
+        let mut count = 0.0f32;
+        let mut count_up = 0usize;
         for (i, v) in visible.iter().enumerate() {
             if *v {
-                jumlah += natural[i].max(0.0);
-                hitung += 1;
+                count += natural[i].max(0.0);
+                count_up += 1;
             }
         }
-        if dengan_pemicu {
-            jumlah += overflow_width.max(0.0);
-            hitung += 1;
+        if with_trigger {
+            count += overflow_width.max(0.0);
+            count_up += 1;
         }
-        jumlah + jarak * (hitung.saturating_sub(1)) as f32
+        count + distance * (count_up.saturating_sub(1)) as f32
     };
 
-    if lebar(&visible, false) <= available {
+    if width(&visible, false) <= available {
         return ToolbarFit {
             visible,
             overflow: false,
@@ -185,10 +185,10 @@ pub fn fit_plan(
     }
 
     // Lowest priority first; on a tie the trailing item goes first.
-    let mut urutan: Vec<usize> = (0..n)
+    let mut order: Vec<usize> = (0..n)
         .filter(|i| !flexible.get(*i).copied().unwrap_or(false))
         .collect();
-    urutan.sort_by(|a, b| {
+    order.sort_by(|a, b| {
         priority
             .get(*a)
             .copied()
@@ -197,8 +197,8 @@ pub fn fit_plan(
             .then(b.cmp(a))
     });
 
-    for i in urutan {
-        if lebar(&visible, true) <= available {
+    for i in order {
+        if width(&visible, true) <= available {
             break;
         }
         visible[i] = false;
@@ -307,7 +307,7 @@ pub struct ToolbarStyle {
 impl ToolbarStyle {
     /// Resolve every token.
     pub fn from_theme(theme: &Theme) -> Self {
-        let titik = theme.space(1.0);
+        let point = theme.space(1.0);
         // Both are controls pressed with one finger: the medium control token
         // clamped by the HIG floor, which is what keeps the promise under every
         // density instead of a hand-copied constant.
@@ -318,11 +318,11 @@ impl ToolbarStyle {
             min_height: target,
             overflow_side: target,
             overflow_corners: theme.corners(theme.radius.sm),
-            dot_size: titik,
+            dot_size: point,
             dot_gap: theme.space(0.75),
             // A dot is a circle in every preset: a squircle this small reads as
             // a smudge rather than as a shape.
-            dot_corners: Corners::uniform(titik * 0.5, CornerStyle::Arc),
+            dot_corners: Corners::uniform(point * 0.5, CornerStyle::Arc),
             dot_color: theme.color.secondary_label,
             hover: theme.color.surface_hover,
             pressed: theme.color.surface_pressed,
@@ -335,13 +335,13 @@ impl ToolbarStyle {
     pub fn dot_rects(&self, box_: Rect) -> [Rect; 3] {
         let c = box_.center();
         let d = self.dot_size.max(0.0);
-        let langkah = d + self.dot_gap.max(0.0);
-        let kiri = c.x - langkah - d * 0.5;
-        let atas = c.y - d * 0.5;
+        let step = d + self.dot_gap.max(0.0);
+        let left = c.x - step - d * 0.5;
+        let top = c.y - d * 0.5;
         [
-            Rect::new(kiri, atas, d, d),
-            Rect::new(kiri + langkah, atas, d, d),
-            Rect::new(kiri + langkah * 2.0, atas, d, d),
+            Rect::new(left, top, d, d),
+            Rect::new(left + step, top, d, d),
+            Rect::new(left + step * 2.0, top, d, d),
         ]
     }
 }
@@ -628,7 +628,7 @@ impl ToolbarOverflowBox {
         }
     }
 
-    fn arahkan(&mut self) {
+    fn point_at(&mut self) {
         let target = self.target_tint();
         if self.driven {
             self.tint.set_target(target);
@@ -663,9 +663,9 @@ impl ToolbarOverflowBox {
         if !self.tint.is_animating() {
             return false;
         }
-        let sebelum = self.tint.position();
+        let before = self.tint.position();
         tick.advance(&mut self.tint);
-        self.tint.position() != sebelum
+        self.tint.position() != before
     }
 
     /// Finish the transition instantly (tests and snapshots).
@@ -673,7 +673,7 @@ impl ToolbarOverflowBox {
         self.tint.settle();
     }
 
-    fn jalankan(&mut self) {
+    fn run(&mut self) {
         if self.collapsed {
             return;
         }
@@ -704,18 +704,18 @@ impl RenderNode for ToolbarOverflowBox {
             return;
         }
         let b = ctx.local_bounds();
-        let sorot = self.tint.position();
-        if sorot.a > 0.0 {
+        let highlight = self.tint.position();
+        if highlight.a > 0.0 {
             ctx.quad(
                 Quad::new(b)
-                    .background(sorot)
+                    .background(highlight)
                     .corners(self.style.overflow_corners),
             );
         }
         if self.style.dot_color.a > 0.0 {
-            for titik in self.style.dot_rects(b) {
+            for point in self.style.dot_rects(b) {
                 ctx.quad(
-                    Quad::new(titik)
+                    Quad::new(point)
                         .background(self.style.dot_color)
                         .corners(self.style.dot_corners),
                 );
@@ -781,24 +781,24 @@ impl RenderNode for ToolbarOverflowBox {
                     ) =>
             {
                 ctx.handled();
-                self.jalankan();
+                self.run();
             }
             Event::Pointer(p) => match p.phase {
                 PointerPhase::Enter if !self.hovered => {
                     self.hovered = true;
-                    self.arahkan();
+                    self.point_at();
                     ctx.request_paint();
                     ctx.request_animation();
                 }
                 PointerPhase::Leave if self.hovered || self.pressed => {
                     self.hovered = false;
-                    self.arahkan();
+                    self.point_at();
                     ctx.request_paint();
                     ctx.request_animation();
                 }
                 PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
                     self.pressed = true;
-                    self.arahkan();
+                    self.point_at();
                     ctx.capture_pointer();
                     ctx.request_focus();
                     ctx.handled();
@@ -806,24 +806,24 @@ impl RenderNode for ToolbarOverflowBox {
                     ctx.request_animation();
                 }
                 PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                    let di_dalam = self
+                    let inside = self
                         .style
                         .overflow_corners
                         .contains(ctx.size(), ctx.local());
-                    let jadi = self.pressed && di_dalam;
+                    let became = self.pressed && inside;
                     self.pressed = false;
-                    self.arahkan();
+                    self.point_at();
                     ctx.release_pointer();
                     ctx.handled();
                     ctx.request_paint();
                     ctx.request_animation();
-                    if jadi {
-                        self.jalankan();
+                    if became {
+                        self.run();
                     }
                 }
                 PointerPhase::Cancel if self.pressed => {
                     self.pressed = false;
-                    self.arahkan();
+                    self.point_at();
                     ctx.request_paint();
                     ctx.request_animation();
                 }
@@ -877,7 +877,7 @@ impl ViewNode for ToolbarOverflowProps {
         let mut dirty = Dirty::NONE;
         if n.style != self.style {
             n.style = self.style;
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
         if n.label != self.label {
@@ -973,60 +973,61 @@ impl RenderNode for ToolbarBox {
         let n = total - 1;
 
         let pad = self.style.padding;
-        let dalam = constraints.deflate(pad).loosen();
-        let ukur = BoxConstraints::new(0.0, f32::INFINITY, self.style.min_height, dalam.max_height);
+        let inner = constraints.deflate(pad).loosen();
+        let measure =
+            BoxConstraints::new(0.0, f32::INFINITY, self.style.min_height, inner.max_height);
 
         // Pass 1 — natural widths, for **every** item including the ones that
         // were collapsed last frame. Measuring them all is what keeps the plan
         // independent of the previous plan.
-        let mut alami = Vec::with_capacity(n);
-        let mut prioritas = Vec::with_capacity(n);
-        let mut lentur = Vec::with_capacity(n);
-        let mut tinggi = self.style.min_height;
+        let mut natural = Vec::with_capacity(n);
+        let mut priority = Vec::with_capacity(n);
+        let mut flex = Vec::with_capacity(n);
+        let mut height = self.style.min_height;
         for i in 0..n {
-            let anak = ctx.child(i);
+            let child = ctx.child(i);
             let meta = self.items.get(i);
             let p = meta.map(|m| m.priority).unwrap_or(0);
             let l = meta.map(|m| m.flexible).unwrap_or(false);
-            prioritas.push(p);
-            lentur.push(l);
-            let s = ctx.layout_child_measured(anak, ukur);
-            alami.push(if l { 0.0 } else { s.width });
-            tinggi = tinggi.max(s.height);
+            priority.push(p);
+            flex.push(l);
+            let s = ctx.layout_child_measured(child, measure);
+            natural.push(if l { 0.0 } else { s.width });
+            height = height.max(s.height);
         }
-        let pemicu = ctx.child(n);
-        let sp = ctx.layout_child_measured(pemicu, ukur);
-        tinggi = tinggi.max(sp.height);
+        let trigger = ctx.child(n);
+        let sp = ctx.layout_child_measured(trigger, measure);
+        height = height.max(sp.height);
 
-        let tersedia = if constraints.has_bounded_width() {
+        let available = if constraints.has_bounded_width() {
             (constraints.max_width - pad.horizontal()).max(0.0)
         } else {
             f32::INFINITY
         };
         self.fit = fit_plan(
-            &alami,
-            &prioritas,
-            &lentur,
+            &natural,
+            &priority,
+            &flex,
             self.style.spacing,
-            tersedia,
+            available,
             self.style.overflow_side,
         );
 
         let size = constraints.constrain(Size::new(
-            if tersedia.is_finite() {
+            if available.is_finite() {
                 constraints.max_width
             } else {
-                alami.iter().sum::<f32>()
+                natural.iter().sum::<f32>()
                     + self.style.spacing * n.saturating_sub(1) as f32
                     + pad.horizontal()
             },
-            tinggi + pad.vertical(),
+            height + pad.vertical(),
         ));
-        let tinggi_isi = (size.height - pad.vertical()).max(0.0);
-        let isi_lebar = (size.width - pad.horizontal()).max(0.0);
+        let content_height = (size.height - pad.vertical()).max(0.0);
+        let wide_content = (size.width - pad.horizontal()).max(0.0);
 
         // How much slack the flexible spaces share out.
-        let terpakai: f32 = alami
+        let used: f32 = natural
             .iter()
             .enumerate()
             .filter(|(i, _)| self.fit.visible[*i])
@@ -1037,17 +1038,17 @@ impl RenderNode for ToolbarBox {
             } else {
                 0.0
             };
-        let tampil =
+        let shown =
             self.fit.visible.iter().filter(|v| **v).count() + usize::from(self.fit.overflow);
-        let jarak_total = self.style.spacing * tampil.saturating_sub(1) as f32;
-        let ruang_lentur = lentur
+        let total_gap = self.style.spacing * shown.saturating_sub(1) as f32;
+        let flex_space = flex
             .iter()
             .enumerate()
             .filter(|(i, l)| **l && self.fit.visible[*i])
             .count();
-        let sisa = (isi_lebar - terpakai - jarak_total).max(0.0);
-        let per_lentur = if ruang_lentur > 0 {
-            sisa / ruang_lentur as f32
+        let remaining = (wide_content - used - total_gap).max(0.0);
+        let per_flex = if flex_space > 0 {
+            remaining / flex_space as f32
         } else {
             0.0
         };
@@ -1055,40 +1056,40 @@ impl RenderNode for ToolbarBox {
         // Pass 2 — place. Tight constraints here come from measuring these very
         // children, so they must not turn them into relayout boundaries.
         let mut x = pad.left;
-        let mut pertama = true;
+        let mut first = true;
         for i in 0..n {
-            let anak = ctx.child(i);
+            let child = ctx.child(i);
             if !self.fit.visible[i] {
-                ctx.layout_child_measured(anak, BoxConstraints::tight(Size::ZERO));
-                ctx.place_child(anak, Point::new(pad.left, pad.top));
+                ctx.layout_child_measured(child, BoxConstraints::tight(Size::ZERO));
+                ctx.place_child(child, Point::new(pad.left, pad.top));
                 self.placed.push(Rect::new(pad.left, pad.top, 0.0, 0.0));
                 continue;
             }
-            if !pertama {
+            if !first {
                 x += self.style.spacing;
             }
-            pertama = false;
-            let w = if lentur[i] { per_lentur } else { alami[i] };
-            ctx.layout_child_measured(anak, BoxConstraints::tight(Size::new(w, tinggi_isi)));
-            let kiri = if self.rtl { size.width - x - w } else { x };
-            let kotak = Rect::new(kiri, pad.top, w, tinggi_isi);
-            ctx.place_child(anak, kotak.origin);
-            self.placed.push(kotak);
+            first = false;
+            let w = if flex[i] { per_flex } else { natural[i] };
+            ctx.layout_child_measured(child, BoxConstraints::tight(Size::new(w, content_height)));
+            let left = if self.rtl { size.width - x - w } else { x };
+            let bounds = Rect::new(left, pad.top, w, content_height);
+            ctx.place_child(child, bounds.origin);
+            self.placed.push(bounds);
             x += w;
         }
 
         if self.fit.overflow {
-            if !pertama {
+            if !first {
                 x += self.style.spacing;
             }
             let w = self.style.overflow_side;
-            ctx.layout_child_measured(pemicu, BoxConstraints::tight(Size::new(w, tinggi_isi)));
-            let kiri = if self.rtl { size.width - x - w } else { x };
-            self.trigger = Rect::new(kiri, pad.top, w, tinggi_isi);
-            ctx.place_child(pemicu, self.trigger.origin);
+            ctx.layout_child_measured(trigger, BoxConstraints::tight(Size::new(w, content_height)));
+            let left = if self.rtl { size.width - x - w } else { x };
+            self.trigger = Rect::new(left, pad.top, w, content_height);
+            ctx.place_child(trigger, self.trigger.origin);
         } else {
-            ctx.layout_child_measured(pemicu, BoxConstraints::tight(Size::ZERO));
-            ctx.place_child(pemicu, Point::new(pad.left, pad.top));
+            ctx.layout_child_measured(trigger, BoxConstraints::tight(Size::ZERO));
+            ctx.place_child(trigger, Point::new(pad.left, pad.top));
         }
         size
     }
@@ -1333,7 +1334,7 @@ impl From<Toolbar> for View {
 
 /// Every toolbar-owned node in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if let Some(node) = tree.render(id) {
             if node.downcast_ref::<ToolbarBox>().is_some()
                 || node.downcast_ref::<ToolbarOverflowBox>().is_some()
@@ -1341,12 +1342,12 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
                 out.push(id);
             }
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -1391,17 +1392,17 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = sync(tree);
     for id in nodes(tree) {
-        let Some((berubah, bergerak)) = tree
+        let Some((changed, moving)) = tree
             .node_mut_ref::<ToolbarOverflowBox>(id)
             .map(|o| (o.advance(tick), o.is_animating()))
         else {
             continue;
         };
-        if berubah {
+        if changed {
             tree.mark_needs_paint(id);
             dirty |= Dirty::PAINT;
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }
@@ -1471,17 +1472,17 @@ mod tests {
     }
 
     fn bar_id(tree: &RenderTree) -> NodeId {
-        fn cari(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
+        fn find(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
             if tree.node_ref::<ToolbarBox>(id).is_some() {
                 return Some(id);
             }
-            tree.children(id).iter().find_map(|c| cari(tree, *c))
+            tree.children(id).iter().find_map(|c| find(tree, *c))
         }
-        cari(tree, tree.root()).expect("toolbar ada di pohon")
+        find(tree, tree.root()).expect("the toolbar is in the tree")
     }
 
     #[test]
-    fn semua_muat_berarti_tanpa_pemicu() {
+    fn everything_fits_means_no_trigger() {
         let t = theme();
         let tree = built(bar(&t), 800.0);
         let b = tree
@@ -1491,12 +1492,12 @@ mod tests {
         assert!(!b.fit().overflow);
         assert!(
             b.trigger_rect().size.is_empty(),
-            "bar yang lapang tidak boleh menumbuhkan tombol … yang tidak dibutuhkan"
+            "a roomy bar must not grow a … button that is not needed"
         );
     }
 
     #[test]
-    fn yang_prioritasnya_terendah_mengalah_lebih_dulu() {
+    fn the_lowest_priority_gives_way_first() {
         let t = theme();
         // Room for roughly two items plus the trigger.
         let tree = built(bar(&t), 240.0);
@@ -1506,13 +1507,13 @@ mod tests {
         assert!(b.fit().overflow);
         assert!(
             !b.fit().visible[1],
-            "item berprioritas -1 harus yang pertama mengalah: {:?}",
+            "the item with priority -1 must be the first to give way: {:?}",
             b.fit().visible
         );
     }
 
     #[test]
-    fn item_yang_menciut_hilang_dari_pohon_aksesibilitas() {
+    fn a_collapsed_item_disappears_from_the_accessibility_tree() {
         let t = theme();
         let mut tree = RenderTree::new();
         reconcile(
@@ -1524,55 +1525,55 @@ mod tests {
                         "a",
                         "A",
                         fixed(200.0, 28.0)
-                            .label("Tombol A")
+                            .label("Button A")
                             .role(AccessRole::Button),
                     ),
                     tool(
                         "b",
                         "B",
                         fixed(200.0, 28.0)
-                            .label("Tombol B")
+                            .label("Button B")
                             .role(AccessRole::Button),
                     ),
                 ],
             )
-            .label("Aksi dokumen"),
+            .label("Document actions"),
         );
         tree.layout(BoxConstraints::tight(Size::new(320.0, 60.0)));
 
         let id = bar_id(&tree);
         let b = tree.node_ref::<ToolbarBox>(id).expect("node bar");
-        assert!(b.fit().overflow, "harus ada yang menciut pada 320pt");
+        assert!(b.fit().overflow, "something must collapse at 320pt");
         assert_eq!(collapsed_ids(&tree, id), vec!["b".to_string()]);
 
         // The point of the whole design: an item the eye cannot find is not
         // something a screen reader can still press.
         let a11y = tree.access_tree(None);
         assert!(
-            a11y.find_label("Tombol A").is_some(),
-            "yang masih tampak tetap diumumkan:\n{}",
+            a11y.find_label("Button A").is_some(),
+            "what is still visible is still announced:\n{}",
             a11y.dump()
         );
         assert!(
-            a11y.find_label("Tombol B").is_none(),
-            "yang menciut harus hilang dari pohon a11y:\n{}",
+            a11y.find_label("Button B").is_none(),
+            "what collapses must disappear from the a11y tree:\n{}",
             a11y.dump()
         );
     }
 
     #[test]
-    fn bar_membawa_peran_toolbar() {
+    fn the_bar_carries_the_toolbar_role() {
         let t = theme();
-        let tree = built(bar(&t).label("Aksi dokumen"), 800.0);
+        let tree = built(bar(&t).label("Document actions"), 800.0);
         let a11y = tree.access_tree(None);
         let bar = a11y
             .find_role(AccessRole::Toolbar)
-            .expect("bar punya peran toolbar");
-        assert_eq!(bar.node.label.as_deref(), Some("Aksi dokumen"));
+            .expect("the bar has the toolbar role");
+        assert_eq!(bar.node.label.as_deref(), Some("Document actions"));
     }
 
     #[test]
-    fn rencana_tidak_bergantung_pada_rencana_frame_sebelumnya() {
+    fn the_plan_does_not_depend_on_the_previous_frame_plan() {
         // The flip-flop test. Laying out the same tree at the same width twice
         // must give the identical answer — if the plan read the previous plan,
         // the second pass would differ.
@@ -1580,7 +1581,7 @@ mod tests {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, bar(&t));
         tree.layout(BoxConstraints::tight(Size::new(240.0, 60.0)));
-        let pertama = tree
+        let first = tree
             .node_ref::<ToolbarBox>(bar_id(&tree))
             .expect("node bar")
             .fit()
@@ -1588,19 +1589,19 @@ mod tests {
 
         tree.invalidate_all();
         tree.layout(BoxConstraints::tight(Size::new(240.0, 60.0)));
-        let kedua = tree
+        let second = tree
             .node_ref::<ToolbarBox>(bar_id(&tree))
             .expect("node bar")
             .fit()
             .clone();
         assert_eq!(
-            pertama, kedua,
-            "toolbar tidak boleh berayun antar dua tata letak"
+            first, second,
+            "the toolbar must not swing between two layouts"
         );
     }
 
     #[test]
-    fn ruang_lentur_tidak_pernah_menciut() {
+    fn a_flexible_space_never_collapses() {
         let t = theme();
         let mut tree = RenderTree::new();
         reconcile(
@@ -1620,12 +1621,12 @@ mod tests {
             .expect("node bar");
         assert!(
             b.fit().visible[1],
-            "ruang lentur tidak punya lebar untuk direbut kembali"
+            "a flexible space has no width to reclaim"
         );
     }
 
     #[test]
-    fn ruang_lentur_mendorong_isi_ke_ujung() {
+    fn a_flexible_space_pushes_content_to_the_end() {
         let t = theme();
         let mut tree = RenderTree::new();
         reconcile(
@@ -1646,13 +1647,13 @@ mod tests {
         let r = b.item_rects();
         assert!(
             r[2].max_x() > 500.0,
-            "item terakhir harus terdorong ke ujung: {:?}",
+            "the last item must be pushed to the end: {:?}",
             r[2]
         );
     }
 
     #[test]
-    fn rtl_menempatkan_item_pertama_di_kanan() {
+    fn rtl_places_the_first_item_on_the_right() {
         let t = theme();
         let mut tree = RenderTree::new();
         tree.set_direction(TextDirection::Rtl);
@@ -1667,7 +1668,7 @@ mod tests {
     }
 
     #[test]
-    fn state_menerbitkan_id_yang_menciut() {
+    fn the_state_publishes_the_ids_that_collapsed() {
         let rt = Runtime::new();
         let state = ToolbarState::new(&rt);
         let t = theme();
@@ -1675,7 +1676,7 @@ mod tests {
         reconcile(&mut tree, bar(&t).bind(state));
         tree.layout(BoxConstraints::tight(Size::new(240.0, 60.0)));
 
-        assert!(state.fits(), "belum ada yang diterbitkan sebelum sync");
+        assert!(state.fits(), "nothing is published before a sync");
         sync(&mut tree);
         assert_eq!(state.hidden(), vec!["delete".to_string()]);
 
@@ -1684,7 +1685,7 @@ mod tests {
     }
 
     #[test]
-    fn state_dikosongkan_lagi_saat_bar_melebar() {
+    fn the_state_is_cleared_again_when_the_bar_widens() {
         let rt = Runtime::new();
         let state = ToolbarState::new(&rt);
         let t = theme();
@@ -1696,60 +1697,63 @@ mod tests {
 
         tree.layout(BoxConstraints::tight(Size::new(900.0, 60.0)));
         sync(&mut tree);
-        assert!(state.fits(), "yang kembali muat harus kembali diumumkan");
+        assert!(state.fits(), "what fits again must be announced again");
     }
 
     #[test]
-    fn fit_plan_menjatuhkan_dari_ujung_saat_prioritas_seri() {
+    fn fit_plan_drops_from_the_end_when_priorities_tie() {
         let n = [80.0, 80.0, 80.0];
         let p = [0, 0, 0];
         let l = [false, false, false];
-        let rencana = fit_plan(&n, &p, &l, 8.0, 230.0, 44.0);
+        let plan = fit_plan(&n, &p, &l, 8.0, 230.0, 44.0);
         assert!(
-            !rencana.visible[2],
-            "prioritas seri: yang di ujung mengalah lebih dulu ({:?})",
-            rencana.visible
+            !plan.visible[2],
+            "tied priority: the one at the end gives way first ({:?})",
+            plan.visible
         );
-        assert!(rencana.visible[0], "tepi awal adalah rumah aksi utama");
+        assert!(
+            plan.visible[0],
+            "the leading edge is the home of the primary action"
+        );
     }
 
     #[test]
-    fn fit_plan_kosong_tidak_panik() {
-        let rencana = fit_plan(&[], &[], &[], 8.0, 100.0, 44.0);
-        assert!(rencana.visible.is_empty());
-        assert!(!rencana.overflow);
-        assert_eq!(rencana.hidden_count(), 0);
+    fn an_empty_fit_plan_does_not_panic() {
+        let plan = fit_plan(&[], &[], &[], 8.0, 100.0, 44.0);
+        assert!(plan.visible.is_empty());
+        assert!(!plan.overflow);
+        assert_eq!(plan.hidden_count(), 0);
     }
 
     #[test]
-    fn fit_plan_terlalu_sempit_menyembunyikan_semuanya() {
+    fn a_fit_plan_that_is_too_narrow_hides_everything() {
         let n = [80.0, 80.0];
         let p = [0, 0];
         let l = [false, false];
-        let rencana = fit_plan(&n, &p, &l, 8.0, 10.0, 44.0);
-        assert_eq!(rencana.visible, vec![false, false]);
+        let plan = fit_plan(&n, &p, &l, 8.0, 10.0, 44.0);
+        assert_eq!(plan.visible, vec![false, false]);
         assert!(
-            rencana.overflow,
-            "pemicu tetap ada agar isinya bisa dicapai"
+            plan.overflow,
+            "the trigger stays so that its content can be reached"
         );
     }
 
     #[test]
-    fn titik_ellipsis_tersusun_rapi_dan_terpusat() {
+    fn the_ellipsis_dots_are_evenly_laid_out_and_centered() {
         let t = theme();
         let s = ToolbarStyle::from_theme(&t);
-        let kotak = Rect::new(0.0, 0.0, 44.0, 44.0);
-        let d = s.dot_rects(kotak);
-        assert!((d[1].center().x - kotak.center().x).abs() < 0.01);
+        let bounds = Rect::new(0.0, 0.0, 44.0, 44.0);
+        let d = s.dot_rects(bounds);
+        assert!((d[1].center().x - bounds.center().x).abs() < 0.01);
         assert!(d[0].max_x() < d[1].min_x());
         assert!(d[1].max_x() < d[2].min_x());
         for r in d {
-            assert!((r.center().y - kotak.center().y).abs() < 0.01);
+            assert!((r.center().y - bounds.center().y).abs() < 0.01);
         }
     }
 
     #[test]
-    fn benar_di_kedua_preset() {
+    fn correct_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -1760,7 +1764,7 @@ mod tests {
                 assert_eq!(
                     s.dot_corners.style,
                     CornerStyle::Arc,
-                    "titik selalu lingkaran, apa pun presetnya"
+                    "a dot is always a circle, whatever the preset"
                 );
                 assert!(s.dot_color.a > 0.0);
             }
@@ -1768,10 +1772,10 @@ mod tests {
     }
 
     #[test]
-    fn bar_kosong_tidak_panik() {
+    fn an_empty_bar_does_not_panic() {
         let t = theme();
-        let kosong: Vec<ToolbarItem> = Vec::new();
-        let b = toolbar_in(&t, kosong);
+        let empty: Vec<ToolbarItem> = Vec::new();
+        let b = toolbar_in(&t, empty);
         assert!(b.is_empty());
         let tree = built(b, 400.0);
         let node = tree

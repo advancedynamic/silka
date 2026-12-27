@@ -48,19 +48,19 @@ use silka_widgets::menu::{cmd, cmd_shift, item, menu, separator, MenuEntry, Menu
 use silka_widgets::{active_fonts, overlay_layer, text};
 
 /// The page title.
-pub const JUDUL: &str = "Menu & context menu";
+pub const TITLE: &str = "Menu & context menu";
 
 /// The name of the button-triggered menu.
-pub const LABEL_TAMPILAN: &str = "View";
+pub const VIEW_LABEL: &str = "View";
 /// The name of the chip-triggered menu.
 pub const LABEL_FILTER: &str = "Filter";
 /// The name of the right-click region.
-pub const LABEL_KANVAS: &str = "Canvas";
+pub const CANVAS_LABEL: &str = "Canvas";
 
 /// The entries of the "View" menu — icons, shortcuts, checkables, a
 /// disabled row, a separator, and a nested submenu, all in one place so the
 /// page shows every kind of row at once.
-pub fn isi_tampilan() -> Vec<MenuEntry> {
+pub fn view_content() -> Vec<MenuEntry> {
     vec![
         item("view.zoom_in", "Zoom in")
             .icon("+")
@@ -92,7 +92,7 @@ pub fn isi_tampilan() -> Vec<MenuEntry> {
 }
 
 /// The entries of the "Filter" chip menu — one radio group, nothing else.
-pub fn isi_filter() -> Vec<MenuEntry> {
+pub fn filter_content() -> Vec<MenuEntry> {
     vec![
         item("filter.all", "All transactions").radio(true).into(),
         item("filter.in", "Money in").radio(false).into(),
@@ -103,7 +103,7 @@ pub fn isi_filter() -> Vec<MenuEntry> {
 }
 
 /// The entries of the canvas context menu.
-pub fn isi_konteks() -> Vec<MenuEntry> {
+pub fn context_content() -> Vec<MenuEntry> {
     vec![
         item("ctx.cut", "Cut")
             .shortcut(cmd(KeyCode::Character('x')))
@@ -128,7 +128,7 @@ pub fn isi_konteks() -> Vec<MenuEntry> {
 
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution; the logical sizes below
     // do not change with it (§3.3).
@@ -138,51 +138,48 @@ pub fn halaman(cx: &BuildCtx) -> View {
     // One signal per menu — every rule (the highlight skipping separators, a
     // submenu closing when the pointer moves away, Esc closing one level) lives
     // in `MenuState::apply`, so this page writes no rules at all.
-    let tampilan = use_signal(MenuState::new);
+    let view = use_signal(MenuState::new);
     let filter = use_signal(MenuState::new);
-    let konteks = use_signal(MenuState::new);
-    let terakhir = use_signal(|| String::from("—"));
+    let context = use_signal(MenuState::new);
+    let last = use_signal(|| String::from("—"));
 
-    let m_tampilan = menu(isi_tampilan())
-        .label(LABEL_TAMPILAN)
-        .key("menu-tampilan")
-        .bind(tampilan)
-        .on_activate(move |id| terakhir.set(id.to_string()));
-    let m_filter = menu(isi_filter())
+    let view_m = menu(view_content())
+        .label(VIEW_LABEL)
+        .key("view-menu")
+        .bind(view)
+        .on_activate(move |id| last.set(id.to_string()));
+    let m_filter = menu(filter_content())
         .label(LABEL_FILTER)
         .key("menu-filter")
         .chip(true)
         .bind(filter)
-        .on_activate(move |id| terakhir.set(id.to_string()));
-    let m_konteks = menu(isi_konteks())
-        .label(LABEL_KANVAS)
-        .key("menu-konteks")
-        .bind(konteks)
-        .on_activate(move |id| terakhir.set(id.to_string()));
+        .on_activate(move |id| last.set(id.to_string()));
+    let context_m = menu(context_content())
+        .label(CANVAS_LABEL)
+        .key("context-menu")
+        .bind(context)
+        .on_activate(move |id| last.set(id.to_string()));
 
-    let konten = konten(
+    let body = body(
         cx,
         &t,
-        row([
-            m_tampilan.trigger(LABEL_TAMPILAN),
-            m_filter.trigger(LABEL_FILTER),
-        ])
-        .spacing(t.space(3.0))
-        .cross(CrossAlign::Center)
-        .into(),
-        m_konteks.context_area(kanvas(&t)),
-        terakhir.get(),
+        row([view_m.trigger(VIEW_LABEL), m_filter.trigger(LABEL_FILTER)])
+            .spacing(t.space(3.0))
+            .cross(CrossAlign::Center)
+            .into(),
+        context_m.context_area(canvas(&t)),
+        last.get(),
     );
 
     // Content first, panels after: the order written here **is** the stacking
     // order (`silka_widgets::overlay`), and not one panel computes its own
     // position.
-    let mut layer = overlay_layer(konten);
-    for panel in m_tampilan
+    let mut layer = overlay_layer(body);
+    for panel in view_m
         .overlays()
         .into_iter()
         .chain(m_filter.overlays())
-        .chain(m_konteks.overlays())
+        .chain(context_m.overlays())
     {
         layer = layer.overlay(panel);
     }
@@ -190,8 +187,8 @@ pub fn halaman(cx: &BuildCtx) -> View {
 }
 
 /// The right-click surface: a plain card, deliberately not a control.
-fn kanvas(t: &Theme) -> View {
-    let isi = column([
+fn canvas(t: &Theme) -> View {
+    let content = column([
         View::from(
             text("Right-click here")
                 .size(t.typography.body_size)
@@ -212,7 +209,7 @@ fn kanvas(t: &Theme) -> View {
 
     constrained(
         BoxConstraints::new(t.space(96.0), f32::INFINITY, t.space(36.0), t.space(36.0)),
-        silka_core::view::pad(Insets::all(t.space(4.0)), isi)
+        silka_core::view::pad(Insets::all(t.space(4.0)), content)
             .background(t.color.surface_sunken)
             .corners(t.corners(t.radius.lg))
             .border(t.space(0.25), t.color.separator),
@@ -222,11 +219,11 @@ fn kanvas(t: &Theme) -> View {
 
 /// The content behind the overlay layer: title, the two triggers, the canvas,
 /// and the "last chosen" line that proves a click really ran something.
-fn konten(cx: &BuildCtx, t: &Theme, pemicu: View, kanvas: View, terakhir: String) -> View {
-    let pembuka = crate::kepala::pembuka(
+fn body(cx: &BuildCtx, t: &Theme, trigger: View, canvas: View, last: String) -> View {
+    let opener = crate::header::opener(
         cx,
         t,
-        JUDUL,
+        TITLE,
         "An in-application menu: drawn by us, themed, spring-animated. The \
          global macOS menu and the tray menu are not this — those belong to \
          silka-platform. Arrows walk the rows, → opens a submenu, ← goes back, \
@@ -234,11 +231,11 @@ fn konten(cx: &BuildCtx, t: &Theme, pemicu: View, kanvas: View, terakhir: String
     );
 
     column([
-        pembuka,
-        pemicu,
-        kanvas,
+        opener,
+        trigger,
+        canvas,
         View::from(
-            text(format!("Last picked: {terakhir}"))
+            text(format!("Last picked: {last}"))
                 .size(t.typography.body_size)
                 .weight(FontWeight::MEDIUM)
                 .color(t.color.accent)
@@ -269,92 +266,91 @@ mod tests {
     /// The gap between test frames — 120 Hz, the number a ProMotion display
     /// link reports. A **fake clock**, not `Instant::now()`: tests must not
     /// depend on how fast the CI machine runs their loop (§9.5).
-    const SEFRAME: Duration = Duration::from_millis(8);
+    const ONE_FRAME: Duration = Duration::from_millis(8);
 
-    struct Layar {
+    struct Screen {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Layar {
-        fn baru(theme: Theme) -> Self {
-            let mut layar = Self {
-                ui: headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height),
-                jam: Instant::now(),
+    impl Screen {
+        fn new(theme: Theme) -> Self {
+            let mut screen = Self {
+                ui: headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height),
+                clock: Instant::now(),
             };
-            layar.diamkan();
-            layar
+            screen.let_settle();
+            screen
         }
 
         /// One complete frame: the animation tick first (§3.5), then
         /// rebuild → layout → paint — the same order as the shell.
         fn frame(&mut self) {
-            self.jam += SEFRAME;
-            self.ui.animate_at(self.jam, silka_widgets::advance);
+            self.clock += ONE_FRAME;
+            self.ui.animate_at(self.clock, silka_widgets::advance);
             self.ui.frame();
         }
 
         /// Pump frames until nothing is left to do. The cap is deliberate: work
         /// that never finishes must be a failure, not a hang.
-        fn diamkan(&mut self) {
+        fn let_settle(&mut self) {
             for _ in 0..600 {
                 self.frame();
                 if self.ui.is_idle() {
                     return;
                 }
             }
-            panic!("ada yang tidak pernah berhenti bergerak");
+            panic!("something never stops moving");
         }
 
-        fn pohon(&self) -> AccessTree {
+        fn tree(&self) -> AccessTree {
             self.ui.access_tree()
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.pohon();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
         /// How many menu rows assistive technology can currently see.
-        fn baris_menu(&self) -> usize {
-            self.pohon()
+        fn menu_row(&self) -> usize {
+            self.tree()
                 .entries()
                 .iter()
                 .filter(|e| e.node.role == AccessRole::MenuItem)
                 .count()
         }
 
-        fn ada(&self, label: &str) -> bool {
-            self.pohon().find_label(label).is_some()
+        fn exists(&self, label: &str) -> bool {
+            self.tree().find_label(label).is_some()
         }
 
-        fn klik(&mut self, titik: Point, tombol: PointerButton) {
+        fn click(&mut self, point: Point, button: PointerButton) {
             for e in [
-                PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-                PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
-                    .button(tombol),
-                PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
-                    .button(tombol),
+                PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+                PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
+                    .button(button),
+                PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
+                    .button(button),
             ] {
                 self.ui.dispatch(&Event::Pointer(e));
             }
-            self.diamkan();
+            self.let_settle();
         }
 
-        fn klik_label(&mut self, label: &str) {
-            let titik = self.kotak(label).center();
-            self.klik(titik, PointerButton::Primary);
+        fn click_label(&mut self, label: &str) {
+            let point = self.bounds(label).center();
+            self.click(point, PointerButton::Primary);
         }
 
-        fn tekan(&mut self, code: KeyCode) {
+        fn press(&mut self, code: KeyCode) {
             self.ui.dispatch(&Event::Key(KeyEvent::pressed(
                 code,
                 Duration::from_millis(12),
             )));
-            self.diamkan();
+            self.let_settle();
         }
     }
 
@@ -363,25 +359,25 @@ mod tests {
         // The page alone starts at the window's corner, where layer and window
         // coordinates agree; only the shell's sidebar pulls them apart.
         let theme = Theme::cupertino(Appearance::Light);
-        let mut screen = Layar {
-            ui: crate::shell::aplikasi(theme, crate::catalog::Halaman::MenuHalaman, false)
+        let mut screen = Screen {
+            ui: crate::shell::application(theme, crate::catalog::Page::Menu, false)
                 .sized(1200.0, 750.0),
-            jam: Instant::now(),
+            clock: Instant::now(),
         };
-        screen.diamkan();
-        let at = screen.kotak(LABEL_KANVAS).center();
-        screen.klik(at, PointerButton::Secondary);
-        let first = screen.kotak("Cut");
+        screen.let_settle();
+        let at = screen.bounds(CANVAS_LABEL).center();
+        screen.click(at, PointerButton::Secondary);
+        let first = screen.bounds("Cut");
         assert!(
             (first.min_x() - at.x).abs() < 20.0 && (first.min_y() - at.y).abs() < 20.0,
             "pointer {at:?}, first row {first:?}"
         );
 
-        let parent = screen.kotak("Arrange");
+        let parent = screen.bounds("Arrange");
         let over = PointerEvent::new(PointerPhase::Move, parent.center(), Duration::ZERO);
         screen.ui.dispatch(&Event::Pointer(over));
-        screen.diamkan();
-        let child = screen.kotak("Bring to front");
+        screen.let_settle();
+        let child = screen.bounds("Bring to front");
         assert!(
             (child.min_x() - parent.max_x()).abs() < 20.0
                 && (child.min_y() - parent.min_y()).abs() < 20.0,
@@ -390,41 +386,43 @@ mod tests {
     }
 
     #[test]
-    fn halaman_menampilkan_dua_pemicu_dan_satu_wilayah_konteks() {
-        let layar = Layar::baru(Theme::cupertino(Appearance::Dark));
-        let pohon = layar.pohon();
+    fn the_page_shows_two_triggers_and_one_context_area() {
+        let screen = Screen::new(Theme::cupertino(Appearance::Dark));
+        let tree = screen.tree();
 
-        for label in [LABEL_TAMPILAN, LABEL_FILTER] {
-            let e = pohon
+        for label in [VIEW_LABEL, LABEL_FILTER] {
+            let e = tree
                 .find_label(label)
-                .unwrap_or_else(|| panic!("{label} hilang:\n{}", pohon.dump()));
+                .unwrap_or_else(|| panic!("{label} is missing:\n{}", tree.dump()));
             assert_eq!(e.node.role, AccessRole::Button);
             assert!(e.node.actions.contains(AccessActions::EXPAND));
             assert!(
                 e.bounds.size.height >= silka_widgets::MIN_HIT_TARGET,
-                "hit target {label} cuma {:?}",
+                "the {label} hit target is only {:?}",
                 e.bounds.size
             );
         }
         // The canvas advertises that it has a context menu — without that, a
         // right-click menu is invisible to everyone not using a mouse.
-        let kanvas = pohon.find_label(LABEL_KANVAS).expect("wilayah konteks ada");
-        assert!(kanvas.node.actions.contains(AccessActions::CONTEXT_MENU));
+        let canvas = tree
+            .find_label(CANVAS_LABEL)
+            .expect("the context area exists");
+        assert!(canvas.node.actions.contains(AccessActions::CONTEXT_MENU));
         // Closed menus do not exist at all for assistive technology.
-        assert_eq!(layar.baris_menu(), 0);
+        assert_eq!(screen.menu_row(), 0);
     }
 
     #[test]
-    fn klik_pemicu_membuka_lalu_memilih_mengubah_teks_di_layar() {
-        let mut layar = Layar::baru(Theme::cupertino(Appearance::Light));
+    fn clicking_a_trigger_opens_and_choosing_changes_the_text_on_screen() {
+        let mut screen = Screen::new(Theme::cupertino(Appearance::Light));
 
-        layar.klik_label(LABEL_TAMPILAN);
+        screen.click_label(VIEW_LABEL);
         assert_eq!(
-            layar.baris_menu(),
-            isi_tampilan().len() - 2,
-            "tanpa pemisah"
+            screen.menu_row(),
+            view_content().len() - 2,
+            "without separators"
         );
-        for e in layar.pohon().entries() {
+        for e in screen.tree().entries() {
             if e.node.role == AccessRole::MenuItem {
                 // A row is content, not a control: it takes the menu-row
                 // token, which has no 44pt floor. The *trigger* keeps the
@@ -433,104 +431,110 @@ mod tests {
                 assert_eq!(
                     e.bounds.size.height,
                     t.control_of(silka_theme::ControlToken::MenuRow),
-                    "baris {:?} harus tinggi MenuRow",
+                    "row {:?} must have the MenuRow height",
                     e.node.label
                 );
             }
         }
 
-        layar.klik_label("Zoom in");
-        assert_eq!(layar.baris_menu(), 0, "memilih menutup menu");
+        screen.click_label("Zoom in");
+        assert_eq!(screen.menu_row(), 0, "choosing closes the menu");
         assert!(
-            layar.ada("Last picked: view.zoom_in"),
-            "teks di layar harus ikut berubah:\n{}",
-            layar.pohon().dump()
+            screen.exists("Last picked: view.zoom_in"),
+            "the text on screen must change too:\n{}",
+            screen.tree().dump()
         );
     }
 
     #[test]
-    fn keyboard_membuka_submenu_lalu_memilih_di_dalamnya() {
-        let mut layar = Layar::baru(Theme::tailwind(Appearance::Dark));
+    fn the_keyboard_opens_a_submenu_and_chooses_inside_it() {
+        let mut screen = Screen::new(Theme::tailwind(Appearance::Dark));
 
         // Tab reaches the first trigger, Space opens it.
-        layar.tekan(KeyCode::Named(NamedKey::Tab));
-        layar.tekan(KeyCode::Named(NamedKey::Space));
-        assert!(layar.baris_menu() > 0);
+        screen.press(KeyCode::Named(NamedKey::Tab));
+        screen.press(KeyCode::Named(NamedKey::Space));
+        assert!(screen.menu_row() > 0);
 
         // End lands on the last selectable row (the disabled export row is
         // skipped), which is the submenu parent.
-        layar.tekan(KeyCode::Named(NamedKey::End));
-        layar.tekan(KeyCode::Named(NamedKey::ArrowRight));
-        assert!(layar.ada("Date modified"), "submenu terbuka di samping");
+        screen.press(KeyCode::Named(NamedKey::End));
+        screen.press(KeyCode::Named(NamedKey::ArrowRight));
+        assert!(
+            screen.exists("Date modified"),
+            "the submenu opens to the side"
+        );
 
         // The submenu opens with its first row highlighted, so ↓ moves to the
         // second one and Return chooses that.
-        layar.tekan(KeyCode::Named(NamedKey::ArrowDown));
-        layar.tekan(KeyCode::Named(NamedKey::Enter));
-        assert!(layar.ada("Last picked: sort.date"));
-        assert_eq!(layar.baris_menu(), 0);
+        screen.press(KeyCode::Named(NamedKey::ArrowDown));
+        screen.press(KeyCode::Named(NamedKey::Enter));
+        assert!(screen.exists("Last picked: sort.date"));
+        assert_eq!(screen.menu_row(), 0);
     }
 
     #[test]
-    fn esc_menutup_satu_tingkat() {
-        let mut layar = Layar::baru(Theme::cupertino(Appearance::Dark));
-        layar.tekan(KeyCode::Named(NamedKey::Tab));
-        layar.tekan(KeyCode::Named(NamedKey::Space));
-        layar.tekan(KeyCode::Named(NamedKey::End));
-        layar.tekan(KeyCode::Named(NamedKey::ArrowRight));
-        assert!(layar.ada("Actual size") && layar.ada("Name"));
+    fn esc_closes_one_level() {
+        let mut screen = Screen::new(Theme::cupertino(Appearance::Dark));
+        screen.press(KeyCode::Named(NamedKey::Tab));
+        screen.press(KeyCode::Named(NamedKey::Space));
+        screen.press(KeyCode::Named(NamedKey::End));
+        screen.press(KeyCode::Named(NamedKey::ArrowRight));
+        assert!(screen.exists("Actual size") && screen.exists("Name"));
 
-        layar.tekan(KeyCode::Named(NamedKey::Escape));
-        assert!(!layar.ada("Name"), "submenu tertutup");
-        assert!(layar.ada("Actual size"), "menu induk masih terbuka");
+        screen.press(KeyCode::Named(NamedKey::Escape));
+        assert!(!screen.exists("Name"), "the submenu is closed");
+        assert!(
+            screen.exists("Actual size"),
+            "the parent menu is still open"
+        );
 
-        layar.tekan(KeyCode::Named(NamedKey::Escape));
-        assert_eq!(layar.baris_menu(), 0);
-        assert!(layar.ada("Last picked: —"), "Esc tidak memilih apa pun");
+        screen.press(KeyCode::Named(NamedKey::Escape));
+        assert_eq!(screen.menu_row(), 0);
+        assert!(screen.exists("Last picked: —"), "Esc chooses nothing");
     }
 
     #[test]
-    fn klik_kanan_di_kanvas_membuka_menu_konteks() {
-        let mut layar = Layar::baru(Theme::cupertino(Appearance::Light));
-        let kanvas = layar.kotak(LABEL_KANVAS);
+    fn a_right_click_on_the_canvas_opens_the_context_menu() {
+        let mut screen = Screen::new(Theme::cupertino(Appearance::Light));
+        let canvas = screen.bounds(CANVAS_LABEL);
         // Deliberately off-centre: a context menu belongs at the cursor.
-        let titik = Point::new(kanvas.min_x() + 24.0, kanvas.min_y() + 24.0);
-        layar.klik(titik, PointerButton::Secondary);
+        let point = Point::new(canvas.min_x() + 24.0, canvas.min_y() + 24.0);
+        screen.click(point, PointerButton::Secondary);
 
         assert!(
-            layar.ada("Cut"),
-            "menu konteks terbuka:\n{}",
-            layar.pohon().dump()
+            screen.exists("Cut"),
+            "the context menu is open:\n{}",
+            screen.tree().dump()
         );
-        let baris = layar.kotak("Cut");
+        let row = screen.bounds("Cut");
         assert!(
-            baris.min_x() >= titik.x - 8.0 && baris.min_y() >= titik.y - 8.0,
-            "panel {baris:?} harus muncul di dekat kursor {titik:?}"
+            row.min_x() >= point.x - 8.0 && row.min_y() >= point.y - 8.0,
+            "panel {row:?} must appear near the cursor {point:?}"
         );
 
-        layar.klik_label("Copy");
-        assert!(layar.ada("Last picked: ctx.copy"));
+        screen.click_label("Copy");
+        assert!(screen.exists("Last picked: ctx.copy"));
     }
 
     #[test]
-    fn klik_kiri_di_kanvas_tidak_membuka_apa_pun() {
-        let mut layar = Layar::baru(Theme::cupertino(Appearance::Dark));
-        let kanvas = layar.kotak(LABEL_KANVAS);
-        layar.klik(kanvas.center(), PointerButton::Primary);
-        assert_eq!(layar.baris_menu(), 0);
+    fn a_left_click_on_the_canvas_opens_nothing() {
+        let mut screen = Screen::new(Theme::cupertino(Appearance::Dark));
+        let canvas = screen.bounds(CANVAS_LABEL);
+        screen.click(canvas.center(), PointerButton::Primary);
+        assert_eq!(screen.menu_row(), 0);
     }
 
     #[test]
-    fn halaman_diam_tidak_menyisakan_pekerjaan_di_kedua_preset() {
+    fn an_idle_page_leaves_no_work_in_either_preset() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let theme = Theme::new(preset, appearance);
-                let layar = Layar::baru(theme);
+                let screen = Screen::new(theme);
                 assert!(
-                    layar.ui.is_idle(),
-                    "{preset:?}/{appearance:?}: halaman diam masih meminta frame"
+                    screen.ui.is_idle(),
+                    "{preset:?}/{appearance:?}: an idle page still requests frames"
                 );
-                assert_eq!(layar.ui.scene().clear_color(), theme.color.background);
+                assert_eq!(screen.ui.scene().clear_color(), theme.color.background);
             }
         }
     }

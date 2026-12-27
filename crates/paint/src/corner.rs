@@ -263,11 +263,11 @@ impl Corners {
     /// use silka_paint::{CornerStyle, Corners, Point, Size};
     ///
     /// let size = Size::new(100.0, 100.0);
-    /// let titik = Point::new(2.0, 2.0);
+    /// let point = Point::new(2.0, 2.0);
     /// // A point that falls outside the circular arc…
-    /// assert!(!Corners::uniform(10.0, CornerStyle::Arc).contains(size, titik));
+    /// assert!(!Corners::uniform(10.0, CornerStyle::Arc).contains(size, point));
     /// // …is still inside the squircle, because its corner is genuinely fuller.
-    /// assert!(Corners::uniform(10.0, CornerStyle::squircle()).contains(size, titik));
+    /// assert!(Corners::uniform(10.0, CornerStyle::squircle()).contains(size, point));
     /// ```
     pub fn contains(self, size: Size, point: Point) -> bool {
         if point.x < 0.0 || point.y < 0.0 || point.x >= size.width || point.y >= size.height {
@@ -282,22 +282,22 @@ impl Corners {
         let h = size.height;
         // Radii are already clamped to half the shorter side, so at most one
         // corner can actually enclose any given point.
-        di_dalam_sudut(
+        inside_corner(
             radii.top_left,
             radii.top_left - point.x,
             radii.top_left - point.y,
             n,
-        ) && di_dalam_sudut(
+        ) && inside_corner(
             radii.top_right,
             point.x - (w - radii.top_right),
             radii.top_right - point.y,
             n,
-        ) && di_dalam_sudut(
+        ) && inside_corner(
             radii.bottom_right,
             point.x - (w - radii.bottom_right),
             point.y - (h - radii.bottom_right),
             n,
-        ) && di_dalam_sudut(
+        ) && inside_corner(
             radii.bottom_left,
             radii.bottom_left - point.x,
             point.y - (h - radii.bottom_left),
@@ -319,7 +319,7 @@ impl Corners {
 /// Tests a single corner: `dx`/`dy` are how far the point reaches **into** the
 /// curved quadrant, measured from the center of the curve. Both must be
 /// positive for the point to actually sit in the quadrant that can be cut away.
-fn di_dalam_sudut(radius: f32, dx: f32, dy: f32, exponent: f32) -> bool {
+fn inside_corner(radius: f32, dx: f32, dy: f32, exponent: f32) -> bool {
     if radius <= 0.0 || dx <= 0.0 || dy <= 0.0 {
         return true;
     }
@@ -333,58 +333,58 @@ mod tests {
     use super::*;
 
     #[test]
-    fn arc_tidak_punya_pelembutan() {
+    fn arc_has_no_smoothing() {
         assert_eq!(CornerStyle::Arc.smoothing(), 0.0);
         assert_eq!(CornerStyle::Arc.extent_factor(), 1.0);
     }
 
     #[test]
-    fn squircle_apple_melebar_sekitar_1_53x() {
+    fn apple_squircle_extends_about_1_53x() {
         let f = CornerStyle::squircle().extent_factor();
         assert!((f - 1.528).abs() < 0.01, "extent factor = {f}");
     }
 
     #[test]
-    fn arc_adalah_lingkaran_squircle_apple_pangkat_empat() {
+    fn arc_is_a_circle_and_the_apple_squircle_is_fourth_power() {
         // Exponent 2 = a circle (web-style rounded rect); 4 = the HIG superellipse.
         assert_eq!(CornerStyle::Arc.superellipse_exponent(), 2.0);
         let n = CornerStyle::squircle().superellipse_exponent();
-        assert!((n - 4.0).abs() < 1e-5, "eksponen = {n}");
+        assert!((n - 4.0).abs() < 1e-5, "exponent = {n}");
     }
 
     #[test]
-    fn eksponen_naik_monoton_terhadap_pelembutan() {
-        let mut sebelumnya = CornerStyle::Arc.superellipse_exponent();
+    fn exponent_rises_monotonically_with_smoothing() {
+        let mut previous = CornerStyle::Arc.superellipse_exponent();
         for i in 1..=10 {
             let n = CornerStyle::Squircle {
                 smoothing: i as f32 / 10.0,
             }
             .superellipse_exponent();
-            assert!(n > sebelumnya, "tidak naik di {i}");
-            sebelumnya = n;
+            assert!(n > previous, "does not increase at {i}");
+            previous = n;
         }
     }
 
     #[test]
-    fn pelembutan_di_clamp() {
+    fn smoothing_is_clamped() {
         assert_eq!(CornerStyle::Squircle { smoothing: 5.0 }.smoothing(), 1.0);
         assert_eq!(CornerStyle::Squircle { smoothing: -1.0 }.smoothing(), 0.0);
     }
 
     #[test]
-    fn radius_dibatasi_separuh_sisi_terpendek() {
+    fn radius_is_limited_to_half_the_shortest_side() {
         let c = CornerRadii::all(9999.0).clamp_to(Size::new(200.0, 40.0));
         assert_eq!(c.max(), 20.0);
     }
 
     #[test]
-    fn radius_negatif_dinaikkan_ke_nol() {
+    fn a_negative_radius_is_raised_to_zero() {
         let c = CornerRadii::all(-4.0).clamp_to(Size::new(100.0, 100.0));
         assert!(c.is_sharp());
     }
 
     #[test]
-    fn sudut_tajam_sama_dengan_kotak_biasa() {
+    fn sharp_corners_equal_a_plain_box() {
         let c = Corners::SHARP;
         let s = Size::new(10.0, 10.0);
         assert!(c.contains(s, Point::new(0.0, 0.0)));
@@ -395,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn pojok_terpotong_oleh_radius() {
+    fn corners_are_cut_by_the_radius() {
         let c = Corners::uniform(10.0, CornerStyle::Arc);
         let s = Size::new(100.0, 40.0);
         // Exactly on the corner point: always outside once there is a radius.
@@ -407,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn squircle_memuat_titik_yang_ditolak_arc() {
+    fn squircle_contains_a_point_the_arc_rejects() {
         let s = Size::new(100.0, 100.0);
         // Distance from the curve center (10,10) = 11.3 → outside the r=10
         // circle, but still inside the fourth-power superellipse.
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn radius_per_sudut_dihormati() {
+    fn per_corner_radii_are_respected() {
         let c = Corners::new(
             CornerRadii {
                 top_left: 20.0,
@@ -428,13 +428,13 @@ mod tests {
             CornerStyle::Arc,
         );
         let s = Size::new(100.0, 100.0);
-        assert!(!c.contains(s, Point::new(1.0, 1.0)), "kiri-atas terpotong");
-        assert!(c.contains(s, Point::new(99.0, 1.0)), "kanan-atas tajam");
-        assert!(c.contains(s, Point::new(1.0, 99.0)), "kiri-bawah tajam");
+        assert!(!c.contains(s, Point::new(1.0, 1.0)), "top-left is cut");
+        assert!(c.contains(s, Point::new(99.0, 1.0)), "top-right is sharp");
+        assert!(c.contains(s, Point::new(1.0, 99.0)), "bottom-left is sharp");
     }
 
     #[test]
-    fn radius_penuh_menjadi_lingkaran() {
+    fn a_full_radius_becomes_a_circle() {
         // radius_full on a square box = a circle; its corners must be empty
         // and its center filled.
         let c = Corners::uniform(9999.0, CornerStyle::Arc);
@@ -446,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn contains_rect_menggeser_koordinat() {
+    fn contains_rect_offsets_the_coordinates() {
         let c = Corners::uniform(8.0, CornerStyle::Arc);
         let r = Rect::new(100.0, 50.0, 40.0, 40.0);
         assert!(c.contains_rect(r, Point::new(120.0, 70.0)));
@@ -455,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn corners_uniform_membawa_style() {
+    fn corners_uniform_carries_the_style() {
         let c = Corners::uniform(14.0, CornerStyle::squircle()).clamp_to(Size::new(100.0, 100.0));
         assert_eq!(c.radii.top_left, 14.0);
         assert_eq!(c.style, CornerStyle::squircle());

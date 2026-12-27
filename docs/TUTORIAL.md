@@ -8,15 +8,15 @@ Yang akan kita bangun:
 
 ```
 ┌────────────────────────────────┐
-│  Tugas hari ini                │
+│  Today's tasks                 │
 │  ┌──────────────────┐ ┌──────┐ │
-│  │ Apa yang mau …   │ │Tambah│ │
+│  │ What needs doin… │ │ Add  │ │
 │  └──────────────────┘ └──────┘ │
-│  ☑ Baca dokumen tutorial  Hapus│
-│  ☐ Jalankan cargo run     Hapus│
-│  ☐ Ganti preset           Hapus│
+│  ☑ Read the tutorial     Delete│
+│  ☐ Run cargo run         Delete│
+│  ☐ Change the preset     Delete│
 │                                │
-│  1 dari 3 selesai  [Bersihkan] │
+│  1 of 3 done [Clear completed] │
 └────────────────────────────────┘
 ```
 
@@ -94,24 +94,24 @@ Isi `src/main.rs`:
 use silka::prelude::*;
 
 fn main() -> silka::Result {
-    app("Halo silka").size(420.0, 260.0).run(halaman)
+    app("Hello silka").size(420.0, 260.0).run(page)
 }
 
 /// Seluruh "aplikasi": satu sapaan di tengah.
-fn halaman(_cx: &BuildCtx) -> View {
+fn page(_cx: &BuildCtx) -> View {
     div()
         .justify_center()
         .items_center()
         .gap_2()
         .p_8()
         .child(
-            text("Halo, silka")
+            text("Hello, silka")
                 .font(FontToken::Title1)
                 .text_color(ColorToken::Label)
                 .single_line(),
         )
         .child(
-            text("Jendela pertamamu sudah jalan.")
+            text("Your first window is running.")
                 .text_base()
                 .text_color(ColorToken::SecondaryLabel)
                 .single_line(),
@@ -126,7 +126,7 @@ cargo run
 
 Jendela terbuka. Tiga hal yang baru saja terjadi:
 
-1. **`run` memanggil `halaman` untuk membangun pohon view.** Fungsimu tidak menggambar apa pun. Ia
+1. **`run` memanggil `page` untuk membangun pohon view.** Fungsimu tidak menggambar apa pun. Ia
    hanya *mendeskripsikan* apa yang seharusnya ada; framework yang mengubah deskripsi itu jadi
    layout, lalu jadi perintah gambar.
 2. **Gaya penulisannya "fungsi konstruktor + method chaining".** `text(...)` membuat node,
@@ -163,23 +163,23 @@ skalanya milik theme. Ganti preset, semua jarak ikut bergeser bersama-sama.
 Untuk membatasi lebar kartu, bungkus dengan `constrained`:
 
 ```rust
-let lebar = active_theme().space(LEBAR_KARTU);
+let width = active_theme().space(CARD_WIDTH);
 div()
     .items_center()
     .p_8()
     .child(constrained(
-        BoxConstraints::new(lebar, lebar, 0.0, f32::INFINITY),
-        kartu(daftar, masukan),
+        BoxConstraints::new(width, width, 0.0, f32::INFINITY),
+        card(list, input),
     ))
     .into()
 ```
 
 `BoxConstraints::new(min_lebar, maks_lebar, min_tinggi, maks_tinggi)`. `space(n)` adalah cara menulis
-"n langkah skala" saat angkanya dihitung. `LEBAR_KARTU` bernilai 120 langkah, yaitu 360pt pada
+"n langkah skala" saat angkanya dihitung. `CARD_WIDTH` bernilai 120 langkah, yaitu 360pt pada
 kerapatan bawaan `app()`. Kartu hanya menyempit kalau jendelanya lebih sempit dari itu.
 
 > **Tidak ada aritmetika layout di kode aplikasi.** Kamu tidak akan pernah menulis
-> `(lebar - padding * 2 - gap) / 2`. Kalau kamu mulai menulis itu, berarti ada utility yang
+> `(width - padding * 2 - gap) / 2`. Kalau kamu mulai menulis itu, berarti ada utility yang
 > belum kamu temukan.
 
 Dan `expanded(...)` adalah "ambil sisa ruang":
@@ -207,13 +207,13 @@ bisa diuji tanpa jendela sama sekali.
 ```rust
 /// Satu tugas.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Tugas {
+pub struct Task {
     /// Identitas stabil — inilah yang dipakai view sebagai key.
     pub id: u64,
     /// Apa yang diketik pengguna.
-    pub judul: String,
+    pub title: String,
     /// Sudah dicentang atau belum.
-    pub selesai: bool,
+    pub done: bool,
 }
 
 // …
@@ -222,31 +222,31 @@ pub struct Tugas {
 ///
 /// Mengembalikan `true` kalau benar-benar ada yang ditambahkan — itulah tanda
 /// bagi pemanggil untuk mengosongkan kolom isian.
-pub fn tambah(daftar: &mut Vec<Tugas>, judul: &str) -> bool {
-    let judul = judul.trim();
-    if judul.is_empty() {
+pub fn add(list: &mut Vec<Task>, title: &str) -> bool {
+    let title = title.trim();
+    if title.is_empty() {
         return false;
     }
-    let id = id_berikutnya(daftar);
-    daftar.push(Tugas {
+    let id = next_id(list);
+    list.push(Task {
         id,
-        judul: judul.to_string(),
-        selesai: false,
+        title: title.to_string(),
+        done: false,
     });
     true
 }
 ```
 
-Selebihnya (`hapus`, `setel_selesai`, `bersihkan`, `ringkasan`) sama polosnya — lihat modul
+Selebihnya (`delete`, `set_done`, `clear_done`, `summary`) sama polosnya — lihat modul
 `model` di `examples/todo/src/main.rs`.
 
 ### 4b. Simpan state di signal
 
 ```rust
-pub fn aplikasi(_cx: &BuildCtx) -> View {
+pub fn application(_cx: &BuildCtx) -> View {
     // Dua potong state, dan itulah seluruh state aplikasi.
-    let daftar = use_signal(model::contoh);
-    let masukan = use_signal(String::new);
+    let list = use_signal(model::example);
+    let input = use_signal(String::new);
     // …
 }
 ```
@@ -260,16 +260,16 @@ sama setiap kali build** — jangan di dalam `if` atau loop.
 Membacanya:
 
 ```rust,ignore
-let tugas = daftar.get();      // salinan, dan MENCATAT langganan
-daftar.with(|d| d.len());      // pinjam, juga mencatat langganan
-let judul = masukan.peek();    // baca TANPA berlangganan
+let tasks = list.get();     // salinan, dan MENCATAT langganan
+list.with(|d| d.len());      // pinjam, juga mencatat langganan
+let title = input.peek();    // baca TANPA berlangganan
 ```
 
 Menulisnya:
 
 ```rust,ignore
-daftar.update(|d| model::hapus(d, id));  // ubah di tempat
-masukan.set(String::new());              // ganti isi
+list.update(|d| model::delete(d, id));  // ubah di tempat
+input.set(String::new());                // ganti isi
 ```
 
 ### 4c. "Membaca" = "berlangganan"
@@ -282,23 +282,23 @@ Karena itu kita membungkus tiap bagian yang membaca signal ke dalam `component()
 ```rust
 /// Baris isian, sebagai komponennya sendiri.
 ///
-/// Ini satu-satunya tempat `masukan` dibaca, jadi satu ketukan tombol membangun
+/// Ini satu-satunya tempat `input` dibaca, jadi satu ketukan tombol membangun
 /// ulang baris ini dan tidak ada yang lain.
-fn formulir(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) -> View {
-    component("formulir", move |_cx| {
+fn form(list: Signal<Vec<Task>>, input: Signal<String>) -> View {
+    component("form", move |_cx| {
         div()
             .flex()
             .items_center()
             .gap_3()
             .child(expanded(
-                text_field(masukan.get())
-                    .key("baru")
-                    .label(KOLOM_BARU)
-                    .placeholder("Apa yang mau dikerjakan?")
-                    .on_change(move |s| masukan.set(s.to_string()))
-                    .on_submit(move |_| kirim(daftar, masukan)),
+                text_field(input.get())
+                    .key("new")
+                    .label(NEW_TASK)
+                    .placeholder("What needs doing?")
+                    .on_change(move |s| input.set(s.to_string()))
+                    .on_submit(move |_| submit(list, input)),
             ))
-            .child(button(TOMBOL_TAMBAH).on_press(move || kirim(daftar, masukan)))
+            .child(button(ADD_BUTTON).on_press(move || submit(list, input)))
             .into()
     })
 }
@@ -306,10 +306,10 @@ fn formulir(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) -> View {
 
 Tiga hal kecil yang penting di sini:
 
-- **`.key("baru")` pada `text_field`.** Kolom ini dibangun ulang tiap ketukan tombol (karena ia
-  membaca `masukan`), tapi karena key-nya tetap, node-nya bertahan — kursor, seleksi, dan
+- **`.key("new")` pada `text_field`.** Kolom ini dibangun ulang tiap ketukan tombol (karena ia
+  membaca `input`), tapi karena key-nya tetap, node-nya bertahan — kursor, seleksi, dan
   komposisi IME tidak hilang.
-- **`.label(KOLOM_BARU)`.** Itulah nama yang diumumkan screen reader. Bukan tambahan; ia bagian
+- **`.label(NEW_TASK)`.** Itulah nama yang diumumkan screen reader. Bukan tambahan; ia bagian
   dari kontrak komponen.
 - **`on_submit`.** Enter menambah tugas. Keyboard bukan warga kelas dua.
 
@@ -320,10 +320,10 @@ Handler-nya sendiri:
 ///
 /// Sengaja `peek()` bukan `get()`: ini berjalan di dalam event handler, bukan di
 /// dalam build, jadi tidak ada scope untuk berlangganan.
-fn kirim(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) {
-    let judul = masukan.peek();
-    if daftar.update(|d| model::tambah(d, &judul)) {
-        masukan.set(String::new());
+fn submit(list: Signal<Vec<Task>>, input: Signal<String>) {
+    let title = input.peek();
+    if list.update(|d| model::add(d, &title)) {
+        input.set(String::new());
     }
 }
 ```
@@ -331,24 +331,24 @@ fn kirim(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) {
 ### 4d. Daftar tugas dan key
 
 ```rust
-fn baris(daftar: Signal<Vec<Tugas>>, tugas: &Tugas) -> View {
-    let id = tugas.id;
-    let kunci = Key::num(id as i64);
+fn row(list: Signal<Vec<Task>>, task: &Task) -> View {
+    let id = task.id;
+    let key = Key::num(id as i64);
     div()
-        .key(kunci.clone())
+        .key(key.clone())
         .flex()
         .items_center()
         .gap_2()
         .child(expanded(
-            checkbox(tugas.judul.clone())
-                .key(kunci)
-                .checked(tugas.selesai)
-                .on_toggle(move |on| daftar.update(|d| model::setel_selesai(d, id, on))),
+            checkbox(task.title.clone())
+                .key(key)
+                .checked(task.done)
+                .on_toggle(move |on| list.update(|d| model::set_done(d, id, on))),
         ))
         .child(
-            button_variant(TOMBOL_HAPUS, ButtonVariant::Ghost)
+            button_variant(DELETE_BUTTON, ButtonVariant::Ghost)
                 .key(Key::num(-(id as i64) - 1))
-                .on_press(move || daftar.update(|d| model::hapus(d, id))),
+                .on_press(move || list.update(|d| model::delete(d, id))),
         )
         .into()
 }
@@ -426,12 +426,12 @@ seperti `button` dan `checkbox`, spring-nya sudah ada di dalam. (`interactive` d
 
 ```rust
 fn main() -> silka::Result {
-    jendela().theme_args().run(aplikasi)
+    window().theme_args().run(application)
 }
 
 /// Jendelanya, dideskripsikan sekali: `main` membukanya, tes menjalankannya tanpa jendela.
-fn jendela() -> silka::App {
-    app(NAMA_APLIKASI)
+fn window() -> silka::App {
+    app(APP_NAME)
         .size(520.0, 640.0)
         .min_size(380.0, 420.0)
 }
@@ -481,14 +481,14 @@ Model polos diuji seperti Rust biasa:
 
 ```rust
 #[test]
-fn tambah_memangkas_spasi_dan_memberi_id_baru() {
+fn add_trims_whitespace_and_assigns_a_new_id() {
     let mut d = Vec::new();
-    assert!(model::tambah(&mut d, "  beli kopi  "));
-    assert!(model::tambah(&mut d, "tulis tutorial"));
-    assert_eq!(d[0].judul, "beli kopi");
+    assert!(model::add(&mut d, "  buy coffee  "));
+    assert!(model::add(&mut d, "write tutorial"));
+    assert_eq!(d[0].title, "buy coffee");
     assert_eq!(d[0].id, 1);
     assert_eq!(d[1].id, 2);
-    assert!(!d[0].selesai);
+    assert!(!d[0].done);
 }
 ```
 
@@ -498,9 +498,9 @@ hanya tanpa GPU dan tanpa window server:
 ```rust
 /// Jendela yang dibuka `main`, dijalankan tanpa jendela.
 fn ui(theme: Theme) -> Simulator {
-    jendela()
+    window()
         .window(|w| w.theme(theme))
-        .test(aplikasi)
+        .test(application)
         .size(520.0, 640.0)
 }
 ```
@@ -510,18 +510,18 @@ menjalankan frame sampai semua animasi diam. Tesnya jadi berbunyi seperti kalima
 
 ```rust
 #[test]
-fn mencentang_dan_menghapus_lewat_klik() {
+fn checking_and_deleting_by_click() {
     let mut ui = ui(Theme::cupertino(Appearance::Dark));
     ui.frame();
 
-    let awal = model::contoh();
-    let kedua = awal[1].judul.clone();
+    let initial = model::example();
+    let second = initial[1].title.clone();
 
-    assert!(ui.has_label("1 dari 3 selesai"));
+    assert!(ui.has_label("1 of 3 done"));
 
-    ui.click_label(&kedua).settle();
+    ui.click_label(&second).settle();
     // …
-    ui.click_label(TOMBOL_BERSIHKAN).settle();
+    ui.click_label(CLEAR_DONE_BUTTON).settle();
     // …
 }
 ```
@@ -538,7 +538,7 @@ Satu lagi yang murah dan sangat berguna, menjaga agar tidak ada warna liar menye
 
 ```rust
 #[test]
-fn warna_selalu_datang_dari_token_di_kedua_preset() {
+fn colors_always_come_from_tokens_in_both_presets() {
     for preset in [Preset::Cupertino, Preset::Tailwind] {
         for appearance in [Appearance::Light, Appearance::Dark] {
             let t = Theme::new(preset, appearance);

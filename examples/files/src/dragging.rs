@@ -2,7 +2,7 @@
 //! `INTEGRASI-NATIVE.md` (§4) with no crate behind it, and until this example
 //! existed, the one nothing in this repository had ever actually used.
 //!
-//! `silka_platform::drag` was written in Fase 5 with its vocabulary tested and
+//! `silka_platform::drag` was written in Phase 5 with its vocabulary tested and
 //! its macOS backend implemented, but a drag source is not proved by unit
 //! tests: it is proved by a file landing in a Finder window. This module is the
 //! part of that which is not AppKit, and every piece of it is a pure function
@@ -321,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn ambang_membedakan_klik_dari_seret() {
+    fn the_threshold_tells_a_click_from_a_drag() {
         let press = Point::new(10.0, 10.0);
         assert!(!started(press, Point::new(12.0, 10.0), DRAG_THRESHOLD));
         assert!(!started(press, press, DRAG_THRESHOLD));
@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn posisi_tidak_masuk_akal_tidak_memulai_seretan() {
+    fn a_nonsensical_position_does_not_start_a_drag() {
         let press = Point::new(10.0, 10.0);
         assert!(!started(press, Point::new(f32::NAN, 10.0), DRAG_THRESHOLD));
         assert!(!started(
@@ -342,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn baris_dihitung_dari_gulungan_bukan_dari_layar() {
+    fn rows_are_computed_from_the_scroll_not_from_the_screen() {
         let hits = RowHits {
             viewport: Rect::new(200.0, 100.0, 600.0, 400.0),
             row_extent: 28.0,
@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn di_luar_viewport_bukan_baris_apa_pun() {
+    fn outside_the_viewport_there_is_no_row() {
         let hits = RowHits {
             viewport: Rect::new(200.0, 100.0, 600.0, 400.0),
             row_extent: 28.0,
@@ -380,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn berkas_ditawarkan_sebelum_teks() {
+    fn files_are_offered_before_text() {
         // The wrong way round means dropping a file into a folder deposits a
         // text file containing its name.
         let paths = vec![PathBuf::from("/tmp/report.pdf")];
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn seretan_banyak_berkas_membawa_semuanya_dalam_satu_item() {
+    fn dragging_many_files_carries_them_all_in_one_item() {
         let paths = vec![
             PathBuf::from("/tmp/a.txt"),
             PathBuf::from("/tmp/b.txt"),
@@ -413,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn semua_efek_diizinkan_tapi_pindah_tidak_pernah_menghapus() {
+    fn every_effect_is_allowed_but_move_never_deletes() {
         let source = source_for(&[PathBuf::from("/tmp/a")], preview());
         assert!(source.allowed().contains(DragEffects::MOVE));
         // …and yet the follow-up to a move is a rescan, never a delete. This
@@ -433,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn pratinjau_punya_sudut_membulat_dan_tengah_yang_pekat() {
+    fn the_preview_has_rounded_corners_and_a_solid_center() {
         let (fill, border, stripe) = colors();
         let img = preview_bitmap(200.0, 28.0, 1.0, fill, border, stripe).expect("bitmap");
         assert_eq!(img.width(), 200);
@@ -453,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn pratinjau_retina_dua_kali_lipat_pikselnya_bukan_ukurannya() {
+    fn a_retina_preview_doubles_its_pixels_not_its_size() {
         let (fill, border, stripe) = colors();
         let img = preview_bitmap(200.0, 28.0, 2.0, fill, border, stripe).expect("bitmap");
         assert_eq!((img.width(), img.height()), (400, 56));
@@ -464,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn ukuran_gila_dijepit_bukan_dialokasikan() {
+    fn an_absurd_size_is_clamped_instead_of_allocated() {
         let (fill, border, stripe) = colors();
         let huge = preview_bitmap(100_000.0, 100_000.0, 4.0, fill, border, stripe).expect("bitmap");
         assert_eq!(huge.width(), 480 * 4);
@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn hotspot_mengikuti_tempat_baris_digenggam() {
+    fn the_hotspot_follows_where_the_row_was_grabbed() {
         let (fill, border, stripe) = colors();
         let img = preview_bitmap(200.0, 28.0, 1.0, fill, border, stripe).expect("bitmap");
         let preview = preview_for(img, 1.0, Point::new(340.0, 214.0), Point::new(300.0, 200.0));
@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[test]
-    fn jarak_bertanda_negatif_di_dalam_positif_di_luar() {
+    fn the_signed_distance_is_negative_inside_and_positive_outside() {
         // The corner of the bounding box is outside a rounded rectangle…
         assert!(rounded_rect_distance(0.5, 0.5, 100.0, 40.0, 8.0) > 0.0);
         // …the middle is well inside…
@@ -496,7 +496,7 @@ mod tests {
     }
 
     #[test]
-    fn baris_tanpa_lintasan_tidak_bisa_diseret() {
+    fn a_row_without_a_path_cannot_be_dragged() {
         assert!(is_draggable(Path::new("/tmp/a.txt")));
         assert!(!is_draggable(Path::new("")));
         // Neither is the filesystem root: there is no such file to hand over.

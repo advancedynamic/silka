@@ -14,7 +14,7 @@
 //!
 //! # Two watched shapes, one panel
 //!
-//! [`crate::sentuh`] watches the mention **and** the card's own body, and the
+//! [`crate::touch`] watches the mention **and** the card's own body, and the
 //! panel is up while either is under the pointer. That is the whole difference
 //! between this and [`crate::tooltip`]: travelling from the link to the card
 //! crosses a gap, and a component that watched only the link would go away
@@ -33,37 +33,37 @@ use silka_widgets::{
     avatar, button_variant, hover_card, overlay_layer, text, ButtonVariant, HOVER_CARD_DELAY,
 };
 
-use crate::{jangkar, kepala, sentuh};
+use crate::{anchor, header, touch};
 
 /// The page title.
-pub const JUDUL: &str = "Hover card";
+pub const TITLE: &str = "Hover card";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "A preview that appears when the pointer rests on a \
+pub const CAPTION: &str = "A preview that appears when the pointer rests on a \
     mention — and that you are allowed to move into. That is its one important \
     difference from a tooltip: the panel accepts the pointer, so walking over \
     to it still counts as \"still on it\", while outside the panel every click \
     passes straight through to the page.";
 
 /// The node key of the mention that opens the card.
-pub const KUNCI_SEBUTAN: &str = "hover-card-sebutan";
-/// The node key of the card's own body — the second shape [`crate::sentuh`]
+pub const MENTION_KEY: &str = "hover-card-mention";
+/// The node key of the card's own body — the second shape [`crate::touch`]
 /// watches, so travelling into the card counts as staying.
-pub const KUNCI_PANEL: &str = "hover-card-panel";
+pub const PANEL_KEY: &str = "hover-card-panel";
 
 /// The mention's text, which is also its a11y name.
-pub const SEBUTAN: &str = "@ada";
+pub const MENTION_TEXT: &str = "@ada";
 
 /// The person the card is about — also the card's a11y name.
-pub const NAMA: &str = "Ada Lovelace";
+pub const NAME: &str = "Ada Lovelace";
 /// The line of prose under the name.
 pub const BIO: &str = "Wrote the first algorithm for a machine that was \
     never built.";
 /// The button on the card.
-pub const TOMBOL_IKUTI: &str = "Follow";
+pub const FOLLOW_BUTTON: &str = "Follow";
 
 /// The sentence the mention sits in, so the card has something to hover *over*.
-pub const KALIMAT: &str = "Meeting notes rewritten by";
+pub const SENTENCE: &str = "Meeting notes rewritten by";
 
 /// The delays the card's own body uses.
 ///
@@ -78,38 +78,38 @@ pub const PANEL_DELAY: TooltipDelay = TooltipDelay {
 
 /// The barrier the card uses — restated here because it is the one property a
 /// screenshot cannot show.
-pub const PENGHALANG: Barrier = Barrier::Panel;
+pub const BLOCKER: Barrier = Barrier::Panel;
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
 
-    let jangkar_sebutan = use_signal(Anchor::default);
-    let atas_sebutan = use_signal(|| false);
-    let atas_panel = use_signal(|| false);
-    jangkar::lacak(KUNCI_SEBUTAN, jangkar_sebutan);
-    sentuh::lacak(KUNCI_SEBUTAN, atas_sebutan, HOVER_CARD_DELAY);
-    sentuh::lacak(KUNCI_PANEL, atas_panel, PANEL_DELAY);
+    let mention_anchor = use_signal(Anchor::default);
+    let mention_top = use_signal(|| false);
+    let panel_top = use_signal(|| false);
+    anchor::track_it(MENTION_KEY, mention_anchor);
+    touch::track_it(MENTION_KEY, mention_top, HOVER_CARD_DELAY);
+    touch::track_it(PANEL_KEY, panel_top, PANEL_DELAY);
 
     // Either shape under the pointer keeps the card up — the "travel to it"
     // rule, written once.
-    let terbuka = atas_sebutan.get() || atas_panel.get();
+    let is_open = mention_top.get() || panel_top.get();
 
-    let isi = kepala::halaman(
+    let content = header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
-        [kepala::spesimen(
+        TITLE,
+        CAPTION,
+        [header::specimen(
             &t,
             "A mention inside a sentence",
             [
                 View::from(
-                    row([kepala::catatan(&t, KALIMAT), sebutan(&t)])
+                    row([header::notes(&t, SENTENCE), mention_text(&t)])
                         .spacing(t.space(1.5))
                         .cross(CrossAlign::Center),
                 ),
-                kepala::catatan(
+                header::notes(
                     &t,
                     "Rest the pointer on that mention, wait a moment, then \
                      walk over to the card: the card stays.",
@@ -118,47 +118,47 @@ pub fn halaman(cx: &BuildCtx) -> View {
         )],
     );
 
-    overlay_layer(isi)
+    overlay_layer(content)
         .overlay(
-            hover_card(kartu(&t))
-                .key("kartu")
-                .open(terbuka)
-                .anchor(jangkar_sebutan.get())
+            hover_card(card(&t))
+                .key("card")
+                .open(is_open)
+                .anchor(mention_anchor.get())
                 .side(Side::Bottom)
                 .width(t.space(66.0))
-                .label(NAMA),
+                .label(NAME),
         )
         .into()
 }
 
 /// The mention itself: a hoverable shape that is **not** a button, because it
 /// does nothing when pressed.
-fn sebutan(t: &Theme) -> View {
+fn mention_text(t: &Theme) -> View {
     interactive(
-        text(SEBUTAN)
+        text(MENTION_TEXT)
             .size(t.typography.callout.size)
             .color(t.color.accent)
             .single_line(),
     )
-    .key(KUNCI_SEBUTAN)
+    .key(MENTION_KEY)
     .role(AccessRole::Label)
-    .label(SEBUTAN)
+    .label(MENTION_TEXT)
     .focusable(false)
     .rounded_sm()
     .hover_bg(silka_theme::ColorToken::SurfaceHover)
     .into()
 }
 
-/// The card's body — keyed, so [`crate::sentuh`] can see the pointer arrive on
+/// The card's body — keyed, so [`crate::touch`] can see the pointer arrive on
 /// it and keep the panel up.
-fn kartu(t: &Theme) -> View {
+fn card(t: &Theme) -> View {
     interactive(
         column([
             View::from(
                 row([
-                    View::from(avatar(NAMA).sm()),
+                    View::from(avatar(NAME).sm()),
                     View::from(
-                        text(NAMA)
+                        text(NAME)
                             .size(t.typography.headline.size)
                             .color(t.color.label)
                             .single_line(),
@@ -167,15 +167,15 @@ fn kartu(t: &Theme) -> View {
                 .spacing(t.space(2.5))
                 .cross(CrossAlign::Center),
             ),
-            kepala::catatan(t, BIO),
-            View::from(button_variant(TOMBOL_IKUTI, ButtonVariant::Secondary)),
+            header::notes(t, BIO),
+            View::from(button_variant(FOLLOW_BUTTON, ButtonVariant::Secondary)),
         ])
         .spacing(t.space(2.5))
         .cross(CrossAlign::Start)
         .main(MainAlign::Start)
         .padding(Insets::all(t.space(0.5))),
     )
-    .key(KUNCI_PANEL)
+    .key(PANEL_KEY)
     .role(AccessRole::Group)
     .focusable(false)
     .into()
@@ -194,27 +194,27 @@ mod tests {
     const VIEWPORT: Size = Size::new(900.0, 700.0);
     const FRAME: Duration = Duration::from_millis(16);
 
-    struct Uji {
+    struct Test {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Uji {
-        fn baru(theme: Theme) -> Self {
-            jangkar::lupakan();
-            sentuh::lupakan();
-            let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
-            let mut uji = Self {
+    impl Test {
+        fn new(theme: Theme) -> Self {
+            anchor::forget();
+            touch::forget();
+            let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
+            let mut test = Self {
                 ui,
-                jam: Instant::now(),
+                clock: Instant::now(),
             };
-            uji.frame();
-            uji
+            test.frame();
+            test
         }
 
         fn frame(&mut self) {
-            self.jam += FRAME;
-            self.ui.animate_at(self.jam, crate::shell::maju);
+            self.clock += FRAME;
+            self.ui.animate_at(self.clock, crate::shell::forward);
             self.ui.frame();
         }
 
@@ -224,22 +224,21 @@ mod tests {
             }
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.ui.access_tree();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.ui.access_tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
-        fn ada(&self, label: &str) -> bool {
+        fn exists(&self, label: &str) -> bool {
             self.ui.access_tree().find_label(label).is_some()
         }
 
-        fn arahkan(&mut self, titik: Point) {
+        fn point_at(&mut self, point: Point) {
             self.ui.dispatch(&Event::Pointer(PointerEvent::new(
                 PointerPhase::Move,
-                titik,
+                point,
                 Duration::ZERO,
             )));
             self.frame();
@@ -247,65 +246,68 @@ mod tests {
     }
 
     #[test]
-    fn halaman_dimulai_tanpa_kartu() {
-        let uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        assert!(uji.ada(SEBUTAN), "sebutannya hilang");
-        assert!(!uji.ada(BIO), "kartu muncul tanpa pointer");
+    fn the_page_starts_without_a_card() {
+        let test = Test::new(Theme::cupertino(Appearance::Dark));
+        assert!(test.exists(MENTION_TEXT), "the mention is missing");
+        assert!(!test.exists(BIO), "the card appeared without a pointer");
     }
 
     #[test]
-    fn menunggu_lebih_lama_daripada_tooltip_lalu_muncul() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        let p = uji.kotak(SEBUTAN).center();
-        uji.arahkan(p);
+    fn it_waits_longer_than_a_tooltip_and_then_appears() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        let p = test.bounds(MENTION_TEXT).center();
+        test.point_at(p);
 
         // A tooltip would already be up by here; a preview must not be.
-        uji.frames(31);
+        test.frames(31);
         assert!(
-            !uji.ada(BIO),
-            "kartu muncul secepat tooltip — jeda 700 ms-nya hilang"
+            !test.exists(BIO),
+            "the card appeared as fast as a tooltip — its 700 ms delay is gone"
         );
 
-        uji.frames(30);
-        assert!(uji.ada(BIO), "kartu tidak pernah muncul");
-        assert!(uji.ada(TOMBOL_IKUTI), "tombol di dalam kartu hilang");
+        test.frames(30);
+        assert!(test.exists(BIO), "the card never appeared");
+        assert!(
+            test.exists(FOLLOW_BUTTON),
+            "the button inside the card is missing"
+        );
     }
 
     #[test]
-    fn berjalan_ke_kartunya_tidak_menutupnya() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        uji.arahkan(uji.kotak(SEBUTAN).center());
-        uji.frames(60);
-        assert!(uji.ada(BIO));
+    fn walking_onto_the_card_does_not_close_it() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        test.point_at(test.bounds(MENTION_TEXT).center());
+        test.frames(60);
+        assert!(test.exists(BIO));
 
         // Straight onto the card — measured on its prose, because the card's
         // **name** belongs to the overlay entry, which spans the whole layer.
         // This is the whole component: a tooltip would be gone the moment the
         // pointer left its trigger.
-        let kartu = uji.kotak(BIO).center();
-        uji.arahkan(kartu);
-        uji.frames(60);
+        let card = test.bounds(BIO).center();
+        test.point_at(card);
+        test.frames(60);
         assert!(
-            uji.ada(BIO),
-            "kartu hilang saat pointer berpindah ke atasnya"
+            test.exists(BIO),
+            "the card disappeared when the pointer moved onto it"
         );
 
         // Away from both, and it finally leaves.
-        uji.arahkan(Point::new(VIEWPORT.width - 4.0, 4.0));
-        uji.frames(90);
-        assert!(!uji.ada(BIO), "kartu bertahan setelah pointer pergi");
+        test.point_at(Point::new(VIEWPORT.width - 4.0, 4.0));
+        test.frames(90);
+        assert!(!test.exists(BIO), "the card stayed after the pointer left");
     }
 
     #[test]
-    fn halaman_terbangun_di_kedua_preset() {
+    fn the_page_builds_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let uji = Uji::baru(t);
-                assert_eq!(uji.ui.scene().clear_color(), t.color.background);
+                let test = Test::new(t);
+                assert_eq!(test.ui.scene().clear_color(), t.color.background);
                 assert!(
-                    !uji.ui.scene().is_empty(),
-                    "{preset:?}/{appearance:?}: kosong"
+                    !test.ui.scene().is_empty(),
+                    "{preset:?}/{appearance:?}: empty"
                 );
             }
         }

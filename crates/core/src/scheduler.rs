@@ -763,14 +763,14 @@ impl FrameLogger {
 
     /// The log line for this frame, or `None` when it need not be logged.
     pub fn line(&self, stats: &FrameStats, vsync: Vsync, timing: &FrameTiming) -> Option<String> {
-        let lambat = self.warn_over_budget && timing.over_budget;
-        let berkala = self.every > 0 && timing.index > 0 && timing.index % self.every == 0;
-        if !lambat && !berkala {
+        let slow = self.warn_over_budget && timing.over_budget;
+        let periodic = self.every > 0 && timing.index > 0 && timing.index % self.every == 0;
+        if !slow && !periodic {
             return None;
         }
-        let tanda = if lambat { "LAMBAT " } else { "" };
+        let mark = if slow { "SLOW " } else { "" };
         Some(format!(
-            "silka: {tanda}frame {} · build {} · present {} · Δ {} · sebab {} · vsync {vsync} · build p50 {} · p95 {} · max {} · over-budget {}/{}",
+            "silka: {mark}frame {} · build {} · present {} · Δ {} · reason {} · vsync {vsync} · build p50 {} · p95 {} · max {} · over-budget {}/{}",
             timing.index,
             ms(timing.build),
             ms(timing.present),
@@ -1142,7 +1142,7 @@ mod tests {
     }
 
     #[test]
-    fn dirty_adalah_bitset_yang_terbaca() {
+    fn dirty_is_a_readable_bitset() {
         let d = Dirty::LAYOUT | Dirty::ANIMATION;
         assert!(d.contains(Dirty::LAYOUT));
         assert!(d.contains(Dirty::ANIMATION));
@@ -1155,15 +1155,15 @@ mod tests {
     }
 
     #[test]
-    fn idle_berarti_tidak_menggambar_sama_sekali() {
+    fn idle_means_not_drawing_at_all() {
         let mut s = FrameScheduler::new();
         assert!(s.is_idle());
         assert_eq!(s.request(Dirty::NONE), Wake::Suppressed);
-        assert!(s.is_idle(), "Dirty::NONE tidak boleh membangunkan renderer");
+        assert!(s.is_idle(), "Dirty::NONE must not wake the renderer");
     }
 
     #[test]
-    fn satu_frame_untuk_banyak_permintaan() {
+    fn one_frame_for_many_requests() {
         let mut s = FrameScheduler::new();
         assert_eq!(s.request(Dirty::PAINT), Wake::Schedule);
         assert_eq!(s.request(Dirty::LAYOUT), Wake::AlreadyScheduled);
@@ -1174,11 +1174,11 @@ mod tests {
         assert!(start
             .reason()
             .contains(Dirty::PAINT | Dirty::LAYOUT | Dirty::THEME));
-        assert!(s.is_idle(), "dirty harus bersih begitu frame dimulai");
+        assert!(s.is_idle(), "dirty must be clear once the frame starts");
     }
 
     #[test]
-    fn animasi_menjadwalkan_frame_berikutnya_dari_dalam_frame() {
+    fn an_animation_schedules_the_next_frame_from_inside_a_frame() {
         let mut s = FrameScheduler::new();
         s.request(Dirty::PAINT);
         let a = t0();
@@ -1191,7 +1191,7 @@ mod tests {
     }
 
     #[test]
-    fn window_tersembunyi_tidak_pernah_membangunkan_gpu() {
+    fn a_hidden_window_never_wakes_the_gpu() {
         let mut s = FrameScheduler::new();
         assert_eq!(s.set_visible(false), Wake::Suppressed);
         assert_eq!(s.request(Dirty::PAINT), Wake::Suppressed);
@@ -1203,7 +1203,7 @@ mod tests {
     }
 
     #[test]
-    fn terlihat_lagi_tanpa_utang_tidak_menggambar() {
+    fn becoming_visible_again_without_debt_does_not_draw() {
         let mut s = FrameScheduler::new();
         s.set_visible(false);
         assert_eq!(s.set_visible(true), Wake::Suppressed);
@@ -1211,7 +1211,7 @@ mod tests {
     }
 
     #[test]
-    fn frame_yang_diskip_tidak_menaikkan_nomor_frame() {
+    fn a_skipped_frame_does_not_advance_the_frame_number() {
         let mut s = FrameScheduler::new();
         s.request(Dirty::PAINT);
         let a = t0();
@@ -1224,7 +1224,7 @@ mod tests {
     }
 
     #[test]
-    fn waktu_build_dan_present_dipisah() {
+    fn build_and_present_time_are_separated() {
         let mut s = FrameScheduler::new();
         s.request(Dirty::PAINT);
         let a = t0();
@@ -1239,7 +1239,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_mark_built_semua_dihitung_sebagai_build() {
+    fn without_mark_built_everything_counts_as_build() {
         let mut s = FrameScheduler::new();
         s.request(Dirty::PAINT);
         let a = t0();
@@ -1250,7 +1250,7 @@ mod tests {
     }
 
     #[test]
-    fn backpressure_swapchain_tidak_dituduh_frame_lambat() {
+    fn swapchain_backpressure_is_not_blamed_as_a_slow_frame() {
         let mut s = FrameScheduler::new();
         s.set_vsync(Vsync::from_hz(120.0, ClockSource::DisplayLink).unwrap());
         s.request(Dirty::ANIMATION);
@@ -1260,12 +1260,12 @@ mod tests {
         // buffer.
         start.mark_built(a + Duration::from_millis(1));
         let timing = s.end_frame(start, a + Duration::from_millis(13), true);
-        assert!(!timing.over_budget, "menunggu vsync bukan frame lambat");
+        assert!(!timing.over_budget, "waiting for vsync is not a slow frame");
         assert!(timing.total() > Duration::from_millis(12));
     }
 
     #[test]
-    fn vsync_tidak_pernah_menebak_saat_belum_tahu() {
+    fn vsync_never_guesses_while_unknown() {
         let s = FrameScheduler::new();
         assert_eq!(s.vsync(), Vsync::UNKNOWN);
         assert_eq!(s.vsync().budget(), None);
@@ -1274,7 +1274,7 @@ mod tests {
     }
 
     #[test]
-    fn vsync_menolak_interval_tak_masuk_akal() {
+    fn vsync_rejects_a_nonsensical_interval() {
         assert!(Vsync::display_link(Duration::from_secs(1)).is_none());
         assert!(Vsync::display_link(Duration::from_nanos(10)).is_none());
         assert!(Vsync::from_hz(0.0, ClockSource::DisplayLink).is_none());
@@ -1283,7 +1283,7 @@ mod tests {
     }
 
     #[test]
-    fn budget_mengikuti_promotion_bukan_konstanta() {
+    fn the_budget_follows_promotion_not_a_constant() {
         let v60 = Vsync::from_hz(60.0, ClockSource::DisplayLink).unwrap();
         let v120 = Vsync::from_hz(120.0, ClockSource::DisplayLink).unwrap();
         assert!(v120.budget().unwrap() < v60.budget().unwrap());
@@ -1293,7 +1293,7 @@ mod tests {
     }
 
     #[test]
-    fn display_link_mengalahkan_taksiran() {
+    fn the_display_link_beats_the_estimate() {
         let mut s = FrameScheduler::new();
         s.set_vsync(Vsync::from_hz(120.0, ClockSource::DisplayLink).unwrap());
         s.set_vsync(Vsync::from_hz(60.0, ClockSource::Estimated).unwrap());
@@ -1302,7 +1302,7 @@ mod tests {
     }
 
     #[test]
-    fn display_link_baru_menimpa_display_link_lama() {
+    fn a_new_display_link_overrides_the_old_one() {
         let mut s = FrameScheduler::new();
         s.set_vsync(Vsync::from_hz(60.0, ClockSource::DisplayLink).unwrap());
         s.set_vsync(Vsync::from_hz(120.0, ClockSource::DisplayLink).unwrap());
@@ -1310,23 +1310,23 @@ mod tests {
     }
 
     #[test]
-    fn taksiran_butuh_cukup_sampel_dan_menolak_jeda_idle() {
+    fn the_estimate_needs_enough_samples_and_rejects_idle_gaps() {
         let mut e = RefreshEstimator::new();
         assert_eq!(e.estimate(), None);
         assert!(
             !e.observe(Duration::from_secs(3)),
-            "jeda idle harus ditolak"
+            "an idle gap must be rejected"
         );
         for _ in 0..ESTIMATOR_MIN_SAMPLES - 1 {
             assert!(e.observe(Duration::from_micros(8_333)));
         }
-        assert_eq!(e.estimate(), None, "belum cukup sampel");
+        assert_eq!(e.estimate(), None, "not enough samples yet");
         assert!(e.observe(Duration::from_micros(8_333)));
         assert_eq!(e.estimate(), Some(Duration::from_micros(8_333)));
     }
 
     #[test]
-    fn taksiran_memakai_median_sehingga_tahan_frame_drop() {
+    fn the_estimate_uses_the_median_so_it_survives_frame_drops() {
         let mut e = RefreshEstimator::new();
         for i in 0..16 {
             // One frame in four is dropped (twice the interval).
@@ -1341,7 +1341,7 @@ mod tests {
     }
 
     #[test]
-    fn scheduler_menaksir_vsync_di_platform_tanpa_display_link() {
+    fn the_scheduler_estimates_vsync_on_platforms_without_display_link() {
         let mut s = FrameScheduler::new();
         let mut now = t0();
         for _ in 0..12 {
@@ -1356,7 +1356,7 @@ mod tests {
     }
 
     #[test]
-    fn jeda_idle_panjang_tidak_meracuni_taksiran() {
+    fn a_long_idle_gap_does_not_poison_the_estimate() {
         let mut s = FrameScheduler::new();
         let mut now = t0();
         for i in 0..14 {
@@ -1374,7 +1374,7 @@ mod tests {
     }
 
     #[test]
-    fn over_budget_hanya_dinilai_saat_vsync_diketahui() {
+    fn over_budget_is_judged_only_when_vsync_is_known() {
         let mut s = FrameScheduler::new();
         s.request(Dirty::PAINT);
         let a = t0();
@@ -1382,7 +1382,7 @@ mod tests {
         let t = s.end_frame(start, a + Duration::from_millis(50), true);
         assert!(
             !t.over_budget,
-            "tanpa tahu vsync, jangan menuduh frame lambat"
+            "without knowing vsync, do not blame a slow frame"
         );
         assert_eq!(t.build, Duration::from_millis(50));
 
@@ -1396,7 +1396,7 @@ mod tests {
     }
 
     #[test]
-    fn statistik_persentil_dan_worst() {
+    fn percentile_and_worst_statistics() {
         let mut stats = FrameStats::new();
         for i in 1..=10u64 {
             stats.record(FrameTiming {
@@ -1418,12 +1418,12 @@ mod tests {
     }
 
     #[test]
-    fn logger_mencatat_frame_lambat_dan_ringkasan_berkala() {
+    fn the_logger_records_slow_frames_and_periodic_summaries() {
         let logger = FrameLogger::every(4);
         let mut stats = FrameStats::new();
         let vsync = Vsync::from_hz(120.0, ClockSource::DisplayLink).unwrap();
 
-        let cepat = FrameTiming {
+        let fast = FrameTiming {
             index: 1,
             reason: Dirty::PAINT,
             build: Duration::from_micros(900),
@@ -1432,28 +1432,28 @@ mod tests {
             presented: true,
             over_budget: false,
         };
-        stats.record(cepat);
-        assert_eq!(logger.line(&stats, vsync, &cepat), None);
+        stats.record(fast);
+        assert_eq!(logger.line(&stats, vsync, &fast), None);
 
-        let lambat = FrameTiming {
+        let slow = FrameTiming {
             index: 2,
             over_budget: true,
             build: Duration::from_millis(20),
-            ..cepat
+            ..fast
         };
-        stats.record(lambat);
-        let line = logger.line(&stats, vsync, &lambat).expect("harus dicatat");
-        assert!(line.contains("LAMBAT"), "{line}");
+        stats.record(slow);
+        let line = logger.line(&stats, vsync, &slow).expect("must be logged");
+        assert!(line.contains("SLOW"), "{line}");
         assert!(line.contains("120.0 Hz (display-link)"), "{line}");
         assert!(line.contains("paint"), "{line}");
 
-        let berkala = FrameTiming { index: 4, ..cepat };
-        stats.record(berkala);
-        assert!(logger.line(&stats, vsync, &berkala).is_some());
+        let periodic = FrameTiming { index: 4, ..fast };
+        stats.record(periodic);
+        assert!(logger.line(&stats, vsync, &periodic).is_some());
     }
 
     #[test]
-    fn logger_tanpa_vsync_tidak_mengarang_angka() {
+    fn the_logger_without_vsync_does_not_make_up_numbers() {
         let logger = FrameLogger::every(1);
         let mut stats = FrameStats::new();
         let t = FrameTiming {
@@ -1469,18 +1469,18 @@ mod tests {
         let line = logger.line(&stats, Vsync::UNKNOWN, &t).unwrap();
         assert!(line.contains("? Hz (unknown)"), "{line}");
         assert!(line.contains("Δ ?"), "{line}");
-        assert!(!line.contains("16.6"), "tidak boleh ada konstanta 16,6 ms");
+        assert!(!line.contains("16.6"), "there must be no 16.6 ms constant");
     }
 
     #[test]
-    fn ringkasan_stats_menyebut_budget_yang_tidak_diketahui() {
+    fn the_stats_summary_mentions_an_unknown_budget() {
         let stats = FrameStats::new();
         let s = stats.summary(Vsync::UNKNOWN);
         assert!(s.contains("budget ?"), "{s}");
     }
 
     #[test]
-    fn reset_taksiran_tidak_menghapus_angka_display_link() {
+    fn resetting_the_estimate_does_not_erase_the_display_link_value() {
         let mut s = FrameScheduler::new();
         s.set_vsync(Vsync::from_hz(120.0, ClockSource::DisplayLink).unwrap());
         s.reset_vsync_estimate();

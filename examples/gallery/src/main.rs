@@ -19,8 +19,8 @@
 //!   make the thing a screenshot cannot show — motion — visible and touchable.
 //!
 //! Two small seams belong to the gallery rather than to the framework, and both
-//! ride the one callback that runs after a layout: [`jangkar`] publishes a
-//! trigger's rectangle to the panel floating above it, and [`sentuh`] turns
+//! ride the one callback that runs after a layout: [`anchor`] publishes a
+//! trigger's rectangle to the panel floating above it, and [`touch`] turns
 //! "the pointer is resting on that node" into a signal. Anchored overlays
 //! ([`tooltip`], [`popover`], [`hover_card`]) take both as parameters, because
 //! they do not own the trigger and must not guess which node the application
@@ -31,8 +31,8 @@
 //! cargo run -p silka-gallery -- --page table             # opened on one page
 //! cargo run -p silka-gallery -- --page table --solo      # that page, no chrome
 //! cargo run -p silka-gallery -- --preset tailwind --appearance dark
-//! cargo run -p silka-gallery -- --page teks              # legacy scene pages
-//! cargo run -p silka-gallery -- --page kartu
+//! cargo run -p silka-gallery -- --page text              # legacy scene pages
+//! cargo run -p silka-gallery -- --page card
 //! ```
 //!
 //! `--preset` and `--appearance` set the **starting** theme; from then on the
@@ -43,9 +43,9 @@
 //! shape wanted for pixel-level QA, where a sidebar would only be noise.
 //!
 //! Two pages predate the widget layer and still assemble a `Scene` by hand —
-//! the typography specimen (`--page teks`) and the squircle-vs-arc comparison
-//! (`--page kartu`). They are not part of the shell; their content lives on in
-//! the `Teks & kontainer` page, which shows the same two things through the
+//! the typography specimen (`--page text`) and the squircle-vs-arc comparison
+//! (`--page card`). They are not part of the shell; their content lives on in
+//! the `Text & container` page, which shows the same two things through the
 //! widget layer.
 
 #![warn(missing_docs)]
@@ -62,6 +62,7 @@
 )]
 
 pub mod accordion;
+pub mod anchor;
 pub mod avatar;
 pub mod badge;
 pub mod button;
@@ -77,9 +78,8 @@ pub mod date_picker;
 pub mod dialog;
 pub mod drawer;
 pub mod file_upload;
+pub mod header;
 pub mod hover_card;
-pub mod jangkar;
-pub mod kepala;
 pub mod layout;
 pub mod list;
 pub mod menu;
@@ -89,7 +89,6 @@ pub mod progress;
 pub mod reactive;
 pub mod scroll_view;
 pub mod select;
-pub mod sentuh;
 pub mod sheet;
 pub mod shell;
 pub mod skeleton;
@@ -103,18 +102,19 @@ pub mod text_area;
 pub mod text_field;
 pub mod toast;
 pub mod tooltip;
+pub mod touch;
 pub mod tree;
 pub mod typography;
 pub mod utility;
 pub mod wysiwyg;
 
-use catalog::Halaman;
+use catalog::Page;
 use silka_platform::{window, PlatformError};
 use silka_theme::{Appearance, Preset, Theme};
 use silka_widgets::{install_fonts, Fonts};
 
 fn main() -> Result<(), PlatformError> {
-    let opsi = Opsi::dari_argumen(std::env::args().skip(1));
+    let options = Options::from_arguments(std::env::args().skip(1));
 
     // One text engine for the whole application: scanning system fonts is
     // expensive, and the glyph atlas must be shared so the same glyph is not
@@ -134,9 +134,9 @@ fn main() -> Result<(), PlatformError> {
     let mut config = window("silka — Gallery")
         .size(1200.0, 750.0)
         .min_size(840.0, 520.0)
-        .preset(opsi.preset);
+        .preset(options.preset);
 
-    config = match opsi.appearance {
+    config = match options.appearance {
         Some(a) => config.appearance(a),
         // Without an argument the gallery follows OS dark mode live — the
         // fastest way to spot token regressions (INTEGRASI-NATIVE §6).
@@ -145,19 +145,17 @@ fn main() -> Result<(), PlatformError> {
 
     // The two legacy pages still assemble their own scene, because both show
     // off things that had no widget when they were written.
-    if let Some(halaman) = opsi.scene {
-        let untuk_scene = fonts.shared();
+    if let Some(page) = options.scene {
+        let for_scene = fonts.shared();
         return config
             .on_frame(move |frame| {
-                let mut mesin = untuk_scene.borrow_mut();
+                let mut engine = for_scene.borrow_mut();
                 // Text is rasterized at the real screen resolution; the logical
                 // sizes do not change with it (§3.3 subpixel positioning).
-                mesin.set_scale_factor(frame.scale_factor() as f32);
-                match halaman {
-                    HalamanScene::Kartu => cards::scene(frame.theme(), frame.size()),
-                    HalamanScene::Teks => {
-                        typography::scene(&mut mesin, frame.theme(), frame.size())
-                    }
+                engine.set_scale_factor(frame.scale_factor() as f32);
+                match page {
+                    ScenePage::Card => cards::scene(frame.theme(), frame.size()),
+                    ScenePage::Text => typography::scene(&mut engine, frame.theme(), frame.size()),
                 }
             })
             // Without this line the `GlyphRun` commands have no bitmaps and the
@@ -167,48 +165,48 @@ fn main() -> Result<(), PlatformError> {
             .run();
     }
 
-    let tema = Theme::new(opsi.preset, opsi.appearance.unwrap_or_default());
-    shell::jalankan(config, tema, fonts, opsi.halaman(), opsi.solo)
+    let theme = Theme::new(options.preset, options.appearance.unwrap_or_default());
+    shell::run(config, theme, fonts, options.page(), options.solo)
 }
 
 /// The two pages that predate the widget layer and draw straight into a
 /// `Scene`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HalamanScene {
+enum ScenePage {
     /// Typography specimen (`glyph-atlas` milestone).
-    Teks,
+    Text,
     /// Squircle vs arc card grid (`sdf-shader` milestone).
-    Kartu,
+    Card,
 }
 
-impl HalamanScene {
-    fn dari_nama(nama: &str) -> Option<HalamanScene> {
-        match nama {
-            "teks" | "typography" | "text" => Some(HalamanScene::Teks),
-            "kartu" | "cards" => Some(HalamanScene::Kartu),
+impl ScenePage {
+    fn from_name(name: &str) -> Option<ScenePage> {
+        match name {
+            "typography" | "text" => Some(ScenePage::Text),
+            "cards" => Some(ScenePage::Card),
             _ => None,
         }
     }
 }
 
 /// The command line, parsed.
-struct Opsi {
+struct Options {
     preset: Preset,
     appearance: Option<Appearance>,
     /// The page the shell opens on, if `--page` named one.
-    awal: Option<Halaman>,
+    initial: Option<Page>,
     /// A legacy scene page, which bypasses the shell entirely.
-    scene: Option<HalamanScene>,
+    scene: Option<ScenePage>,
     /// `--solo`: that page alone, without the shell's chrome.
     solo: bool,
 }
 
-impl Opsi {
-    fn dari_argumen(args: impl Iterator<Item = String>) -> Self {
-        let mut opsi = Opsi {
+impl Options {
+    fn from_arguments(args: impl Iterator<Item = String>) -> Self {
+        let mut options = Options {
             preset: Preset::Cupertino,
             appearance: None,
-            awal: None,
+            initial: None,
             scene: None,
             solo: false,
         };
@@ -218,7 +216,7 @@ impl Opsi {
             match args[i].as_str() {
                 "--preset" => {
                     if let Some(v) = args.get(i + 1) {
-                        opsi.preset = match v.as_str() {
+                        options.preset = match v.as_str() {
                             "tailwind" | "shadcn" => Preset::Tailwind,
                             _ => Preset::Cupertino,
                         };
@@ -227,7 +225,7 @@ impl Opsi {
                 }
                 "--appearance" => {
                     if let Some(v) = args.get(i + 1) {
-                        opsi.appearance = match v.as_str() {
+                        options.appearance = match v.as_str() {
                             "dark" => Some(Appearance::Dark),
                             "light" => Some(Appearance::Light),
                             _ => None,
@@ -235,28 +233,28 @@ impl Opsi {
                         i += 1;
                     }
                 }
-                "--page" | "--halaman" => {
+                "--page" => {
                     if let Some(v) = args.get(i + 1) {
                         // The catalogue is asked first, so a page can never be
                         // shadowed by a legacy name.
-                        opsi.awal = Halaman::dari_nama(v);
-                        if opsi.awal.is_none() {
-                            opsi.scene = HalamanScene::dari_nama(v);
+                        options.initial = Page::from_name(v);
+                        if options.initial.is_none() {
+                            options.scene = ScenePage::from_name(v);
                         }
                         i += 1;
                     }
                 }
-                "--solo" | "--tanpa-kerangka" => opsi.solo = true,
+                "--solo" => options.solo = true,
                 _ => {}
             }
             i += 1;
         }
-        opsi
+        options
     }
 
     /// The page the shell should open on.
-    fn halaman(&self) -> Halaman {
-        self.awal.unwrap_or(Halaman::AWAL)
+    fn page(&self) -> Page {
+        self.initial.unwrap_or(Page::INITIAL)
     }
 
     #[cfg(test)]
@@ -269,125 +267,113 @@ impl Opsi {
 mod tests {
     use super::*;
 
-    fn opsi(args: &[&str]) -> Opsi {
-        Opsi::dari_argumen(args.iter().map(|s| s.to_string()))
+    fn options(args: &[&str]) -> Options {
+        Options::from_arguments(args.iter().map(|s| s.to_string()))
     }
 
     #[test]
-    fn tanpa_argumen_memakai_cupertino_dan_ikut_os() {
-        let o = opsi(&[]);
+    fn no_arguments_uses_cupertino_and_follows_the_os() {
+        let o = options(&[]);
         assert_eq!(o.preset, Preset::Cupertino);
         assert!(o.appearance.is_none());
     }
 
     #[test]
-    fn tanpa_argumen_membuka_galeri_bukan_satu_halaman() {
-        let o = opsi(&[]);
-        assert!(o.scene.is_none(), "galeri, bukan halaman scene lama");
-        assert!(!o.solo, "kerangka galeri ikut tampil");
-        assert_eq!(o.halaman(), Halaman::AWAL);
+    fn no_arguments_opens_the_gallery_not_a_single_page() {
+        let o = options(&[]);
+        assert!(o.scene.is_none(), "the gallery, not an old scene page");
+        assert!(!o.solo, "the gallery shell is shown too");
+        assert_eq!(o.page(), Page::INITIAL);
     }
 
     #[test]
-    fn preset_tailwind_dikenali() {
-        assert_eq!(opsi(&["--preset", "tailwind"]).preset, Preset::Tailwind);
-        assert_eq!(opsi(&["--preset", "shadcn"]).preset, Preset::Tailwind);
-        assert_eq!(opsi(&["--preset", "ngawur"]).preset, Preset::Cupertino);
+    fn tailwind_preset_is_recognised() {
+        assert_eq!(options(&["--preset", "tailwind"]).preset, Preset::Tailwind);
+        assert_eq!(options(&["--preset", "shadcn"]).preset, Preset::Tailwind);
+        assert_eq!(options(&["--preset", "nonsense"]).preset, Preset::Cupertino);
     }
 
     #[test]
-    fn appearance_dikenali_dan_mengunci() {
+    fn the_appearance_is_recognised_and_pinned() {
         assert_eq!(
-            opsi(&["--appearance", "dark"]).appearance,
+            options(&["--appearance", "dark"]).appearance,
             Some(Appearance::Dark)
         );
         assert_eq!(
-            opsi(&["--appearance", "light"]).appearance,
+            options(&["--appearance", "light"]).appearance,
             Some(Appearance::Light)
         );
-        assert!(opsi(&["--appearance"]).appearance.is_none());
+        assert!(options(&["--appearance"]).appearance.is_none());
     }
 
     #[test]
-    fn halaman_bisa_dipilih_lewat_argumen() {
-        for (arg, halaman) in [
-            ("kartu", None),
-            ("tabs", Some(Halaman::Tabs)),
-            ("tab", Some(Halaman::Tabs)),
-            ("reaktif", Some(Halaman::Reaktif)),
-            ("reactive", Some(Halaman::Reaktif)),
-            ("counter", Some(Halaman::Counter)),
-            ("pencacah", Some(Halaman::Counter)),
-            ("dialog", Some(Halaman::Dialog)),
-            ("gulir", Some(Halaman::Gulir)),
-            ("daftar", Some(Halaman::Daftar)),
-            ("list", Some(Halaman::Daftar)),
-            ("tabel", Some(Halaman::Tabel)),
-            ("table", Some(Halaman::Tabel)),
-            ("scroll", Some(Halaman::Gulir)),
-            ("centang", Some(Halaman::Centang)),
-            ("sakelar", Some(Halaman::Sakelar)),
-            ("switch", Some(Halaman::Sakelar)),
-            ("toggle", Some(Halaman::Sakelar)),
-            ("checkbox", Some(Halaman::Centang)),
-            ("alert", Some(Halaman::Dialog)),
-            ("pilihan", Some(Halaman::Pilihan)),
-            ("select", Some(Halaman::Pilihan)),
-            ("dropdown", Some(Halaman::Pilihan)),
-            ("spring", Some(Halaman::Animasi)),
-            ("chart", Some(Halaman::Chart)),
+    fn a_page_can_be_chosen_through_an_argument() {
+        for (arg, page) in [
+            ("cards", None),
+            ("tabs", Some(Page::Tabs)),
+            ("tab", Some(Page::Tabs)),
+            ("reactive", Some(Page::Reactive)),
+            ("counter", Some(Page::Counter)),
+            ("dialog", Some(Page::Dialog)),
+            ("scroll", Some(Page::Scroll)),
+            ("list", Some(Page::List)),
+            ("table", Some(Page::Table)),
+            ("toggle", Some(Page::Switch)),
+            ("switch", Some(Page::Switch)),
+            ("checkbox", Some(Page::Checkbox)),
+            ("alert", Some(Page::Dialog)),
+            ("select", Some(Page::Select)),
+            ("dropdown", Some(Page::Select)),
+            ("spring", Some(Page::Animation)),
+            ("chart", Some(Page::Chart)),
         ] {
-            assert_eq!(opsi(&["--page", arg]).awal, halaman, "--page {arg}");
+            assert_eq!(options(&["--page", arg]).initial, page, "--page {arg}");
         }
     }
 
     #[test]
-    fn halaman_scene_lama_masih_bisa_dibuka() {
-        assert_eq!(opsi(&["--page", "teks"]).scene, Some(HalamanScene::Teks));
-        assert_eq!(opsi(&["--page", "kartu"]).scene, Some(HalamanScene::Kartu));
-        assert_eq!(
-            opsi(&["--halaman", "cards"]).scene,
-            Some(HalamanScene::Kartu)
-        );
+    fn the_old_scene_pages_can_still_be_opened() {
+        assert_eq!(options(&["--page", "text"]).scene, Some(ScenePage::Text));
+        assert_eq!(options(&["--page", "cards"]).scene, Some(ScenePage::Card));
         // …and they never claim a shell page at the same time.
-        assert!(opsi(&["--page", "teks"]).awal.is_none());
+        assert!(options(&["--page", "text"]).initial.is_none());
     }
 
     #[test]
-    fn nama_halaman_ngawur_tetap_membuka_galeri() {
-        let o = opsi(&["--page", "ngawur"]);
-        assert!(o.awal.is_none());
+    fn a_nonsense_page_name_still_opens_the_gallery() {
+        let o = options(&["--page", "nonsense"]);
+        assert!(o.initial.is_none());
         assert!(o.scene.is_none());
-        assert_eq!(o.halaman(), Halaman::AWAL);
+        assert_eq!(o.page(), Page::INITIAL);
     }
 
     #[test]
-    fn solo_dikenali() {
-        assert!(opsi(&["--page", "table", "--solo"]).solo);
-        assert!(!opsi(&["--page", "table"]).solo);
+    fn solo_is_recognised() {
+        assert!(options(&["--page", "table", "--solo"]).solo);
+        assert!(!options(&["--page", "table"]).solo);
     }
 
     #[test]
-    fn argumen_bisa_digabung() {
-        let o = opsi(&["--preset", "tailwind", "--appearance", "dark"]);
+    fn arguments_can_be_combined() {
+        let o = options(&["--preset", "tailwind", "--appearance", "dark"]);
         assert_eq!(o.theme(), Theme::tailwind(Appearance::Dark));
     }
 
     #[test]
-    fn latar_gallery_selalu_token_background() {
-        let mut mesin = silka_text::TextEngine::bundled_only();
-        let ukuran = silka_paint::Size::new(1024.0, 720.0);
+    fn the_gallery_background_is_always_the_background_token() {
+        let mut engine = silka_text::TextEngine::bundled_only();
+        let size = silka_paint::Size::new(1024.0, 720.0);
         for o in [
-            opsi(&["--preset", "cupertino", "--appearance", "dark"]),
-            opsi(&["--preset", "tailwind", "--appearance", "light"]),
+            options(&["--preset", "cupertino", "--appearance", "dark"]),
+            options(&["--preset", "tailwind", "--appearance", "light"]),
         ] {
             let theme = o.theme();
             assert_eq!(
-                cards::scene(&theme, ukuran).clear_color(),
+                cards::scene(&theme, size).clear_color(),
                 theme.color.background
             );
             assert_eq!(
-                typography::scene(&mut mesin, &theme, ukuran).clear_color(),
+                typography::scene(&mut engine, &theme, size).clear_color(),
                 theme.color.background
             );
         }

@@ -189,7 +189,7 @@ impl LayerStack {
                 immediate_size: 0,
             });
 
-        let blur_down = buat_pipeline_layar(
+        let blur_down = create_screen_pipeline(
             device,
             "silka.blur.down",
             &blur_pipeline_layout,
@@ -198,7 +198,7 @@ impl LayerStack {
             format,
             None,
         );
-        let blur_up = buat_pipeline_layar(
+        let blur_up = create_screen_pipeline(
             device,
             "silka.blur.up",
             &blur_pipeline_layout,
@@ -207,7 +207,7 @@ impl LayerStack {
             format,
             None,
         );
-        let composite = buat_pipeline_layar(
+        let composite = create_screen_pipeline(
             device,
             "silka.composite",
             &composite_pipeline_layout,
@@ -268,12 +268,12 @@ impl LayerStack {
         // frame, before any composite is recorded.
         self.used_uniforms = 0;
         while self.slots.len() < slots_needed {
-            let slot = self.buat_slot(device);
+            let slot = self.create_slot(device);
             self.slots.push(slot);
         }
     }
 
-    fn buat_slot(&self, device: &wgpu::Device) -> LayerSlot {
+    fn create_slot(&self, device: &wgpu::Device) -> LayerSlot {
         let mut levels = Vec::with_capacity(BLUR_LEVELS + 1);
         for level in 0..=BLUR_LEVELS {
             let w = (self.width >> level).max(1);
@@ -344,7 +344,7 @@ impl LayerStack {
             return;
         }
         for i in 0..levels {
-            self.pass_layar(
+            self.screen_pass(
                 encoder,
                 "silka.blur.down",
                 &self.blur_down,
@@ -353,7 +353,7 @@ impl LayerStack {
             );
         }
         for i in (0..levels).rev() {
-            self.pass_layar(
+            self.screen_pass(
                 encoder,
                 "silka.blur.up",
                 &self.blur_up,
@@ -363,7 +363,7 @@ impl LayerStack {
         }
     }
 
-    fn pass_layar(
+    fn screen_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         label: &str,
@@ -503,7 +503,7 @@ impl LayerStack {
 }
 
 /// One screen-filling pipeline: four vertices, no vertex buffer.
-fn buat_pipeline_layar(
+fn create_screen_pipeline(
     device: &wgpu::Device,
     label: &str,
     layout: &wgpu::PipelineLayout,
@@ -564,31 +564,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uniform_composite_kelipatan_enam_belas_byte() {
+    fn the_composite_uniform_is_a_multiple_of_sixteen_bytes() {
         // A WebGPU uniform buffer alignment requirement.
         assert_eq!(core::mem::size_of::<CompositeUniform>() % 16, 0);
     }
 
     #[test]
-    fn jumlah_level_naik_dengan_radius_lalu_dibatasi() {
-        assert_eq!(levels_for(0.0), 0, "tanpa blur, tanpa pass");
+    fn the_level_count_rises_with_radius_and_is_then_capped() {
+        assert_eq!(levels_for(0.0), 0, "no blur, no pass");
         assert_eq!(levels_for(1.0), 0);
         assert_eq!(levels_for(2.0), 1);
         assert_eq!(levels_for(6.0), 2);
         assert_eq!(levels_for(12.0), 3);
-        assert_eq!(levels_for(48.0), BLUR_LEVELS, "harus dibatasi");
+        assert_eq!(levels_for(48.0), BLUR_LEVELS, "must be capped");
         assert_eq!(levels_for(4096.0), BLUR_LEVELS);
     }
 
     #[test]
-    fn radius_ngawur_tidak_membuat_pass() {
-        for buruk in [f32::NAN, f32::INFINITY, -10.0] {
-            assert_eq!(levels_for(buruk), 0, "radius {buruk}");
+    fn a_nonsense_radius_makes_no_passes() {
+        for bad in [f32::NAN, f32::INFINITY, -10.0] {
+            assert_eq!(levels_for(bad), 0, "radius {bad}");
         }
     }
 
     #[test]
-    fn shader_layar_ditanam_saat_kompilasi() {
+    fn the_screen_shader_is_embedded_at_compile_time() {
         // The same "no runtime shaders" guard the SDF pipeline has: if either
         // source is ever read from disk, these constants are the first to go.
         assert!(BLUR_WGSL.contains("fn fs_down"));
@@ -597,23 +597,27 @@ mod tests {
     }
 
     #[test]
-    fn shader_layar_valid_dan_hanya_butuh_kapabilitas_downlevel() {
-        for (nama, sumber, entri) in [
+    fn the_screen_shader_is_valid_with_downlevel_capabilities() {
+        for (name, source, entry) in [
             ("blur", BLUR_WGSL, vec!["vs_main", "fs_down", "fs_up"]),
             ("composite", COMPOSITE_WGSL, vec!["vs_main", "fs_main"]),
         ] {
-            let modul = naga::front::wgsl::parse_str(sumber)
-                .unwrap_or_else(|e| panic!("{nama} gagal di-parse: {e:?}"));
+            let module = naga::front::wgsl::parse_str(source)
+                .unwrap_or_else(|e| panic!("{name} failed to parse: {e:?}"));
             let mut validator = naga::valid::Validator::new(
                 naga::valid::ValidationFlags::all(),
                 naga::valid::Capabilities::empty(),
             );
             validator
-                .validate(&modul)
-                .unwrap_or_else(|e| panic!("{nama} gagal divalidasi: {e:?}"));
-            let ada: Vec<&str> = modul.entry_points.iter().map(|e| e.name.as_str()).collect();
-            for e in entri {
-                assert!(ada.contains(&e), "{nama} kehilangan {e}: {ada:?}");
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{name} failed to validate: {e:?}"));
+            let exists: Vec<&str> = module
+                .entry_points
+                .iter()
+                .map(|e| e.name.as_str())
+                .collect();
+            for e in entry {
+                assert!(exists.contains(&e), "{name} is missing {e}: {exists:?}");
             }
         }
     }

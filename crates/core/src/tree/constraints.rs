@@ -300,7 +300,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tight_hanya_punya_satu_ukuran() {
+    fn tight_has_only_one_size() {
         let c = BoxConstraints::tight(Size::new(40.0, 20.0));
         assert!(c.is_tight());
         assert_eq!(c.constrain(Size::new(999.0, 0.0)), Size::new(40.0, 20.0));
@@ -308,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn loose_membiarkan_anak_mengecil() {
+    fn loose_lets_the_child_shrink() {
         let c = BoxConstraints::loose(Size::new(200.0, 100.0));
         assert!(!c.is_tight());
         assert_eq!(c.constrain(Size::new(320.0, 40.0)), Size::new(200.0, 40.0));
@@ -316,14 +316,14 @@ mod tests {
     }
 
     #[test]
-    fn deflate_tidak_pernah_negatif() {
+    fn deflate_is_never_negative() {
         let c = BoxConstraints::loose(Size::new(10.0, 10.0)).deflate(Insets::all(20.0));
         assert_eq!(c.biggest(), Size::ZERO);
         assert_eq!(c.smallest(), Size::ZERO);
     }
 
     #[test]
-    fn deflate_mengurangi_min_dan_max() {
+    fn deflate_reduces_min_and_max() {
         let c = BoxConstraints::tight(Size::new(100.0, 50.0)).deflate(Insets::symmetric(8.0, 4.0));
         assert_eq!(c.min_width, 84.0);
         assert_eq!(c.max_width, 84.0);
@@ -331,29 +331,29 @@ mod tests {
     }
 
     #[test]
-    fn enforce_menghormati_batas_induk() {
-        let induk = BoxConstraints::loose(Size::new(100.0, 100.0));
-        let minta = BoxConstraints::tight(Size::new(300.0, 20.0));
-        let hasil = minta.enforce(induk);
+    fn enforce_respects_the_parent_bounds() {
+        let parent = BoxConstraints::loose(Size::new(100.0, 100.0));
+        let ask = BoxConstraints::tight(Size::new(300.0, 20.0));
+        let result = ask.enforce(parent);
         assert_eq!(
-            hasil.max_width, 100.0,
-            "permintaan tidak boleh melewati induk"
+            result.max_width, 100.0,
+            "a request must not exceed the parent"
         );
         assert_eq!(
-            hasil.min_height, 20.0,
-            "permintaan yang muat harus dihormati"
+            result.min_height, 20.0,
+            "a request that fits must be respected"
         );
     }
 
     #[test]
-    fn loosen_membuang_minimum_tanpa_menyentuh_maksimum() {
+    fn loosen_drops_the_minimum_without_touching_the_maximum() {
         let c = BoxConstraints::tight(Size::new(30.0, 30.0)).loosen();
         assert_eq!(c.smallest(), Size::ZERO);
         assert_eq!(c.biggest(), Size::new(30.0, 30.0));
     }
 
     #[test]
-    fn tighten_memaksa_satu_sumbu_saja() {
+    fn tighten_forces_a_single_axis_only() {
         let c = BoxConstraints::loose(Size::new(100.0, 100.0)).tighten(Some(40.0), None);
         assert!(c.has_tight_width());
         assert!(!c.has_tight_height());
@@ -361,13 +361,13 @@ mod tests {
     }
 
     #[test]
-    fn tighten_tetap_di_dalam_batas() {
+    fn tighten_stays_within_the_bounds() {
         let c = BoxConstraints::loose(Size::new(100.0, 100.0)).tighten(Some(500.0), None);
         assert_eq!(c.max_width, 100.0);
     }
 
     #[test]
-    fn normalized_membersihkan_nan_dan_negatif() {
+    fn normalized_cleans_up_nan_and_negatives() {
         let c = BoxConstraints::new(-5.0, f32::NAN, 30.0, 10.0).normalized();
         assert_eq!(c.min_width, 0.0);
         assert_eq!(c.max_width, 0.0);
@@ -378,13 +378,13 @@ mod tests {
     }
 
     #[test]
-    fn constrain_pada_constraints_terbalik_tidak_panik() {
+    fn constrain_on_inverted_constraints_does_not_panic() {
         let c = BoxConstraints::new(50.0, 10.0, 0.0, 10.0);
         assert_eq!(c.constrain_width(0.0), 50.0);
     }
 
     #[test]
-    fn unbounded_hanya_terikat_di_sumbu_yang_diberi() {
+    fn unbounded_is_bound_only_on_the_given_axis() {
         let c = BoxConstraints::width(280.0);
         assert!(c.has_bounded_width());
         assert!(!c.has_bounded_height());
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn is_satisfied_by_menolak_ukuran_di_luar_batas() {
+    fn is_satisfied_by_rejects_sizes_out_of_bounds() {
         let c = BoxConstraints::loose(Size::new(10.0, 10.0));
         assert!(c.is_satisfied_by(Size::new(10.0, 0.0)));
         assert!(!c.is_satisfied_by(Size::new(11.0, 0.0)));

@@ -134,11 +134,11 @@ impl WindowSurface {
     /// A 0×0 size (a minimized window) is accepted without configuring the
     /// swapchain — wgpu rejects zero dimensions.
     pub fn resize(&mut self, gpu: &Gpu, width: u32, height: u32) {
-        let baru = self.geometry.with_physical_size(width, height);
-        if baru == self.geometry && self.configured {
+        let new = self.geometry.with_physical_size(width, height);
+        if new == self.geometry && self.configured {
             return;
         }
-        self.geometry = baru;
+        self.geometry = new;
         self.reconfigure(gpu);
     }
 

@@ -29,22 +29,22 @@ use silka_theme::{ColorToken, FontToken, Preset, RadiusToken, ShadowToken, Space
 use silka_widgets::{active_fonts, text};
 
 /// The page title.
-pub const JUDUL: &str = "Utility vocabulary";
+pub const TITLE: &str = "Utility vocabulary";
 
 /// The a11y name of the hover tile — also what the tests aim at.
 pub const TILE_HOVER: &str = "Hover box";
 /// The a11y name of the pressed tile.
-pub const TILE_TEKAN: &str = "Pressed box";
+pub const PRESS_TILE: &str = "Pressed box";
 /// The a11y name of the focus tile.
-pub const TILE_FOKUS: &str = "Focused box";
+pub const FOCUS_TILE: &str = "Focused box";
 /// The a11y name of the disabled tile.
-pub const TILE_MATI: &str = "Disabled box";
+pub const DISABLED_TILE: &str = "Disabled box";
 
 /// Which spacing steps get a row of their own.
 ///
 /// Not all seventeen: the page is a reference, not a table dump, and the big
 /// end of the scale is layout spacing rather than padding.
-pub const LANGKAH: [SpaceToken; 9] = [
+pub const STEP: [SpaceToken; 9] = [
     SpaceToken::None,
     SpaceToken::Px,
     SpaceToken::S1,
@@ -57,7 +57,7 @@ pub const LANGKAH: [SpaceToken; 9] = [
 ];
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterised at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
@@ -67,48 +67,48 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .items_start()
         .gap_5()
         .p_5()
-        .child(crate::kepala::pembuka(cx, &t, JUDUL, &keterangan(t.preset)))
-        .child(bagian("Spacing · 4pt scale", spacing()))
-        .child(bagian("Radius · per preset", radius()))
-        .child(bagian("Shadow · elevation", shadow()))
-        .child(bagian("State · hover, pressed, focused", keadaan()))
+        .child(crate::header::opener(cx, &t, TITLE, &caption(t.preset)))
+        .child(part("Spacing · 4pt scale", spacing()))
+        .child(part("Radius · per preset", radius()))
+        .child(part("Shadow · elevation", shadow()))
+        .child(part("State · hover, pressed, focused", state()))
         .into()
 }
 
 /// The intro line, which names the preset currently in force — the one place
 /// on the page where the preset is mentioned at all.
-fn keterangan(preset: Preset) -> String {
-    let bentuk = match preset {
+fn caption(preset: Preset) -> String {
+    let shape = match preset {
         Preset::Cupertino => "squircle",
         Preset::Tailwind => "circular arc",
     };
     format!(
         "Every value on this page is a token, not a number. Active preset: \
-         {preset:?} — its corners are drawn as {bentuk}. Switch the preset in \
+         {preset:?} — its corners are drawn as {shape}. Switch the preset in \
          the top bar: the shapes and the sizes change, the page's code does \
          not."
     )
 }
 
 /// A section: heading plus content.
-fn bagian(judul: &str, isi: View) -> View {
+fn part(title: &str, content: View) -> View {
     div()
         .items_start()
         .gap_3()
         .child(
-            text(judul)
+            text(title)
                 .font(FontToken::Caption1)
                 .font_semibold()
                 .text_color(ColorToken::SecondaryLabel)
                 .single_line(),
         )
-        .child(isi)
+        .child(content)
         .into()
 }
 
 /// A small caption under a specimen.
-fn nama(teks: &str) -> View {
-    text(teks)
+fn name(body_text: &str) -> View {
+    text(body_text)
         .text_xs()
         .text_color(ColorToken::TertiaryLabel)
         .single_line()
@@ -123,7 +123,7 @@ fn spacing() -> View {
     div()
         .items_start()
         .gap_2()
-        .children(LANGKAH.map(|token| {
+        .children(STEP.map(|token| {
             div()
                 .flex()
                 .items_center()
@@ -132,7 +132,7 @@ fn spacing() -> View {
                 // only the padding differs from row to row.
                 .child(constrained(
                     BoxConstraints::new(24.0, 24.0, 0.0, f32::INFINITY),
-                    nama(token.name()),
+                    name(token.name()),
                 ))
                 .child(
                     div()
@@ -163,7 +163,7 @@ fn radius() -> View {
                         .border_1()
                         .border_color(ColorToken::Border),
                 )
-                .child(nama(token.name()))
+                .child(name(token.name()))
         }))
         .into()
 }
@@ -186,13 +186,13 @@ fn shadow() -> View {
                         .rounded_lg()
                         .elevation(token),
                 )
-                .child(nama(token.name()))
+                .child(name(token.name()))
         }))
         .into()
 }
 
 /// The interaction states — the section that has to be *used*, not looked at.
-fn keadaan() -> View {
+fn state() -> View {
     div()
         .flex()
         .items_stretch()
@@ -206,7 +206,7 @@ fn keadaan() -> View {
                 .tab_order(1),
         )
         .child(
-            tile(TILE_TEKAN, "Hold the mouse button")
+            tile(PRESS_TILE, "Hold the mouse button")
                 .hover(|s| s.bg(ColorToken::SurfaceHover))
                 // `scale` is decorative motion: under reduced motion it does not
                 // happen at all, while the colour change keeps running (§3.5).
@@ -214,12 +214,12 @@ fn keadaan() -> View {
                 .tab_order(2),
         )
         .child(
-            tile(TILE_FOKUS, "Tab to here")
+            tile(FOCUS_TILE, "Tab to here")
                 .focused(|s| s.ring(ColorToken::FocusRing))
                 .tab_order(3),
         )
         .child(
-            tile(TILE_MATI, "Not usable")
+            tile(DISABLED_TILE, "Not usable")
                 .disabled(true)
                 .disabled_style(|s| s.bg(ColorToken::SurfaceSunken)),
         )
@@ -229,7 +229,7 @@ fn keadaan() -> View {
 /// One state tile: the resting look every tile shares.
 fn tile(
     label: &str,
-    keterangan: &str,
+    caption: &str,
 ) -> silka_core::view::Builder<silka_core::view::InteractiveProps> {
     interactive(
         div()
@@ -246,7 +246,7 @@ fn tile(
                     .single_line(),
             )
             .child(
-                text(keterangan)
+                text(caption)
                     .text_xs()
                     .text_color(ColorToken::SecondaryLabel)
                     .single_line(),
@@ -273,17 +273,17 @@ mod tests {
     const VIEWPORT: Size = Size::new(1100.0, 1400.0);
 
     fn ui(theme: Theme) -> AppRuntime {
-        let mut ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
+        let mut ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
         ui.frame();
         ui
     }
 
-    fn frame(ui: &mut AppRuntime, waktu: Instant) {
-        ui.animate_at(waktu, silka_widgets::advance);
+    fn frame(ui: &mut AppRuntime, time: Instant) {
+        ui.animate_at(time, silka_widgets::advance);
         ui.frame();
     }
 
-    fn kotak(ui: &AppRuntime) -> Vec<Quad> {
+    fn bounds(ui: &AppRuntime) -> Vec<Quad> {
         ui.scene()
             .commands()
             .iter()
@@ -294,44 +294,43 @@ mod tests {
             .collect()
     }
 
-    fn kotak_label(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn label_box(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
     #[test]
-    fn halaman_menggambar_teks_kotak_dan_bayangan() {
+    fn the_page_draws_text_boxes_and_shadows() {
         let ui = ui(Theme::cupertino(Appearance::Dark));
-        let perintah = ui.scene().commands();
-        assert!(perintah.iter().any(|c| matches!(c, Command::GlyphRun(_))));
-        assert!(perintah.iter().any(|c| matches!(c, Command::Quad(_))));
-        assert!(perintah.iter().any(|c| matches!(c, Command::Shadow(_))));
+        let command = ui.scene().commands();
+        assert!(command.iter().any(|c| matches!(c, Command::GlyphRun(_))));
+        assert!(command.iter().any(|c| matches!(c, Command::Quad(_))));
+        assert!(command.iter().any(|c| matches!(c, Command::Shadow(_))));
     }
 
     /// The spacing section really applies the scale: each step is 4pt wider on
     /// each side than the one before it, in whichever preset.
     #[test]
-    fn setiap_langkah_spacing_menambah_padding_sebenarnya() {
+    fn every_spacing_step_increases_the_actual_padding() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light);
             let ui = ui(t);
             // The padded boxes are the ones carrying the `accent_muted` colour.
-            let lebar: Vec<f32> = kotak(&ui)
+            let width: Vec<f32> = bounds(&ui)
                 .iter()
                 .filter(|q| q.background == t.color.accent_muted)
                 .map(|q| q.rect.size.width)
                 .collect();
-            assert_eq!(lebar.len(), LANGKAH.len(), "{preset:?}");
-            for (i, token) in LANGKAH.into_iter().enumerate() {
-                let diharapkan = 96.0 + 2.0 * t.spacing.get(token);
+            assert_eq!(width.len(), STEP.len(), "{preset:?}");
+            for (i, token) in STEP.into_iter().enumerate() {
+                let wanted = 96.0 + 2.0 * t.spacing.get(token);
                 assert!(
-                    (lebar[i] - diharapkan).abs() < 0.5,
-                    "{preset:?} langkah {}: {} bukan {diharapkan}",
+                    (width[i] - wanted).abs() < 0.5,
+                    "{preset:?} step {}: {} is not {wanted}",
                     token.name(),
-                    lebar[i]
+                    width[i]
                 );
             }
         }
@@ -341,16 +340,16 @@ mod tests {
     /// squircle in one preset and an arc in the other, at the preset's own
     /// numbers.
     #[test]
-    fn radius_mengikuti_bentuk_dan_angka_preset() {
+    fn the_radius_follows_the_shape_and_numbers_of_the_preset() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light);
             let ui = ui(t);
-            let spesimen: Vec<Quad> = kotak(&ui)
+            let specimen: Vec<Quad> = bounds(&ui)
                 .into_iter()
                 .filter(|q| q.rect.size == Size::new(72.0, 72.0))
                 .collect();
-            assert_eq!(spesimen.len(), RadiusToken::ALL.len(), "{preset:?}");
-            for (q, token) in spesimen.iter().zip(RadiusToken::ALL) {
+            assert_eq!(specimen.len(), RadiusToken::ALL.len(), "{preset:?}");
+            for (q, token) in specimen.iter().zip(RadiusToken::ALL) {
                 // A zero radius has no shape to speak of, so `none` is the one
                 // token that does not carry the preset's curve.
                 if token != RadiusToken::None {
@@ -358,10 +357,10 @@ mod tests {
                 }
                 // `full` asks for a pill, which is clamped to half the box —
                 // so what may be compared is what fits, not what was asked.
-                let diminta = t.radius.get(token).min(q.rect.size.min_side() * 0.5);
+                let requested = t.radius.get(token).min(q.rect.size.min_side() * 0.5);
                 assert!(
-                    (q.corners.radii.max() - diminta).abs() < 0.5,
-                    "{preset:?} {}: {} bukan {diminta}",
+                    (q.corners.radii.max() - requested).abs() < 0.5,
+                    "{preset:?} {}: {} is not {requested}",
                     token.name(),
                     q.corners.radii.max()
                 );
@@ -370,14 +369,14 @@ mod tests {
         assert_ne!(
             Theme::cupertino(Appearance::Light).radius.style,
             CornerStyle::Arc,
-            "preset Cupertino harus squircle — kalau tidak, bagian ini tidak \
-             membuktikan apa pun"
+            "the Cupertino preset must be squircle — otherwise this section \
+             proves nothing"
         );
     }
 
     /// Elevation is monotonic: a token that stands for "higher" must blur more.
     #[test]
-    fn elevasi_naik_dari_none_sampai_xl() {
+    fn the_elevation_rises_from_none_to_xl() {
         let t = Theme::cupertino(Appearance::Light);
         let ui = ui(t);
         let blur: Vec<f32> = ui
@@ -389,12 +388,12 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert!(!blur.is_empty(), "bagian shadow tidak menggambar apa pun");
+        assert!(!blur.is_empty(), "the shadow section draws nothing");
         // Two shadows per specimen (ambient + key); the ambient one comes first.
         let ambient: Vec<f32> = blur.iter().copied().step_by(2).collect();
         assert!(
             ambient.windows(2).all(|w| w[1] >= w[0]),
-            "elevasi tidak monoton: {ambient:?}"
+            "the elevation is not monotonic: {ambient:?}"
         );
         assert!(ambient.last() > ambient.first());
     }
@@ -402,39 +401,38 @@ mod tests {
     /// Every state tile is announced, and the disabled one is announced as
     /// disabled rather than silently inert (§3.8).
     #[test]
-    fn tiap_tile_state_terbaca_screen_reader() {
+    fn every_state_tile_is_readable_by_a_screen_reader() {
         let ui = ui(Theme::cupertino(Appearance::Dark));
-        let pohon = ui.access_tree();
-        for label in [TILE_HOVER, TILE_TEKAN, TILE_FOKUS, TILE_MATI] {
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("{label} hilang:\n{}", pohon.dump()));
+        let tree = ui.access_tree();
+        for label in [TILE_HOVER, PRESS_TILE, FOCUS_TILE, DISABLED_TILE] {
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("{label} is missing:\n{}", tree.dump()));
         }
         assert!(
-            pohon.find_label(TILE_MATI).unwrap().node.disabled,
-            "tile disabled tidak diumumkan sebagai nonaktif"
+            tree.find_label(DISABLED_TILE).unwrap().node.disabled,
+            "the disabled tile is not announced as disabled"
         );
-        assert!(!pohon.find_label(TILE_HOVER).unwrap().node.disabled);
+        assert!(!tree.find_label(TILE_HOVER).unwrap().node.disabled);
     }
 
     /// The reference has to be honest about the thing it advertises: hovering a
     /// tile transitions, it does not cut.
     #[test]
-    fn tile_hover_bertransisi_bukan_melompat() {
+    fn the_hover_tile_transitions_instead_of_jumping() {
         let t = Theme::cupertino(Appearance::Dark);
         let mut ui = ui(t);
-        let mut jam = Instant::now();
-        frame(&mut ui, jam);
+        let mut clock = Instant::now();
+        frame(&mut ui, clock);
 
-        let tile = kotak_label(&ui, TILE_HOVER);
-        let warna_tile = |ui: &AppRuntime| {
-            kotak(ui)
+        let tile = label_box(&ui, TILE_HOVER);
+        let tile_color = |ui: &AppRuntime| {
+            bounds(ui)
                 .into_iter()
                 .find(|q| (q.rect.min_x() - tile.min_x()).abs() < 0.5 && q.rect.size == tile.size)
                 .map(|q| q.background)
-                .expect("kotak tile hover tidak ketemu")
+                .expect("the box of the hover tile was not found")
         };
-        assert_eq!(warna_tile(&ui), t.color.surface);
+        assert_eq!(tile_color(&ui), t.color.surface);
 
         ui.dispatch(&Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
@@ -442,23 +440,23 @@ mod tests {
             Duration::ZERO,
         )));
         for _ in 0..2 {
-            jam += Duration::from_millis(16);
-            frame(&mut ui, jam);
+            clock += Duration::from_millis(16);
+            frame(&mut ui, clock);
         }
-        let tengah = warna_tile(&ui);
-        assert_ne!(tengah, t.color.surface, "tidak bergerak sama sekali");
+        let center = tile_color(&ui);
+        assert_ne!(center, t.color.surface, "it did not move at all");
         assert_ne!(
-            tengah, t.color.surface_hover,
-            "sampai di tujuan dalam dua frame — itu lompatan"
+            center, t.color.surface_hover,
+            "it reached its target within two frames — that is a jump"
         );
 
         let mut n = 0;
         while !ui.is_idle() {
-            jam += Duration::from_millis(16);
-            frame(&mut ui, jam);
+            clock += Duration::from_millis(16);
+            frame(&mut ui, clock);
             n += 1;
-            assert!(n < 600, "transisi tidak pernah selesai");
+            assert!(n < 600, "the transition never finishes");
         }
-        assert_eq!(warna_tile(&ui), t.color.surface_hover);
+        assert_eq!(tile_color(&ui), t.color.surface_hover);
     }
 }

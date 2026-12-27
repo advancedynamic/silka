@@ -169,7 +169,7 @@ mod arg_tests {
     }
 
     #[test]
-    fn tanpa_argumen_membuka_rumah_dengan_preset_bawaan() {
+    fn no_arguments_opens_home_with_the_default_preset() {
         let o = options(&[]);
         assert_eq!(o.preset, Preset::Cupertino);
         assert!(o.appearance.is_none());
@@ -177,7 +177,7 @@ mod arg_tests {
     }
 
     #[test]
-    fn preset_dan_tampilan_bisa_dipaku() {
+    fn preset_and_appearance_can_be_pinned() {
         assert_eq!(options(&["--preset", "tailwind"]).preset, Preset::Tailwind);
         assert_eq!(options(&["--preset", "nonsense"]).preset, Preset::Cupertino);
         assert_eq!(
@@ -187,10 +187,10 @@ mod arg_tests {
     }
 
     #[test]
-    fn direktori_yang_tidak_ada_jatuh_kembali_ke_rumah() {
+    fn a_missing_directory_falls_back_to_home() {
         // A window whose first screen is an error is worse than one that
         // quietly starts somewhere useful.
-        let o = options(&["--dir", "/tmp/silka-files-tidak-ada-sama-sekali"]);
+        let o = options(&["--dir", "/tmp/silka-files-does-not-exist-at-all"]);
         assert_eq!(o.root(), state::default_root());
 
         let real = std::env::temp_dir();

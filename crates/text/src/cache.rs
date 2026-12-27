@@ -315,15 +315,15 @@ pub struct RasterGlyph<'a> {
 }
 
 /// Initial size of the mask atlas (pixels per side). 1024² bytes = 1 MiB.
-const UKURAN_AWAL_MASK: u32 = 1024;
+const INITIAL_MASK_SIZE: u32 = 1024;
 /// Initial size of the color atlas. 256² × 4 bytes = 256 KiB — emoji are far
 /// rarer.
-const UKURAN_AWAL_COLOR: u32 = 256;
+const INITIAL_COLOR_SIZE: u32 = 256;
 /// The largest mask atlas: 4096² bytes = 16 MiB, safe on every desktop GPU.
-const UKURAN_MAKS_MASK: u32 = 4096;
+const MAX_MASK_SIZE: u32 = 4096;
 /// The largest color atlas: 2048² × 4 bytes = 16 MiB. Emoji are rare enough
 /// that a color atlas as big as the mask one would be 64 MiB of mostly nothing.
-const UKURAN_MAKS_COLOR: u32 = 2048;
+const MAX_COLOR_SIZE: u32 = 2048;
 
 /// One glyph bitmap in the atlas, with what eviction needs to know about it.
 #[derive(Debug)]
@@ -415,7 +415,7 @@ impl Default for GlyphCache {
 impl GlyphCache {
     /// An empty cache with default-sized atlases.
     pub fn new() -> Self {
-        Self::with_sizes(UKURAN_AWAL_MASK, UKURAN_AWAL_COLOR)
+        Self::with_sizes(INITIAL_MASK_SIZE, INITIAL_COLOR_SIZE)
     }
 
     /// An empty cache with the given atlas sizes — used by tests and by
@@ -429,7 +429,7 @@ impl GlyphCache {
             queue: [VecDeque::new(), VecDeque::new()],
             epoch: [0, 0],
             no_victim: [None, None],
-            max_size: [UKURAN_MAKS_MASK, UKURAN_MAKS_COLOR],
+            max_size: [MAX_MASK_SIZE, MAX_COLOR_SIZE],
             next_id: 0,
             generation: 0,
             evictions: 0,
@@ -542,11 +542,11 @@ impl GlyphCache {
             return None;
         }
 
-        let rect = match self.alokasi_atau_gusur(glyph.format, glyph.width, glyph.height) {
+        let rect = match self.allocate_or_evict(glyph.format, glyph.width, glyph.height) {
             Some(r) => r,
             None => {
                 self.grow(glyph.format)?;
-                self.alokasi(glyph.format, glyph.width, glyph.height)?
+                self.allocation(glyph.format, glyph.width, glyph.height)?
             }
         };
 
@@ -579,7 +579,7 @@ impl GlyphCache {
         self.reset_atlas(m, c);
     }
 
-    fn alokasi(&mut self, format: AtlasFormat, width: u32, height: u32) -> Option<AtlasRect> {
+    fn allocation(&mut self, format: AtlasFormat, width: u32, height: u32) -> Option<AtlasRect> {
         self.atlas_mut(format).allocate(width, height)
     }
 
@@ -589,13 +589,13 @@ impl GlyphCache {
     /// a recently used one at the front of the queue gets a second chance and
     /// moves to the back. One pass looks at each queued id at most once, and a
     /// pass that finds nothing is not repeated within the same frame.
-    fn alokasi_atau_gusur(
+    fn allocate_or_evict(
         &mut self,
         format: AtlasFormat,
         width: u32,
         height: u32,
     ) -> Option<AtlasRect> {
-        if let Some(rect) = self.alokasi(format, width, height) {
+        if let Some(rect) = self.allocation(format, width, height) {
             return Some(rect);
         }
         let f = index(format);
@@ -622,7 +622,7 @@ impl GlyphCache {
                 self.atlas_mut(format).free(slot.image.rect);
                 self.evictions += 1;
             }
-            if let Some(rect) = self.alokasi(format, width, height) {
+            if let Some(rect) = self.allocation(format, width, height) {
                 return Some(rect);
             }
         }
@@ -642,8 +642,8 @@ impl GlyphCache {
             AtlasFormat::Mask => ((self.mask.size() * 2).min(cap), self.color.size()),
             AtlasFormat::Color => (self.mask.size(), (self.color.size() * 2).min(cap)),
         };
-        let tumbuh = mask > self.mask.size() || color > self.color.size();
-        if !tumbuh {
+        let grown = mask > self.mask.size() || color > self.color.size();
+        if !grown {
             return None;
         }
         self.reset_atlas(mask, color);
@@ -677,11 +677,11 @@ impl GlyphSource for GlyphCache {
     }
 
     fn take_dirty(&mut self, format: GlyphFormat) -> Option<AtlasRegion> {
-        let format = dari_paint(format);
+        let format = from_paint(format);
         // One call per format per drawn frame: this is the clock eviction runs
         // on.
         self.epoch[index(format)] += 1;
-        self.atlas_mut(format).take_dirty().map(ke_region)
+        self.atlas_mut(format).take_dirty().map(to_region)
     }
 
     fn placement(&self, image: GlyphImageId) -> Option<GlyphPlacement> {
@@ -691,8 +691,8 @@ impl GlyphSource for GlyphCache {
         // only one that covers a node holding its ids across frames.
         slot.stamp.set(self.epoch[index(img.format)]);
         Some(GlyphPlacement::new(
-            ke_paint(img.format),
-            ke_region(img.rect),
+            to_paint(img.format),
+            to_region(img.rect),
         ))
     }
 }
@@ -707,7 +707,7 @@ impl GlyphCache {
 }
 
 /// The `silka-paint` atlas format → the internal one.
-pub(crate) fn dari_paint(format: GlyphFormat) -> AtlasFormat {
+pub(crate) fn from_paint(format: GlyphFormat) -> AtlasFormat {
     match format {
         GlyphFormat::Mask => AtlasFormat::Mask,
         GlyphFormat::Color => AtlasFormat::Color,
@@ -715,14 +715,14 @@ pub(crate) fn dari_paint(format: GlyphFormat) -> AtlasFormat {
 }
 
 /// The internal atlas format → the `silka-paint` one.
-pub(crate) fn ke_paint(format: AtlasFormat) -> GlyphFormat {
+pub(crate) fn to_paint(format: AtlasFormat) -> GlyphFormat {
     match format {
         AtlasFormat::Mask => GlyphFormat::Mask,
         AtlasFormat::Color => GlyphFormat::Color,
     }
 }
 
-fn ke_region(rect: AtlasRect) -> AtlasRegion {
+fn to_region(rect: AtlasRect) -> AtlasRegion {
     AtlasRegion::new(rect.x, rect.y, rect.width, rect.height)
 }
 
@@ -747,26 +747,26 @@ mod tests {
     }
 
     #[test]
-    fn kuantisasi_subpixel_sama_persis_dengan_cosmic_text() {
+    fn subpixel_quantization_matches_cosmic_text_exactly() {
         // If upstream changes how it splits bins, this test is what fails —
         // rather than the text quietly drifting by half a bin.
-        let contoh = [
+        let example = [
             0.0, 0.124, 0.125, 0.3, 0.5, 0.62, 0.75, 0.9, 1.0, 12.4, -0.1, -0.3, -0.6, -0.9, -3.5,
         ];
-        for pos in contoh {
-            let (int_kita, bin_kita) = SubpixelBin::quantize(pos);
+        for pos in example {
+            let (our_int, our_bin) = SubpixelBin::quantize(pos);
             let (int_upstream, bin_upstream) = cosmic_text::SubpixelBin::new(pos);
-            assert_eq!(int_kita, int_upstream, "bagian bulat {pos}");
+            assert_eq!(our_int, int_upstream, "integer part {pos}");
             assert_eq!(
-                bin_kita.as_offset(),
+                our_bin.as_offset(),
                 bin_upstream.as_float(),
-                "bin pecahan {pos}"
+                "fractional bin {pos}"
             );
         }
     }
 
     #[test]
-    fn varian_subpixel_adalah_entri_terpisah() {
+    fn subpixel_variants_are_separate_entries() {
         let mut cache = GlyphCache::with_sizes(64, 32);
         let a = cache
             .insert(
@@ -780,7 +780,7 @@ mod tests {
                     data: &bitmap(4, 6),
                 },
             )
-            .expect("muat");
+            .expect("fits");
         let b = cache
             .insert(
                 key(7, SubpixelBin::Half),
@@ -793,13 +793,13 @@ mod tests {
                     data: &bitmap(4, 6),
                 },
             )
-            .expect("muat");
+            .expect("fits");
 
-        assert_ne!(a, b, "dua bin subpixel harus jadi dua bitmap");
+        assert_ne!(a, b, "two subpixel bins must become two bitmaps");
         assert_ne!(
             cache.image(a).unwrap().rect,
             cache.image(b).unwrap().rect,
-            "keduanya harus menempati ruang atlas berbeda"
+            "both must occupy different atlas space"
         );
         assert_eq!(cache.len(), 2);
         assert_eq!(
@@ -813,7 +813,7 @@ mod tests {
     }
 
     #[test]
-    fn glyph_yang_sama_hanya_dirasterisasi_sekali() {
+    fn the_same_glyph_is_rasterized_only_once() {
         let mut cache = GlyphCache::with_sizes(64, 32);
         assert_eq!(cache.lookup(&key(1, SubpixelBin::Zero)), GlyphLookup::Miss);
         cache.insert(
@@ -836,7 +836,7 @@ mod tests {
     }
 
     #[test]
-    fn glyph_tanpa_piksel_dicatat_sebagai_empty() {
+    fn glyph_without_pixels_is_recorded_as_empty() {
         let mut cache = GlyphCache::with_sizes(32, 16);
         let id = cache.insert(
             key(2, SubpixelBin::Zero),
@@ -854,7 +854,7 @@ mod tests {
     }
 
     #[test]
-    fn emoji_masuk_atlas_warna_bukan_atlas_mask() {
+    fn emoji_go_to_the_color_atlas_not_the_mask_atlas() {
         let mut cache = GlyphCache::with_sizes(64, 64);
         let id = cache
             .insert(
@@ -868,16 +868,16 @@ mod tests {
                     data: &[0xFF; 16],
                 },
             )
-            .expect("muat");
+            .expect("fits");
         assert_eq!(cache.image(id).unwrap().format, AtlasFormat::Color);
         assert!(cache.color_atlas().dirty_region().is_some());
         assert!(cache.mask_atlas().dirty_region().is_none());
     }
 
     #[test]
-    fn atlas_penuh_tumbuh_dan_id_lama_tidak_menunjuk_glyph_salah() {
+    fn full_atlas_grows_and_old_ids_never_point_at_a_wrong_glyph() {
         let mut cache = GlyphCache::with_sizes(32, 16);
-        let mut id_lama = Vec::new();
+        let mut old_id = Vec::new();
         for g in 0..200u16 {
             if let Some(id) = cache.insert(
                 key(g, SubpixelBin::Zero),
@@ -890,18 +890,21 @@ mod tests {
                     data: &bitmap(8, 8),
                 },
             ) {
-                id_lama.push(id);
+                old_id.push(id);
             }
         }
-        assert!(cache.generation() > 0, "atlas seharusnya sempat tumbuh");
+        assert!(
+            cache.generation() > 0,
+            "the atlas should have grown at some point"
+        );
         assert!(cache.mask_atlas().size() > 32);
         // Ids from an earlier generation disappear; they never change meaning.
-        let hilang = id_lama
+        let gone = old_id
             .iter()
             .filter(|id| cache.image(**id).is_none())
             .count();
-        assert!(hilang > 0);
-        for id in &id_lama {
+        assert!(gone > 0);
+        for id in &old_id {
             if let Some(img) = cache.image(*id) {
                 assert!(img.rect.max_x() <= cache.mask_atlas().size());
             }
@@ -909,7 +912,7 @@ mod tests {
     }
 
     #[test]
-    fn glyph_lebih_besar_dari_atlas_maksimum_dilewatkan_bukan_panic() {
+    fn glyph_larger_than_the_maximum_atlas_is_skipped_without_panic() {
         let mut cache = GlyphCache::with_sizes(4096, 16);
         let id = cache.insert(
             key(4, SubpixelBin::Zero),
@@ -926,7 +929,7 @@ mod tests {
     }
 
     #[test]
-    fn clear_membuang_semua_entri() {
+    fn clear_discards_all_entries() {
         let mut cache = GlyphCache::with_sizes(32, 16);
         cache.insert(
             key(9, SubpixelBin::Zero),
@@ -946,12 +949,12 @@ mod tests {
     }
 
     #[test]
-    fn ukuran_px_terbaca_kembali_dari_kunci() {
+    fn px_size_is_read_back_from_the_key() {
         assert_eq!(key(0, SubpixelBin::Zero).size_px(), 13.0);
     }
 
     #[test]
-    fn sumber_glyph_melaporkan_letak_dan_dirty_untuk_backend() {
+    fn glyph_source_reports_placement_and_dirty_to_the_backend() {
         let mut cache = GlyphCache::with_sizes(64, 32);
         let id = cache
             .insert(
@@ -965,18 +968,20 @@ mod tests {
                     data: &bitmap(3, 5),
                 },
             )
-            .expect("muat");
+            .expect("fits");
 
-        let letak = GlyphSource::placement(&cache, id).expect("id berlaku");
-        assert_eq!(letak.format, GlyphFormat::Mask);
-        assert_eq!(letak.region.width, 3);
-        assert_eq!(letak.region.height, 5);
+        let placed_at = GlyphSource::placement(&cache, id).expect("the id is valid");
+        assert_eq!(placed_at.format, GlyphFormat::Mask);
+        assert_eq!(placed_at.region.width, 3);
+        assert_eq!(placed_at.region.height, 5);
         assert_eq!(cache.atlas_size(GlyphFormat::Mask), 64);
         assert_eq!(cache.atlas_pixels(GlyphFormat::Mask).len(), 64 * 64);
 
         // Dirty only once: the second frame uploads nothing more.
-        let kotak = cache.take_dirty(GlyphFormat::Mask).expect("ada yang baru");
-        assert_eq!((kotak.width, kotak.height), (3, 5));
+        let bounds = cache
+            .take_dirty(GlyphFormat::Mask)
+            .expect("there is something new");
+        assert_eq!((bounds.width, bounds.height), (3, 5));
         assert_eq!(cache.take_dirty(GlyphFormat::Mask), None);
 
         // An id that was never issued never points at some arbitrary glyph.
@@ -987,7 +992,7 @@ mod tests {
     }
 
     #[test]
-    fn atlas_tumbuh_menandai_seluruh_tekstur_untuk_diunggah_ulang() {
+    fn growing_atlas_marks_the_whole_texture_for_reupload() {
         let mut cache = GlyphCache::with_sizes(32, 16);
         cache.take_dirty(GlyphFormat::Mask);
         for g in 0..200u16 {
@@ -1003,10 +1008,16 @@ mod tests {
                 },
             );
         }
-        let ukuran = cache.atlas_size(GlyphFormat::Mask);
-        let kotak = cache.take_dirty(GlyphFormat::Mask).expect("ada perubahan");
-        assert_eq!(kotak.max_x(), ukuran, "seluruh lebar harus diunggah ulang");
-        assert_eq!(kotak.max_y(), ukuran);
+        let size = cache.atlas_size(GlyphFormat::Mask);
+        let bounds = cache
+            .take_dirty(GlyphFormat::Mask)
+            .expect("there are changes");
+        assert_eq!(
+            bounds.max_x(),
+            size,
+            "the full width must be uploaded again"
+        );
+        assert_eq!(bounds.max_y(), size);
     }
 
     // -- eviction -----------------------------------------------------------

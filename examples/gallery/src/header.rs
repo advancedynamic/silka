@@ -40,7 +40,7 @@ pub fn paragraph_width(t: &Theme) -> f32 {
 ///
 /// Every page opens with these two lines; putting them here means a page that
 /// forgets the scale factor cannot exist (§3.3).
-pub fn mulai(cx: &BuildCtx) -> Theme {
+pub fn start(cx: &BuildCtx) -> Theme {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
@@ -48,8 +48,8 @@ pub fn mulai(cx: &BuildCtx) -> Theme {
 }
 
 /// The page title.
-pub fn judul(t: &Theme, teks: &str) -> View {
-    text(teks)
+pub fn title(t: &Theme, body_text: &str) -> View {
+    text(body_text)
         .size(t.typography.title2.size)
         .weight(FontWeight::SEMIBOLD)
         // Negative tracking at large sizes — an SF habit (§3.6).
@@ -60,8 +60,8 @@ pub fn judul(t: &Theme, teks: &str) -> View {
 }
 
 /// The paragraph under the title: what to look at, and what to try.
-pub fn keterangan(t: &Theme, teks: &str) -> View {
-    text(teks)
+pub fn caption(t: &Theme, body_text: &str) -> View {
+    text(body_text)
         .size(t.typography.callout.size)
         .line_height(t.typography.callout.line_height)
         .color(t.color.secondary_label)
@@ -74,19 +74,19 @@ pub fn keterangan(t: &Theme, teks: &str) -> View {
 /// Inside the shell the toolbar already says which page this is, so only the
 /// paragraph is left; a page shown on its own (`--solo`, or a test) has nothing
 /// above it and keeps the title.
-pub fn pembuka(cx: &BuildCtx, t: &Theme, nama: &str, ringkasan: &str) -> View {
+pub fn opener(cx: &BuildCtx, t: &Theme, name: &str, summary: &str) -> View {
     if cx.env::<InsideShell>().is_some() {
-        return keterangan(t, ringkasan);
+        return caption(t, summary);
     }
-    column([judul(t, nama), keterangan(t, ringkasan)])
+    column([title(t, name), caption(t, summary)])
         .spacing(t.space(2.0))
         .cross(CrossAlign::Start)
         .into()
 }
 
 /// The heading above one specimen.
-pub fn bagian(t: &Theme, teks: &str) -> View {
-    text(teks)
+pub fn part(t: &Theme, body_text: &str) -> View {
+    text(body_text)
         .size(t.typography.subheadline.size)
         .weight(FontWeight::SEMIBOLD)
         .color(t.color.secondary_label)
@@ -96,8 +96,8 @@ pub fn bagian(t: &Theme, teks: &str) -> View {
 
 /// A line of prose inside a specimen — the caption that says what just
 /// happened.
-pub fn catatan(t: &Theme, teks: impl Into<String>) -> View {
-    text(teks)
+pub fn notes(t: &Theme, body_text: impl Into<String>) -> View {
+    text(body_text)
         .size(t.typography.callout.size)
         .color(t.color.secondary_label)
         .max_width(paragraph_width(t))
@@ -105,16 +105,16 @@ pub fn catatan(t: &Theme, teks: impl Into<String>) -> View {
 }
 
 /// Title, paragraph, then the specimens — the shape of every Tier 4/5 page.
-pub fn halaman(
+pub fn page(
     cx: &BuildCtx,
     t: &Theme,
-    nama: &str,
-    ringkasan: &str,
-    isi: impl IntoIterator<Item = View>,
+    name: &str,
+    summary: &str,
+    content: impl IntoIterator<Item = View>,
 ) -> View {
-    let mut anak = vec![pembuka(cx, t, nama, ringkasan)];
-    anak.extend(isi);
-    column(anak)
+    let mut child = vec![opener(cx, t, name, summary)];
+    child.extend(content);
+    column(child)
         .spacing(t.space(4.0))
         // A desktop page starts at the top left and its panels share both
         // edges; the alignment is the layout engine's job (§3.4).
@@ -126,10 +126,10 @@ pub fn halaman(
 
 /// One specimen: a hairline panel with its heading, then whatever it is
 /// showing off.
-pub fn spesimen(t: &Theme, nama: &str, isi: impl IntoIterator<Item = View>) -> View {
-    let mut anak = vec![bagian(t, nama)];
-    anak.extend(isi);
-    column(anak)
+pub fn specimen(t: &Theme, name: &str, content: impl IntoIterator<Item = View>) -> View {
+    let mut child = vec![part(t, name)];
+    child.extend(content);
+    column(child)
         .spacing(t.space(3.0))
         .cross(CrossAlign::Start)
         .padding(Insets::all(t.space(4.0)))
@@ -147,16 +147,16 @@ mod tests {
     /// size, so it is the one place worth pinning: both presets have to answer,
     /// and the answers have to differ from one another.
     #[test]
-    fn judul_selalu_lebih_besar_dari_paragrafnya_di_kedua_preset() {
+    fn a_title_is_always_larger_than_its_paragraph_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light);
             assert!(
                 t.typography.title2.size > t.typography.body.size,
-                "{preset:?}: judul halaman tidak lebih besar dari isinya"
+                "{preset:?}: the page title is not larger than its content"
             );
             assert!(
                 t.typography.subheadline.size <= t.typography.body.size,
-                "{preset:?}: judul bagian menandingi judul halaman"
+                "{preset:?}: a section title rivals the page title"
             );
         }
     }

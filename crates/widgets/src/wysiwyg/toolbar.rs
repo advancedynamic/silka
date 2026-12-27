@@ -71,8 +71,8 @@ pub fn toolbar(handle: EditorHandle, state: &EditorSnapshot) -> Toolbar {
 /// # let fonts = Fonts::bundled_only();
 /// # let t = Theme::cupertino(Appearance::Dark);
 /// let handle = EditorHandle::new();
-/// let keadaan = rt.signal(EditorSnapshot::default());
-/// let bar = toolbar_in(&fonts, &t, handle.clone(), &keadaan.get());
+/// let state = rt.signal(EditorSnapshot::default());
+/// let bar = toolbar_in(&fonts, &t, handle.clone(), &state.get());
 /// ```
 pub fn toolbar_in(
     fonts: &Fonts,
@@ -129,7 +129,7 @@ impl Toolbar {
     /// the popup in the overlay layer.
     pub fn block_select(&self) -> Select {
         let handle = self.handle.clone();
-        let terpilih = self
+        let selected = self
             .state
             .kind
             .and_then(|k| BlockKind::ALL.iter().position(|x| *x == k));
@@ -140,7 +140,7 @@ impl Toolbar {
         )
         .label("Block type")
         .placeholder("Mixed")
-        .selected(terpilih)
+        .selected(selected)
         .on_select(move |i| {
             if let Some(kind) = BlockKind::ALL.get(i) {
                 handle.post(EditorCommand::SetBlockKind(*kind));
@@ -164,16 +164,16 @@ impl Toolbar {
     /// The toolbar row itself.
     pub fn view(&self) -> View {
         let t = self.theme;
-        let mut anak: Vec<View> = vec![self.block_select().trigger()];
+        let mut child: Vec<View> = vec![self.block_select().trigger()];
         for mark in Marks::ALL {
-            anak.push(self.toggle(mark));
+            child.push(self.toggle(mark));
         }
-        anak.push(self.link_button());
+        child.push(self.link_button());
         if self.show_history {
-            anak.push(self.history_button("Undo", EditorCommand::Undo, self.state.can_undo));
-            anak.push(self.history_button("Redo", EditorCommand::Redo, self.state.can_redo));
+            child.push(self.history_button("Undo", EditorCommand::Undo, self.state.can_undo));
+            child.push(self.history_button("Redo", EditorCommand::Redo, self.state.can_redo));
         }
-        row(anak)
+        row(child)
             .spacing(t.space(1.0))
             .main(MainAlign::Start)
             .cross(CrossAlign::Center)
@@ -183,13 +183,13 @@ impl Toolbar {
 
     /// One mark toggle — lit when the whole selection carries the mark.
     fn toggle(&self, mark: Marks) -> View {
-        let aktif = self.state.marks.contains(mark);
+        let active = self.state.marks.contains(mark);
         let handle = self.handle.clone();
         button_variant_in(
             &self.fonts,
             &self.theme,
             mark.name(),
-            if aktif {
+            if active {
                 ButtonVariant::Secondary
             } else {
                 ButtonVariant::Ghost
@@ -197,7 +197,7 @@ impl Toolbar {
         )
         // Announced as a **toggle**, not as an action: a screen reader has to
         // hear "bold, on", not merely "bold" (§3.8).
-        .toggled(aktif)
+        .toggled(active)
         .on_press(move || handle.post(EditorCommand::ToggleMark(mark)))
         .into()
     }
@@ -209,28 +209,28 @@ impl Toolbar {
     /// application to open the dialog ([`Toolbar::on_link`]), because only the
     /// application knows where its overlay layer is.
     fn link_button(&self) -> View {
-        let ada = self.state.link.is_some();
+        let exists = self.state.link.is_some();
         let handle = self.handle.clone();
-        let buka = self.on_link.clone();
+        let open = self.on_link.clone();
         button_variant_in(
             &self.fonts,
             &self.theme,
             "Link",
-            if ada {
+            if exists {
                 ButtonVariant::Secondary
             } else {
                 ButtonVariant::Ghost
             },
         )
-        .toggled(ada)
+        .toggled(exists)
         // Nothing selected and no link under the caret: there is nothing to
         // point anywhere, so the button says so instead of opening an empty
         // dialog.
-        .disabled(!self.state.has_selection && !ada)
+        .disabled(!self.state.has_selection && !exists)
         .on_press(move || {
-            if ada {
+            if exists {
                 handle.post(EditorCommand::SetLink(None));
-            } else if let Some(cb) = &buka {
+            } else if let Some(cb) = &open {
                 cb.call();
             }
         })
@@ -344,27 +344,27 @@ impl LinkDialog {
         let t = self.theme;
         let handle = self.handle.clone();
         let url = self.url.clone();
-        let tutup_terapkan = self.on_close.clone();
-        let tutup_batal = self.on_close.clone();
-        let tutup_hapus = self.on_close.clone();
-        let hapus_handle = self.handle.clone();
+        let close_apply = self.on_close.clone();
+        let close_cancel = self.on_close.clone();
+        let close_delete = self.on_close.clone();
+        let delete_handle = self.handle.clone();
 
-        let mut kolom = text_field_in(&self.fonts, &t, self.url.clone())
+        let mut column = text_field_in(&self.fonts, &t, self.url.clone())
             .label("Link address")
             .placeholder("https://");
         if let Some(cb) = self.on_url.clone() {
-            kolom = kolom.on_change(move |s| cb.call(s));
+            column = column.on_change(move |s| cb.call(s));
         }
 
-        let judul = if self.text.is_empty() {
+        let title = if self.text.is_empty() {
             "Insert link".to_string()
         } else {
             format!("Link “{}”", self.text)
         };
 
-        let mut d = crate::dialog::dialog_in(&self.fonts, &t, judul)
+        let mut d = crate::dialog::dialog_in(&self.fonts, &t, title)
             .open(self.open)
-            .content(View::from(kolom))
+            .content(View::from(column))
             .action(
                 action("Insert")
                     .confirm()
@@ -373,24 +373,24 @@ impl LinkDialog {
                     .disabled(url.trim().is_empty())
                     .on_press(move || {
                         handle.post(EditorCommand::SetLink(Some(url.trim().to_string())));
-                        if let Some(c) = &tutup_terapkan {
+                        if let Some(c) = &close_apply {
                             c.call();
                         }
                     }),
             )
             .action(action("Cancel").cancel().on_press(move || {
-                if let Some(c) = &tutup_batal {
+                if let Some(c) = &close_cancel {
                     c.call();
                 }
             }))
             .on_dismiss(move || {
-                if let Some(c) = &tutup_hapus {
+                if let Some(c) = &close_delete {
                     c.call();
                 }
             });
         if !self.url.is_empty() {
             d = d.action(action("Remove link").destructive().on_press(move || {
-                hapus_handle.post(EditorCommand::SetLink(None));
+                delete_handle.post(EditorCommand::SetLink(None));
             }));
         }
         if let Some(key) = self.key {

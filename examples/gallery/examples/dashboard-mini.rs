@@ -141,12 +141,12 @@ struct Report {
 fn fetch_report(seed: u64) -> Report {
     const MONTHS: [&str; 6] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
     const CLIENTS: [&str; 6] = [
-        "Warung Kopi",
-        "PT Sinar Jaya",
-        "Koperasi Melati",
-        "Toko Bangunan",
-        "CV Anugerah",
-        "Apotek Sehat",
+        "Corner Coffee",
+        "Sunray Ltd",
+        "Jasmine Co-op",
+        "Builders Supply",
+        "Grace Partners",
+        "Wellness Pharmacy",
     ];
     const REGIONS: [&str; 3] = ["Jakarta", "Surabaya", "Medan"];
 

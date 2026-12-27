@@ -25,8 +25,8 @@
 //! ```
 //! use silka_chart::format::{Locale, NumberFormat};
 //!
-//! let uang = NumberFormat::currency("Rp");
-//! assert_eq!(uang.format(1_500_000.0, &Locale::ID_ID), "Rp 1.500.000");
+//! let money = NumberFormat::currency("Rp");
+//! assert_eq!(money.format(1_500_000.0, &Locale::ID_ID), "Rp 1.500.000");
 //! assert_eq!(NumberFormat::Compact.format(1_500_000.0, &Locale::EN_US), "1.5M");
 //! assert_eq!(NumberFormat::Compact.format(1_500_000.0, &Locale::ID_ID), "1,5 jt");
 //! ```
@@ -109,11 +109,11 @@ impl NumberFormat {
             NumberFormat::Compact => locale.compact(value),
             NumberFormat::Percent(d) => format!("{}%", locale.number(value * 100.0, *d as usize)),
             NumberFormat::Currency { symbol, decimals } => {
-                let angka = locale.number(value, *decimals as usize);
+                let number_value = locale.number(value, *decimals as usize);
                 match locale.currency_position {
-                    CurrencyPosition::Prefix => format!("{symbol}{angka}"),
-                    CurrencyPosition::PrefixSpaced => format!("{symbol} {angka}"),
-                    CurrencyPosition::Suffix => format!("{angka} {symbol}"),
+                    CurrencyPosition::Prefix => format!("{symbol}{number_value}"),
+                    CurrencyPosition::PrefixSpaced => format!("{symbol} {number_value}"),
+                    CurrencyPosition::Suffix => format!("{number_value} {symbol}"),
                 }
             }
             NumberFormat::Date(unit) => locale.date(value, *unit),
@@ -136,11 +136,11 @@ impl NumberFormat {
             }
             NumberFormat::Currency { symbol, decimals } if step > 0.0 => {
                 let d = (*decimals as usize).max(decimals_for_step(step));
-                let angka = locale.number(value, d);
+                let number_value = locale.number(value, d);
                 match locale.currency_position {
-                    CurrencyPosition::Prefix => format!("{symbol}{angka}"),
-                    CurrencyPosition::PrefixSpaced => format!("{symbol} {angka}"),
-                    CurrencyPosition::Suffix => format!("{angka} {symbol}"),
+                    CurrencyPosition::Prefix => format!("{symbol}{number_value}"),
+                    CurrencyPosition::PrefixSpaced => format!("{symbol} {number_value}"),
+                    CurrencyPosition::Suffix => format!("{number_value} {symbol}"),
                 }
             }
             other => other.format(value, locale),
@@ -161,11 +161,11 @@ impl NumberFormat {
         match self {
             NumberFormat::Compact => {
                 let unit = locale.compact_unit(extent);
-                let dalam_unit = match unit {
+                let in_unit = match unit {
                     Some(u) => step / u.magnitude,
                     None => step,
                 };
-                locale.compact_in(value, unit, decimals_for_step(dalam_unit).min(2))
+                locale.compact_in(value, unit, decimals_for_step(in_unit).min(2))
             }
             other => other.format_tick(value, step, locale),
         }
@@ -182,12 +182,12 @@ pub fn decimals_for_step(step: f64) -> usize {
         0
     } else {
         // A 2.5-family step needs one place more than its magnitude suggests.
-        let dasar = (-exp) as usize;
-        let sisa = step / 10f64.powf(exp);
-        if (sisa - sisa.round()).abs() > 1e-9 {
-            (dasar + 1).min(9)
+        let base = (-exp) as usize;
+        let remaining = step / 10f64.powf(exp);
+        if (remaining - remaining.round()).abs() > 1e-9 {
+            (base + 1).min(9)
         } else {
-            dasar.min(9)
+            base.min(9)
         }
     }
 }
@@ -209,7 +209,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn posisi_simbol_mata_uang_ikut_locale() {
+    fn currency_symbol_position_follows_the_locale() {
         let f = NumberFormat::currency("Rp");
         assert_eq!(f.format(1_500_000.0, &Locale::ID_ID), "Rp 1.500.000");
         assert_eq!(
@@ -223,7 +223,7 @@ mod tests {
     }
 
     #[test]
-    fn persen_mengalikan_seratus() {
+    fn percent_multiplies_by_hundred() {
         assert_eq!(NumberFormat::Percent(0).format(0.42, &Locale::EN_US), "42%");
         assert_eq!(
             NumberFormat::Percent(1).format(0.4237, &Locale::ID_ID),
@@ -232,7 +232,7 @@ mod tests {
     }
 
     #[test]
-    fn desimal_tick_ditentukan_langkah_bukan_nilai() {
+    fn tick_decimals_come_from_the_step_not_the_value() {
         // On a 0, 0.25, 0.5 axis *every* label needs two decimals — including
         // the zero. Deciding per value gives "0", "0.25", "0.5", which the eye
         // reads as uneven spacing.
@@ -243,17 +243,17 @@ mod tests {
     }
 
     #[test]
-    fn satu_sumbu_memakai_satu_satuan() {
+    fn one_axis_uses_one_unit() {
         // Left to choose per value, a compact axis prints "0 · 500 jt · 1 M ·
         // 1,5 M" — one axis speaking two units, which asks the reader to
         // convert in their head at precisely the moment they were promised a
         // glance. `format_axis` takes the unit from the axis's extent, so every
         // label agrees.
         let f = NumberFormat::Compact;
-        let (langkah, rentang) = (5.0e8, 1.5e9);
+        let (step, span) = (5.0e8, 1.5e9);
         let label: Vec<String> = [0.0, 5.0e8, 1.0e9, 1.5e9]
             .iter()
-            .map(|v| f.format_axis(*v, langkah, rentang, &Locale::ID_ID))
+            .map(|v| f.format_axis(*v, step, span, &Locale::ID_ID))
             .collect();
         // Same unit *and* the same number of decimals: ragged labels read as
         // uneven spacing, which is why the count comes from the step.
@@ -264,7 +264,7 @@ mod tests {
     }
 
     #[test]
-    fn satuan_sumbu_mengikuti_besarannya() {
+    fn axis_unit_follows_its_magnitude() {
         let f = NumberFormat::Compact;
         assert_eq!(f.format_axis(2.0e6, 1.0e6, 5.0e6, &Locale::EN_US), "2M");
         assert_eq!(
@@ -276,7 +276,7 @@ mod tests {
     }
 
     #[test]
-    fn format_lain_tidak_berubah_di_sumbu() {
+    fn other_formats_are_unchanged_on_the_axis() {
         // Only `Compact` needs the extent; everything else must behave exactly
         // as `format_tick` does, or an axis would silently change meaning.
         for f in [
@@ -294,17 +294,17 @@ mod tests {
     }
 
     #[test]
-    fn tanggal_di_sumbu_tetap_lewat_locale() {
+    fn axis_dates_still_go_through_the_locale() {
         // The chart decides *that* a tick is a date; what it looks like is the
         // locale's business, and this is the seam between the two.
-        let hari = crate::date::Date::new(2026, 8, 10).to_days() as f64;
+        let day = crate::date::Date::new(2026, 8, 10).to_days() as f64;
         let f = NumberFormat::Date(TimeUnit::Day);
-        assert_eq!(f.format(hari, &Locale::EN_US), "Aug 10");
-        assert_eq!(f.format(hari, &Locale::ID_ID), "10 Agu");
+        assert_eq!(f.format(day, &Locale::EN_US), "Aug 10");
+        assert_eq!(f.format(day, &Locale::ID_ID), "10 Agu");
     }
 
     #[test]
-    fn desimal_untuk_langkah() {
+    fn decimals_follow_the_step() {
         assert_eq!(decimals_for_step(25.0), 0);
         assert_eq!(decimals_for_step(1.0), 0);
         assert_eq!(decimals_for_step(0.5), 1);

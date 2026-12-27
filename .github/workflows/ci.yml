@@ -118,4 +118,4 @@ jobs:
       - name: Frame-time budgets (release)
         env:
           SILKA_BENCH_SCALE: "3.0"
-        run: cargo test --release -p silka-testing --test waktu_frame -- --nocapture
+        run: cargo test --release -p silka-testing --test frame_time -- --nocapture

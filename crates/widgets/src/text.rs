@@ -106,7 +106,7 @@ pub struct TextBox {
     /// `Some(0.0)` means "any width at all" (wrapping is off); `None` means
     /// "only the width it was shaped at" — centred, right-to-left, or genuinely
     /// wrapped text.
-    lebar_minimum: Option<f32>,
+    minimum_width: Option<f32>,
 }
 
 impl TextBox {
@@ -124,14 +124,14 @@ impl TextBox {
             size: Size::ZERO,
             shaped_width: f32::NAN,
             shaped_scale: f32::NAN,
-            lebar_minimum: None,
+            minimum_width: None,
         };
-        node.bentuk(node.batas_awal());
+        node.shape(node.start_limit());
         node
     }
 
     /// The width limit before the first layout: only what the view asked for.
-    fn batas_awal(&self) -> f32 {
+    fn start_limit(&self) -> f32 {
         self.max_width.unwrap_or(f32::INFINITY)
     }
 
@@ -144,71 +144,71 @@ impl TextBox {
     /// conversion happens: a multi-byte character still costs one index.
     /// Adjacent marks merge into one range, out-of-range indices are dropped,
     /// and the result is byte-ordered as the engine requires.
-    fn rentang_tanda(&self) -> Vec<(Range<usize>, u32)> {
+    fn mark_range(&self) -> Vec<(Range<usize>, u32)> {
         if self.marks.is_empty() {
             return Vec::new();
         }
-        let mut indeks: Vec<usize> = self.marks.clone();
-        indeks.sort_unstable();
-        indeks.dedup();
+        let mut index: Vec<usize> = self.marks.clone();
+        index.sort_unstable();
+        index.dedup();
 
-        let mut keluar: Vec<(Range<usize>, u32)> = Vec::new();
-        let mut berikut = indeks.iter().copied().peekable();
-        let mut posisi = 0usize;
+        let mut leaving: Vec<(Range<usize>, u32)> = Vec::new();
+        let mut following = index.iter().copied().peekable();
+        let mut position = 0usize;
         for (byte, c) in self.text.char_indices() {
-            if berikut.peek() != Some(&posisi) {
-                posisi += 1;
+            if following.peek() != Some(&position) {
+                position += 1;
                 continue;
             }
-            berikut.next();
-            posisi += 1;
-            let akhir = byte + c.len_utf8();
-            match keluar.last_mut() {
+            following.next();
+            position += 1;
+            let end = byte + c.len_utf8();
+            match leaving.last_mut() {
                 // Adjacent marked characters are one range: fewer spans to
                 // shape, and one run instead of several identical ones.
-                Some((rentang, _)) if rentang.end == byte => rentang.end = akhir,
-                _ => keluar.push((byte..akhir, 1)),
+                Some((span, _)) if span.end == byte => span.end = end,
+                _ => leaving.push((byte..end, 1)),
             }
         }
-        keluar
+        leaving
     }
 
     /// Shape and rasterize against a given width limit.
     ///
     /// Rasterization uses origin `(0, 0)`: each glyph's destination rect is
     /// relative to the node's top-left corner, like every other draw command.
-    fn bentuk(&mut self, batas_lebar: f32) {
+    fn shape(&mut self, width_limit: f32) {
         let scale = self.fonts.scale_factor();
-        let teks = &self.text;
-        let gaya = &self.style;
-        let warna = self.color;
-        let warna_tanda = self.mark_color;
-        let tanda = self.rentang_tanda();
-        let (runs, size, lebar_minimum) = self.fonts.with(|mesin| {
+        let text = &self.text;
+        let style = &self.style;
+        let color = self.color;
+        let mark_color = self.mark_color;
+        let mark = self.mark_range();
+        let (runs, size, minimum_width) = self.fonts.with(|engine| {
             // `TextConstraints::width(INFINITY)` = unbounded, so a single path
             // serves both a one-line label and a column of paragraph text.
             // Marks change colors only, never the shape, so the two paths
             // measure identically.
-            let layout = if tanda.is_empty() {
-                mesin.layout(teks, gaya, TextConstraints::width(batas_lebar))
+            let layout = if mark.is_empty() {
+                engine.layout(text, style, TextConstraints::width(width_limit))
             } else {
-                mesin.layout_marked(teks, gaya, TextConstraints::width(batas_lebar), &tanda)
+                engine.layout_marked(text, style, TextConstraints::width(width_limit), &mark)
             };
             let size = layout.measure().content_size;
             let minimum = layout.minimum_valid_width();
             // The color table: metadata 0 = the text color, metadata 1 = the
-            // mark color (see `rentang_tanda`).
-            let runs = if tanda.is_empty() {
-                vec![mesin.rasterize(&layout, Point::ZERO, warna)]
+            // mark color (see `mark_range`).
+            let runs = if mark.is_empty() {
+                vec![engine.rasterize(&layout, Point::ZERO, color)]
             } else {
-                mesin.rasterize_runs(&layout, Point::ZERO, &[warna, warna_tanda])
+                engine.rasterize_runs(&layout, Point::ZERO, &[color, mark_color])
             };
             (runs, size, minimum)
         });
         self.runs = runs;
         self.size = size;
-        self.lebar_minimum = lebar_minimum;
-        self.shaped_width = batas_lebar;
+        self.minimum_width = minimum_width;
+        self.shaped_width = width_limit;
         self.shaped_scale = scale;
     }
 
@@ -225,27 +225,27 @@ impl TextBox {
     /// narrowest width its result still holds for
     /// ([`silka_text::TextLayout::minimum_valid_width`]) turns the whole gesture
     /// into one shaping instead of one per frame per label.
-    fn pastikan_bentuk(&mut self, batas_lebar: f32) {
+    fn ensure_shape(&mut self, width_limit: f32) {
         let scale = self.fonts.scale_factor();
-        if self.shaped_scale == scale && self.masih_berlaku(batas_lebar) {
+        if self.shaped_scale == scale && self.still_valid(width_limit) {
             // Remembering the new limit keeps the next comparison a cheap
             // equality rather than a repeat of this one.
-            self.shaped_width = batas_lebar;
+            self.shaped_width = width_limit;
             return;
         }
-        self.bentuk(batas_lebar);
+        self.shape(width_limit);
     }
 
-    /// True when the shaping in hand is exactly what shaping at `batas_lebar`
+    /// True when the shaping in hand is exactly what shaping at `width_limit`
     /// would produce.
-    fn masih_berlaku(&self, batas_lebar: f32) -> bool {
-        if self.shaped_width == batas_lebar
-            || (self.shaped_width.is_infinite() && batas_lebar.is_infinite())
+    fn still_valid(&self, width_limit: f32) -> bool {
+        if self.shaped_width == width_limit
+            || (self.shaped_width.is_infinite() && width_limit.is_infinite())
         {
             return true;
         }
-        self.lebar_minimum
-            .is_some_and(|minimum| batas_lebar >= minimum)
+        self.minimum_width
+            .is_some_and(|minimum| width_limit >= minimum)
     }
 
     /// The text currently being displayed.
@@ -291,11 +291,11 @@ impl RenderNode for TextBox {
         // Width limit = the tighter of what the view asked for and the space
         // actually available. This is "constraints down, sizes up" for text
         // (§3.4).
-        let batas = match self.max_width {
+        let limit = match self.max_width {
             Some(w) => w.min(constraints.max_width),
             None => constraints.max_width,
         };
-        self.pastikan_bentuk(batas);
+        self.ensure_shape(limit);
         constraints.constrain(self.size)
     }
 
@@ -376,14 +376,14 @@ impl ViewNode for TextProps {
             n.role = self.role;
             dirty |= Dirty::PAINT;
         }
-        let isi_berubah = n.text != self.text
+        let content_changed = n.text != self.text
             || n.style != self.style
             || n.color != self.color
             || n.marks != self.marks
             || n.mark_color != self.mark_color
             || n.max_width != self.max_width
             || n.fonts != self.fonts;
-        if !isi_berubah {
+        if !content_changed {
             return dirty;
         }
         n.text.clone_from(&self.text);
@@ -398,7 +398,7 @@ impl ViewNode for TextProps {
         // to be cleared — the second is what says "any width still fits", and
         // it belongs to the *old* text.
         n.shaped_width = f32::NAN;
-        n.lebar_minimum = None;
+        n.minimum_width = None;
         Dirty::LAYOUT | Dirty::PAINT
     }
 }
@@ -664,12 +664,12 @@ impl Text {
     /// The full text style of one typography token: size, line height, weight
     /// and tracking at once.
     pub fn font(self, token: FontToken) -> Self {
-        let gaya = token.resolve(&active_theme());
+        let style = token.resolve(&active_theme());
         self.map(move |p| {
-            p.style.size = gaya.size;
-            p.style.line_height = gaya.line_height;
-            p.style.weight = FontWeight(gaya.weight);
-            p.style.tracking = gaya.tracking;
+            p.style.size = style.size;
+            p.style.line_height = style.line_height;
+            p.style.weight = FontWeight(style.weight);
+            p.style.tracking = style.tracking;
         })
     }
 
@@ -731,8 +731,8 @@ impl Text {
     /// The glyph color, named by its role (`Label`, `SecondaryLabel`,
     /// `OnAccent`, …).
     pub fn text_color(self, token: ColorToken) -> Self {
-        let warna = token.resolve(&active_theme());
-        self.map(move |p| p.color = warna)
+        let color = token.resolve(&active_theme());
+        self.map(move |p| p.color = color)
     }
 
     /// **Escape hatch**: a glyph color that is not a token — syntax
@@ -774,10 +774,10 @@ mod tests {
     use silka_paint::{Command, Scene};
     use silka_text::TextConstraints;
 
-    fn pohon(view: impl Into<silka_core::view::View>, batas: BoxConstraints) -> RenderTree {
+    fn sample_tree(view: impl Into<silka_core::view::View>, limit: BoxConstraints) -> RenderTree {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, view);
-        tree.layout(batas);
+        tree.layout(limit);
         tree
     }
 
@@ -795,40 +795,40 @@ mod tests {
                 Command::GlyphRun(r) => Some(r.clone()),
                 _ => None,
             })
-            .expect("teks harus menghasilkan perintah glyph")
+            .expect("text must produce a glyph command")
     }
 
     #[test]
-    fn ukurannya_sama_dengan_hasil_measure_mesin_teks() {
+    fn its_size_matches_what_the_text_engine_measures() {
         let f = Fonts::bundled_only();
-        let gaya = TextStyle::new().size(17.0).single_line();
-        let harapan = f.with(|m| m.measure("Nilai: 3", &gaya, TextConstraints::UNBOUNDED));
+        let style = TextStyle::new().size(17.0).single_line();
+        let expectation = f.with(|m| m.measure("Value: 3", &style, TextConstraints::UNBOUNDED));
 
-        let tree = pohon(
-            text_in(&f, "Nilai: 3").style(gaya.clone()),
+        let tree = sample_tree(
+            text_in(&f, "Value: 3").style(style.clone()),
             BoxConstraints::loose(Size::new(400.0, 200.0)),
         );
         let node = tree.children(tree.root())[0];
-        let ukuran = tree.size(node);
-        assert_eq!(ukuran.width, harapan.content_size.width);
-        assert_eq!(ukuran.height, harapan.content_size.height);
-        assert!(ukuran.width > 0.0 && ukuran.height > 0.0);
+        let size = tree.size(node);
+        assert_eq!(size.width, expectation.content_size.width);
+        assert_eq!(size.height, expectation.content_size.height);
+        assert!(size.width > 0.0 && size.height > 0.0);
     }
 
     #[test]
-    fn tanda_menghasilkan_run_kedua_tanpa_mengubah_ukuran() {
+    fn marks_produce_a_second_run_without_changing_the_size() {
         // Marks are paint, not layout: the same text with some characters
         // highlighted must measure identically to the plain one and announce
         // itself unchanged — while painting more than one glyph run.
         let f = Fonts::bundled_only();
-        let isi = "Open File";
+        let content = "Open File";
 
-        let polos = pohon(
-            text_in(&f, isi).size(15.0).color(Color::WHITE),
+        let plain = sample_tree(
+            text_in(&f, content).size(15.0).color(Color::WHITE),
             BoxConstraints::loose(Size::new(400.0, 200.0)),
         );
-        let sorot = pohon(
-            text_in(&f, isi)
+        let highlight = sample_tree(
+            text_in(&f, content)
                 .size(15.0)
                 .color(Color::WHITE)
                 .mark(0..4, Color::hex(0x0A84FF)),
@@ -836,13 +836,13 @@ mod tests {
         );
         let node = |t: &RenderTree| t.children(t.root())[0];
         assert_eq!(
-            polos.size(node(&polos)),
-            sorot.size(node(&sorot)),
-            "sorotan tidak boleh menggeser teks"
+            plain.size(node(&plain)),
+            highlight.size(node(&highlight)),
+            "the highlight must not shift the text"
         );
 
-        let mut t = sorot;
-        let perintah: Vec<_> = scene(&mut t)
+        let mut t = highlight;
+        let command: Vec<_> = scene(&mut t)
             .commands()
             .iter()
             .filter_map(|c| match c {
@@ -850,24 +850,24 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(perintah.len(), 2, "dua warna = dua run: tanda + dasar");
+        assert_eq!(command.len(), 2, "two colors = two runs: mark + base");
         // Draw order follows the text: the marked "Open" leads.
-        assert_eq!(perintah[0].color, Color::hex(0x0A84FF));
-        assert_eq!(perintah[1].color, Color::WHITE);
+        assert_eq!(command[0].color, Color::hex(0x0A84FF));
+        assert_eq!(command[1].color, Color::WHITE);
         // The accessible name is the full text, never a run fragment.
-        let total: usize = perintah.iter().map(|r| r.len()).sum();
+        let total: usize = command.iter().map(|r| r.len()).sum();
         assert!(
             total >= 8,
-            "semua glyph tetap digambar, hanya warnanya beda"
+            "every glyph is still drawn, only the color differs"
         );
     }
 
     #[test]
-    fn tanda_di_luar_teks_dibuang_tanpa_panic() {
+    fn marks_outside_the_text_are_dropped_without_panic() {
         // A stale highlight (positions computed for a previous title) must be
         // noise, never a panic or a garbled draw.
         let f = Fonts::bundled_only();
-        let mut tree = pohon(
+        let mut tree = sample_tree(
             text_in(&f, "Ok")
                 .size(15.0)
                 .mark([7, 99], Color::hex(0xFF0000)),
@@ -878,54 +878,54 @@ mod tests {
         assert_eq!(
             run.color,
             Color::WHITE,
-            "tanpa tanda efektif, satu warna dasar"
+            "with no effective mark, a single base color"
         );
     }
 
     #[test]
-    fn kolom_lebih_sempit_membungkus_lebih_banyak_baris() {
+    fn a_narrower_column_wraps_onto_more_lines() {
         let f = Fonts::bundled_only();
-        let isi = "Musuh terbesar framework GUI baru bukan rendering, melainkan teks.";
-        let lebar = pohon(
-            text_in(&f, isi).size(13.0),
+        let content = "The biggest enemy of a new GUI framework is not rendering but text.";
+        let width = sample_tree(
+            text_in(&f, content).size(13.0),
             BoxConstraints::loose(Size::new(600.0, 400.0)),
         );
-        let sempit = pohon(
-            text_in(&f, isi).size(13.0),
+        let narrow = sample_tree(
+            text_in(&f, content).size(13.0),
             BoxConstraints::loose(Size::new(180.0, 400.0)),
         );
-        let tinggi = |t: &RenderTree| t.size(t.children(t.root())[0]).height;
+        let height = |t: &RenderTree| t.size(t.children(t.root())[0]).height;
         assert!(
-            tinggi(&sempit) > tinggi(&lebar),
-            "wrap harus mengikuti lebar yang turun dari constraints"
+            height(&narrow) > height(&width),
+            "wrap must follow the width passed down by the constraints"
         );
     }
 
     #[test]
-    fn glyph_digambar_di_dalam_kotak_nodenya() {
+    fn glyphs_are_drawn_inside_their_node_box() {
         let f = Fonts::bundled_only();
-        let mut tree = pohon(
-            text_in(&f, "Halo")
+        let mut tree = sample_tree(
+            text_in(&f, "Good")
                 .size(20.0)
                 .color(Color::WHITE)
                 .single_line(),
             BoxConstraints::loose(Size::new(400.0, 200.0)),
         );
-        let ukuran = tree.size(tree.children(tree.root())[0]);
+        let size = tree.size(tree.children(tree.root())[0]);
         let s = scene(&mut tree);
         let run = glyph_run(&s);
-        assert!(run.len() >= 4, "empat huruf, minimal empat glyph");
+        assert!(run.len() >= 4, "four letters, at least four glyphs");
         assert_eq!(run.color, Color::WHITE);
-        let b = run.bounds().expect("run tidak kosong");
+        let b = run.bounds().expect("the run is not empty");
         assert!(b.min_x() >= -1.0 && b.min_y() >= -1.0, "{b:?}");
-        assert!(b.max_x() <= ukuran.width + 1.0, "{b:?} vs {ukuran:?}");
-        assert!(b.max_y() <= ukuran.height + 1.0, "{b:?} vs {ukuran:?}");
+        assert!(b.max_x() <= size.width + 1.0, "{b:?} vs {size:?}");
+        assert!(b.max_y() <= size.height + 1.0, "{b:?} vs {size:?}");
     }
 
     #[test]
-    fn teks_kosong_tidak_menghasilkan_perintah_sama_sekali() {
+    fn empty_text_emits_no_commands_at_all() {
         let f = Fonts::bundled_only();
-        let mut tree = pohon(
+        let mut tree = sample_tree(
             text_in(&f, "").size(13.0),
             BoxConstraints::loose(Size::new(200.0, 100.0)),
         );
@@ -935,52 +935,52 @@ mod tests {
     }
 
     #[test]
-    fn mengganti_teks_membentuk_ulang_dan_menandai_layout() {
+    fn replacing_the_text_reshapes_it_and_marks_layout() {
         let f = Fonts::bundled_only();
         let mut tree = RenderTree::new();
         reconcile(&mut tree, text_in(&f, "0").size(40.0).single_line());
         tree.layout(BoxConstraints::loose(Size::new(400.0, 200.0)));
-        let sebelum = glyph_run(&scene(&mut tree));
+        let before = glyph_run(&scene(&mut tree));
 
         let stat = reconcile(&mut tree, text_in(&f, "1234").size(40.0).single_line());
-        assert_eq!(stat.created, 0, "node yang sama, hanya isinya berganti");
+        assert_eq!(stat.created, 0, "the same node, only its content changes");
         assert!(tree.take_dirty().contains(Dirty::LAYOUT));
         tree.layout(BoxConstraints::loose(Size::new(400.0, 200.0)));
-        let sesudah = glyph_run(&scene(&mut tree));
-        assert!(sesudah.len() > sebelum.len());
-        assert_ne!(sesudah.glyphs[0].image, sebelum.glyphs[0].image);
+        let after = glyph_run(&scene(&mut tree));
+        assert!(after.len() > before.len());
+        assert_ne!(after.glyphs[0].image, before.glyphs[0].image);
     }
 
     #[test]
-    fn scale_factor_baru_merasterisasi_ulang_ke_atlas_beresolusi_lain() {
+    fn a_new_scale_factor_rerasterises_into_an_atlas_of_that_resolution() {
         let f = Fonts::bundled_only();
-        let mut tree = pohon(
-            text_in(&f, "Halo").size(17.0).single_line(),
+        let mut tree = sample_tree(
+            text_in(&f, "Good").size(17.0).single_line(),
             BoxConstraints::loose(Size::new(400.0, 200.0)),
         );
-        let satu_x = glyph_run(&scene(&mut tree));
+        let one_x = glyph_run(&scene(&mut tree));
 
         f.set_scale_factor(2.0);
         // Re-layout: the node sees the changed scale factor and reshapes.
         tree.layout(BoxConstraints::loose(Size::new(400.0, 199.0)));
-        let dua_x = glyph_run(&scene(&mut tree));
+        let two_x = glyph_run(&scene(&mut tree));
         assert_ne!(
-            satu_x.glyphs[0].image, dua_x.glyphs[0].image,
-            "bitmap glyph terikat pada resolusi layar (§3.3)"
+            one_x.glyphs[0].image, two_x.glyphs[0].image,
+            "the glyph bitmap is tied to the screen resolution (§3.3)"
         );
     }
 
     #[test]
-    fn teks_bisa_dibacakan_screen_reader() {
+    fn text_can_be_read_by_a_screen_reader() {
         let f = Fonts::bundled_only();
-        let tree = pohon(
-            text_in(&f, "Nilai: 3").size(13.0),
+        let tree = sample_tree(
+            text_in(&f, "Value: 3").size(13.0),
             BoxConstraints::loose(Size::new(400.0, 200.0)),
         );
-        let pohon_a11y = tree.access_tree(None);
-        let e = pohon_a11y
-            .find_label("Nilai: 3")
-            .unwrap_or_else(|| panic!("{}", pohon_a11y.dump()));
+        let a11y_tree = tree.access_tree(None);
+        let e = a11y_tree
+            .find_label("Value: 3")
+            .unwrap_or_else(|| panic!("{}", a11y_tree.dump()));
         assert_eq!(e.node.role, AccessRole::Label);
         // The a11y bounds come from the layout result, not from the widget.
         assert_eq!(e.bounds.size, tree.size(e.id));
@@ -990,12 +990,12 @@ mod tests {
 
     /// A file listing: many rows of short labels, exactly the tree whose layout
     /// used to cost 12–14 ms per frame while the window was being resized.
-    fn daftar_berkas(f: &Fonts, baris: usize) -> silka_core::view::View {
+    fn file_list(f: &Fonts, row_view: usize) -> silka_core::view::View {
         use silka_core::view::{column, row};
-        column((0..baris).map(|i| {
+        column((0..row_view).map(|i| {
             row([
                 silka_core::view::View::from(
-                    text_in(f, format!("laporan-{i:04}.pdf"))
+                    text_in(f, format!("report-{i:04}.pdf"))
                         .size(13.0)
                         .single_line(),
                 ),
@@ -1005,7 +1005,7 @@ mod tests {
                         .single_line(),
                 ),
                 silka_core::view::View::from(
-                    text_in(f, "17 Agu 2026 10:24").size(13.0).single_line(),
+                    text_in(f, "17 Aug 2026 10:24").size(13.0).single_line(),
                 ),
             ])
             .spacing(12.0)
@@ -1019,13 +1019,13 @@ mod tests {
     /// again. Text is the most expensive work in the framework (§3.3), so the
     /// number of shaping passes *is* the cost model.
     #[test]
-    fn resize_pohon_besar_tidak_membentuk_ulang_teks_sama_sekali() {
+    fn resizing_a_large_tree_reshapes_no_text_at_all() {
         let f = Fonts::bundled_only();
         let mut tree = RenderTree::new();
-        reconcile(&mut tree, daftar_berkas(&f, 200));
+        reconcile(&mut tree, file_list(&f, 200));
         tree.layout(BoxConstraints::loose(Size::new(1280.0, 900.0)));
 
-        let sebelum = f.with(|m| m.shape_count());
+        let before = f.with(|m| m.shape_count());
         for i in 0..100 {
             // A drag of the window's right edge: a new width every frame.
             let w = 1280.0 - i as f32 * 4.0;
@@ -1034,8 +1034,8 @@ mod tests {
         }
         assert_eq!(
             f.with(|m| m.shape_count()),
-            sebelum,
-            "resize tidak boleh membentuk ulang teks yang tidak membungkus"
+            before,
+            "a resize must not reshape text that does not wrap"
         );
     }
 
@@ -1044,18 +1044,18 @@ mod tests {
     /// only difference is the number handed down. Before the measure cache
     /// stopped keying on the width, the moving case cost tens of times more.
     #[test]
-    fn biaya_layout_lebar_berubah_setara_dengan_lebar_tetap() {
+    fn layout_at_a_changing_width_costs_the_same_as_at_a_fixed_width() {
         use std::time::{Duration, Instant};
 
         let f = Fonts::bundled_only();
         let mut tree = RenderTree::new();
-        reconcile(&mut tree, daftar_berkas(&f, 200));
+        reconcile(&mut tree, file_list(&f, 200));
         tree.layout(BoxConstraints::loose(Size::new(1280.0, 900.0)));
 
-        let jalankan = |tree: &mut RenderTree, berubah: bool| -> Duration {
-            let mulai = Instant::now();
+        let run = |tree: &mut RenderTree, changed: bool| -> Duration {
+            let start = Instant::now();
             for i in 0..50 {
-                let w = if berubah {
+                let w = if changed {
                     1280.0 - (i % 50) as f32 * 4.0
                 } else {
                     1280.0
@@ -1063,66 +1063,66 @@ mod tests {
                 tree.invalidate_all();
                 tree.layout(BoxConstraints::loose(Size::new(w, 900.0)));
             }
-            mulai.elapsed()
+            start.elapsed()
         };
 
         // Warm both paths before the clock matters.
-        jalankan(&mut tree, true);
-        jalankan(&mut tree, false);
+        run(&mut tree, true);
+        run(&mut tree, false);
 
         // Best of three: the shortest run is the one least disturbed by
         // whatever else the machine was doing.
-        let tetap = (0..3)
-            .map(|_| jalankan(&mut tree, false))
+        let fixed = (0..3)
+            .map(|_| run(&mut tree, false))
             .min()
-            .expect("tiga putaran");
-        let berubah = (0..3)
-            .map(|_| jalankan(&mut tree, true))
+            .expect("three rounds");
+        let changed = (0..3)
+            .map(|_| run(&mut tree, true))
             .min()
-            .expect("tiga putaran");
+            .expect("three rounds");
 
-        let rasio = berubah.as_secs_f64() / tetap.as_secs_f64().max(1e-9);
+        let ratio = changed.as_secs_f64() / fixed.as_secs_f64().max(1e-9);
         eprintln!(
-            "layout 50 frame · 600 simpul teks — lebar tetap {:.2} ms, lebar berubah {:.2} ms (rasio {rasio:.2}x)",
-            tetap.as_secs_f64() * 1000.0,
-            berubah.as_secs_f64() * 1000.0,
+            "layout 50 frames · 600 text nodes — fixed width {:.2} ms, changing width {:.2} ms (ratio {ratio:.2}x)",
+            fixed.as_secs_f64() * 1000.0,
+            changed.as_secs_f64() * 1000.0,
         );
         assert!(
-            rasio < 4.0,
-            "lebar yang berubah tidak boleh jauh lebih mahal daripada lebar tetap: {rasio:.2}x"
+            ratio < 4.0,
+            "a changing width must not cost much more than a fixed width: {ratio:.2}x"
         );
     }
 
     /// Skipping the reshape must not skip the *wrapping*: a paragraph narrowed
     /// past its natural width still has to be broken again.
     #[test]
-    fn menyempit_di_bawah_lebar_alami_tetap_membungkus_ulang() {
+    fn shrinking_below_the_natural_width_still_rewraps() {
         let f = Fonts::bundled_only();
-        let isi = "Musuh terbesar framework GUI baru bukan rendering, melainkan teks.";
+        let content = "The biggest enemy of a new GUI framework is not rendering but text.";
         let mut tree = RenderTree::new();
-        reconcile(&mut tree, text_in(&f, isi).size(13.0));
+        reconcile(&mut tree, text_in(&f, content).size(13.0));
 
-        let tinggi = |t: &RenderTree| t.size(t.children(t.root())[0]).height;
+        let height = |t: &RenderTree| t.size(t.children(t.root())[0]).height;
         tree.layout(BoxConstraints::loose(Size::new(900.0, 400.0)));
-        let satu_baris = tinggi(&tree);
+        let one_row = height(&tree);
         tree.layout(BoxConstraints::loose(Size::new(180.0, 400.0)));
-        let membungkus = tinggi(&tree);
-        assert!(membungkus > satu_baris, "{membungkus} vs {satu_baris}");
+        let wrapping = height(&tree);
+        assert!(wrapping > one_row, "{wrapping} vs {one_row}");
 
         // …and widening it again brings the single line back.
         tree.layout(BoxConstraints::loose(Size::new(900.0, 400.0)));
-        assert_eq!(tinggi(&tree), satu_baris);
+        assert_eq!(height(&tree), one_row);
     }
 
     /// A label whose width limit changes keeps drawing the same glyphs in the
     /// same places — the reuse must be invisible in the scene, not just fast.
     #[test]
-    fn glyph_tidak_bergeser_ketika_lebar_berubah() {
+    fn glyphs_do_not_shift_when_the_width_changes() {
         let f = Fonts::bundled_only();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
-            text_in(&f, "laporan-0007.pdf").size(13.0).single_line(),
+            text_in(&f, "report-0007.pdf").size(13.0).single_line(),
         );
 
         tree.layout(BoxConstraints::loose(Size::new(900.0, 100.0)));
@@ -1135,49 +1135,49 @@ mod tests {
         assert_eq!(a.len(), b.len());
         assert_eq!(a.len(), c.len());
         for (i, (x, y)) in a.glyphs.iter().zip(b.glyphs.iter()).enumerate() {
-            assert_eq!(x.bounds, y.bounds, "glyph ke-{i} bergeser");
+            assert_eq!(x.bounds, y.bounds, "glyph {i} shifted");
         }
         for (i, (x, y)) in a.glyphs.iter().zip(c.glyphs.iter()).enumerate() {
-            assert_eq!(x.bounds, y.bounds, "glyph ke-{i} bergeser saat dipotong");
+            assert_eq!(x.bounds, y.bounds, "glyph {i} shifted when clipped");
         }
     }
 
     // -- the typography vocabulary (§2.6) ---------------------------------
 
     #[test]
-    fn font_token_membawa_empat_properti_sekaligus() {
+    fn a_font_token_carries_all_four_properties_at_once() {
         use silka_core::view::with_theme;
         use silka_theme::{Appearance, Theme};
 
         let f = Fonts::bundled_only();
         let t = Theme::cupertino(Appearance::Light);
         with_theme(t, || {
-            let v = text_in(&f, "Judul").font(FontToken::Title2);
-            let gaya = t.typography.title2;
-            assert_eq!(v.props.style.size, gaya.size);
-            assert_eq!(v.props.style.line_height, gaya.line_height);
-            assert_eq!(v.props.style.weight, FontWeight(gaya.weight));
-            assert_eq!(v.props.style.tracking, gaya.tracking);
+            let v = text_in(&f, "Title").font(FontToken::Title2);
+            let style = t.typography.title2;
+            assert_eq!(v.props.style.size, style.size);
+            assert_eq!(v.props.style.line_height, style.line_height);
+            assert_eq!(v.props.style.weight, FontWeight(style.weight));
+            assert_eq!(v.props.style.tracking, style.tracking);
         });
     }
 
     #[test]
-    fn peran_yang_sama_berukuran_beda_di_tiap_preset() {
+    fn the_same_role_has_a_different_size_in_each_preset() {
         use silka_core::view::with_theme;
         use silka_theme::{Appearance, Theme};
 
         let f = Fonts::bundled_only();
-        let ukuran = |t: Theme| with_theme(t, || text_in(&f, "x").text_xl().props.style.size);
+        let size = |t: Theme| with_theme(t, || text_in(&f, "x").text_xl().props.style.size);
         // One call site, two presets, two numbers — which is the whole point of
         // naming the role instead of the size.
         assert_ne!(
-            ukuran(Theme::cupertino(Appearance::Light)),
-            ukuran(Theme::tailwind(Appearance::Light))
+            size(Theme::cupertino(Appearance::Light)),
+            size(Theme::tailwind(Appearance::Light))
         );
     }
 
     #[test]
-    fn warna_teks_diresolusi_dari_token_bukan_dari_literal() {
+    fn text_color_is_resolved_from_a_token_not_a_literal() {
         use silka_core::view::with_theme;
         use silka_theme::{Appearance, Theme};
 

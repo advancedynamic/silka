@@ -122,9 +122,9 @@ impl ListMetrics {
         if self.count == 0 || self.extent <= 0.0 || self.viewport <= 0.0 {
             return ListRange::EMPTY;
         }
-        let atas = offset - self.header;
-        let bawah = atas + self.viewport;
-        if bawah <= 0.0 {
+        let top = offset - self.header;
+        let bottom = top + self.viewport;
+        if bottom <= 0.0 {
             // The whole viewport still sits inside the header area: no row is
             // visible, but the spare rows are built anyway so the next scroll
             // does not start from nothing.
@@ -133,20 +133,20 @@ impl ListMetrics {
                 len: overscan.min(self.count),
             };
         }
-        let terakhir_data = self.count - 1;
-        let pertama = (atas.max(0.0) / self.extent).floor() as usize;
-        let pertama = pertama.min(terakhir_data);
-        let terakhir = ((bawah / self.extent).ceil() as usize)
+        let last_data = self.count - 1;
+        let first = (top.max(0.0) / self.extent).floor() as usize;
+        let first = first.min(last_data);
+        let last = ((bottom / self.extent).ceil() as usize)
             .saturating_sub(1)
-            .min(terakhir_data);
-        let pertama = pertama.saturating_sub(overscan);
-        let terakhir = terakhir.saturating_add(overscan).min(terakhir_data);
-        if pertama > terakhir {
+            .min(last_data);
+        let first = first.saturating_sub(overscan);
+        let last = last.saturating_add(overscan).min(last_data);
+        if first > last {
             return ListRange::EMPTY;
         }
         ListRange {
-            first: pertama,
-            len: terakhir - pertama + 1,
+            first,
+            len: last - first + 1,
         }
     }
 
@@ -159,16 +159,16 @@ impl ListMetrics {
             return offset;
         }
         let index = index.min(self.count - 1);
-        let atap = if self.sticky { self.header } else { 0.0 };
-        let atas = self.row_top(index);
-        let bawah = atas + self.extent;
-        let mut hasil = offset;
-        if atas < offset + atap {
-            hasil = atas - atap;
-        } else if bawah > offset + self.viewport {
-            hasil = bawah - self.viewport;
+        let ceiling = if self.sticky { self.header } else { 0.0 };
+        let top = self.row_top(index);
+        let bottom = top + self.extent;
+        let mut result = offset;
+        if top < offset + ceiling {
+            result = top - ceiling;
+        } else if bottom > offset + self.viewport {
+            result = bottom - self.viewport;
         }
-        hasil.clamp(0.0, self.max_scroll())
+        result.clamp(0.0, self.max_scroll())
     }
 
     /// The scroll offset that puts row `index` at the top edge of the viewport.
@@ -176,8 +176,8 @@ impl ListMetrics {
         if self.count == 0 {
             return 0.0;
         }
-        let atap = if self.sticky { self.header } else { 0.0 };
-        (self.row_top(index.min(self.count - 1)) - atap).clamp(0.0, self.max_scroll())
+        let ceiling = if self.sticky { self.header } else { 0.0 };
+        (self.row_top(index.min(self.count - 1)) - ceiling).clamp(0.0, self.max_scroll())
     }
 }
 
@@ -190,7 +190,7 @@ impl ListMetrics {
 mod tests {
     use super::*;
 
-    fn metrik(count: usize, viewport: f32) -> ListMetrics {
+    fn metrics(count: usize, viewport: f32) -> ListMetrics {
         ListMetrics {
             count,
             extent: 44.0,
@@ -201,59 +201,59 @@ mod tests {
     }
 
     #[test]
-    fn jendela_sebanding_viewport_bukan_jumlah_data() {
-        let kecil = metrik(50, 440.0).visible_range(0.0, 0);
-        let raksasa = metrik(100_000, 440.0).visible_range(0.0, 0);
-        assert_eq!(kecil, raksasa, "jumlah data tidak boleh ikut menentukan");
-        assert_eq!(raksasa.len, 10);
+    fn window_is_proportional_to_the_viewport_not_the_data_count() {
+        let small = metrics(50, 440.0).visible_range(0.0, 0);
+        let giant = metrics(100_000, 440.0).visible_range(0.0, 0);
+        assert_eq!(small, giant, "the amount of data must not be a factor");
+        assert_eq!(giant.len, 10);
 
         // Even in the middle of a huge dataset, only ten rows are materialized.
-        let tengah = metrik(100_000, 440.0).visible_range(44.0 * 50_000.0, 0);
-        assert_eq!(tengah.first, 50_000);
-        assert_eq!(tengah.len, 10);
+        let center = metrics(100_000, 440.0).visible_range(44.0 * 50_000.0, 0);
+        assert_eq!(center.first, 50_000);
+        assert_eq!(center.len, 10);
     }
 
     #[test]
-    fn baris_yang_terpotong_di_kedua_tepi_ikut_dibangun() {
+    fn rows_clipped_at_both_edges_are_built_too() {
         // Scrolled by half a row: row 0 is clipped at the top and one extra row
         // appears at the bottom.
-        let r = metrik(100, 440.0).visible_range(22.0, 0);
+        let r = metrics(100, 440.0).visible_range(22.0, 0);
         assert_eq!(r.first, 0);
-        assert_eq!(r.end(), 11, "sebelas baris menyentuh viewport");
+        assert_eq!(r.end(), 11, "eleven rows touch the viewport");
     }
 
     #[test]
-    fn overscan_melebar_ke_dua_arah_dan_tetap_di_dalam_data() {
-        let m = metrik(100, 440.0);
+    fn overscan_widens_both_ways_and_stays_within_the_data() {
+        let m = metrics(100, 440.0);
         // Visible: rows 20..=29. Three spare rows on each side.
-        let tengah = m.visible_range(44.0 * 20.0, 3);
-        assert_eq!(tengah.first, 17);
-        assert_eq!(tengah.end(), 33);
+        let center = m.visible_range(44.0 * 20.0, 3);
+        assert_eq!(center.first, 17);
+        assert_eq!(center.end(), 33);
 
         // At either end the spare rows are clamped to the data bounds — no
         // negative indices and none past the end.
-        let atas = m.visible_range(0.0, 5);
-        assert_eq!(atas.first, 0);
-        let bawah = m.visible_range(m.max_scroll(), 5);
-        assert_eq!(bawah.end(), 100);
+        let top = m.visible_range(0.0, 5);
+        assert_eq!(top.first, 0);
+        let bottom = m.visible_range(m.max_scroll(), 5);
+        assert_eq!(bottom.end(), 100);
     }
 
     #[test]
-    fn daftar_kosong_dan_viewport_nol_tidak_membangun_apa_pun() {
-        assert!(metrik(0, 440.0).visible_range(0.0, 4).is_empty());
-        assert!(metrik(100, 0.0).visible_range(0.0, 4).is_empty());
-        let tanpa_tinggi = ListMetrics {
+    fn empty_list_and_zero_viewport_build_nothing() {
+        assert!(metrics(0, 440.0).visible_range(0.0, 4).is_empty());
+        assert!(metrics(100, 0.0).visible_range(0.0, 4).is_empty());
+        let without_height = ListMetrics {
             extent: 0.0,
-            ..metrik(100, 440.0)
+            ..metrics(100, 440.0)
         };
-        assert!(tanpa_tinggi.visible_range(0.0, 4).is_empty());
+        assert!(without_height.visible_range(0.0, 4).is_empty());
     }
 
     #[test]
-    fn header_menggeser_seluruh_koordinat_baris() {
+    fn header_shifts_all_row_coordinates() {
         let m = ListMetrics {
             header: 32.0,
-            ..metrik(100, 440.0)
+            ..metrics(100, 440.0)
         };
         assert_eq!(m.row_top(0), 32.0);
         assert_eq!(m.content(), 32.0 + 4400.0);
@@ -265,32 +265,28 @@ mod tests {
     }
 
     #[test]
-    fn indeks_di_koordinat_isi() {
+    fn index_at_a_content_coordinate() {
         let m = ListMetrics {
             header: 20.0,
-            ..metrik(10, 440.0)
+            ..metrics(10, 440.0)
         };
-        assert_eq!(m.index_at(10.0), None, "masih di header");
+        assert_eq!(m.index_at(10.0), None, "still in the header");
         assert_eq!(m.index_at(20.0), Some(0));
         assert_eq!(m.index_at(63.9), Some(0));
         assert_eq!(m.index_at(64.0), Some(1));
-        assert_eq!(
-            m.index_at(20.0 + 44.0 * 10.0),
-            None,
-            "melewati baris terakhir"
-        );
+        assert_eq!(m.index_at(20.0 + 44.0 * 10.0), None, "past the last row");
     }
 
     #[test]
-    fn guliran_maksimum_tidak_pernah_negatif() {
+    fn maximum_scroll_is_never_negative() {
         // Content shorter than the viewport: there is nothing to scroll.
-        assert_eq!(metrik(2, 440.0).max_scroll(), 0.0);
-        assert_eq!(metrik(100, 440.0).max_scroll(), 4400.0 - 440.0);
+        assert_eq!(metrics(2, 440.0).max_scroll(), 0.0);
+        assert_eq!(metrics(100, 440.0).max_scroll(), 4400.0 - 440.0);
     }
 
     #[test]
-    fn reveal_menggulir_sesedikit_mungkin() {
-        let m = metrik(100, 440.0);
+    fn reveal_scrolls_as_little_as_possible() {
+        let m = metrics(100, 440.0);
         // Already visible: does not move at all.
         assert_eq!(m.scroll_to_reveal(5, 0.0), 0.0);
         // Below the edge: just enough for the row to touch the bottom edge.
@@ -302,24 +298,24 @@ mod tests {
     }
 
     #[test]
-    fn reveal_menghormati_header_yang_menempel() {
+    fn reveal_respects_the_sticky_header() {
         let m = ListMetrics {
             header: 32.0,
             sticky: true,
-            ..metrik(100, 440.0)
+            ..metrics(100, 440.0)
         };
         // Row 3 is "visible" at scroll 130 only if the header does not cover it
         // — the header is sticky, so we have to scroll back.
-        let hasil = m.scroll_to_reveal(3, 130.0);
+        let result = m.scroll_to_reveal(3, 130.0);
         assert!(
-            hasil + m.header <= m.row_top(3),
-            "header menutupi baris {hasil}"
+            result + m.header <= m.row_top(3),
+            "the header covers row {result}"
         );
     }
 
     #[test]
-    fn scroll_to_item_menempatkan_baris_di_tepi_atas() {
-        let m = metrik(100, 440.0);
+    fn scroll_to_item_puts_the_row_at_the_top_edge() {
+        let m = metrics(100, 440.0);
         assert_eq!(m.scroll_to_item(0), 0.0);
         assert_eq!(m.scroll_to_item(10), 440.0);
         // The last row cannot sit at the top edge: the scroll bottoms out.

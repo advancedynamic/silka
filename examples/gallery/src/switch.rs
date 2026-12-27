@@ -30,21 +30,21 @@ use silka_theme::Theme;
 use silka_widgets::{active_fonts, switch, switch_only, text};
 
 /// The page title.
-pub const JUDUL: &str = "Switch";
+pub const TITLE: &str = "Switch";
 /// The parent switch's name: turning it on turns everything below it off.
-pub const MODE_PESAWAT: &str = "Aeroplane mode";
+pub const AIRPLANE_MODE: &str = "Aeroplane mode";
 /// The name of each radio switch.
 pub const RADIO: [&str; 3] = ["Wi-Fi", "Bluetooth", "Mobile data"];
 /// The name of the switch deliberately disabled in the off state.
-pub const MATI: &str = "Not available on this plan";
+pub const OFF: &str = "Not available on this plan";
 /// The name of the switch deliberately disabled in the on state.
-pub const TERKUNCI: &str = "Always on";
+pub const LOCKED: &str = "Always on";
 /// The name of the switch with no visible label (its a11y name still
 /// exists).
-pub const TANPA_LABEL: &str = "Sync the first row";
+pub const NO_LABEL: &str = "Sync the first row";
 
 /// How many radios are on — used by the summary row **and** by the tests.
-pub fn menyala(radio: &[bool]) -> usize {
+pub fn lit(radio: &[bool]) -> usize {
     radio.iter().filter(|v| **v).count()
 }
 
@@ -54,7 +54,7 @@ pub fn menyala(radio: &[bool]) -> usize {
 /// The title and the description are read in the root scope; **the switch
 /// values are not**, so a single tap rebuilds one component rather than the
 /// page (§2.5).
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
@@ -63,17 +63,17 @@ pub fn halaman(cx: &BuildCtx) -> View {
     let radio = use_signal(|| [true, false, true]);
 
     column([
-        crate::kepala::pembuka(
+        crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "Do not just click it — press the thumb and drag. It follows the \
                  finger 1:1, the colour flips exactly as it passes the middle, \
                  and on release the finger's velocity is handed to the spring \
                  rather than thrown away.",
         ),
-        kelompok(radio),
-        mati(&t),
+        group(radio),
+        off(&t),
     ])
     .spacing(t.space(4.0))
     .main(MainAlign::Start)
@@ -86,37 +86,37 @@ pub fn halaman(cx: &BuildCtx) -> View {
 ///
 /// This is the only place the values are read, and therefore the only scope
 /// marked dirty when a switch is flipped.
-fn kelompok(radio: Signal<[bool; RADIO.len()]>) -> View {
-    component("sakelar", move |cx| {
+fn group(radio: Signal<[bool; RADIO.len()]>) -> View {
+    component("toggle", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let nilai = radio.get();
+        let value = radio.get();
         // Airplane mode is **derived** from the data, like a parent checkbox:
         // on means every radio is off.
-        let pesawat = menyala(&nilai) == 0;
+        let airplane = lit(&value) == 0;
 
-        let mut anak: Vec<View> = Vec::with_capacity(RADIO.len() + 2);
-        anak.push(
-            switch(MODE_PESAWAT)
-                .key("pesawat")
-                .on(pesawat)
+        let mut child: Vec<View> = Vec::with_capacity(RADIO.len() + 2);
+        child.push(
+            switch(AIRPLANE_MODE)
+                .key("airplane")
+                .on(airplane)
                 // Turned on = every radio off; turned off = they all come
                 // back.
-                .on_change(move |nyala| radio.set([!nyala; RADIO.len()]))
+                .on_change(move |lit_up| radio.set([!lit_up; RADIO.len()]))
                 .into(),
         );
         for (i, label) in RADIO.into_iter().enumerate() {
-            anak.push(
+            child.push(
                 switch(label)
                     .key(label)
-                    .on(nilai[i])
+                    .on(value[i])
                     .on_change(move |v| {
-                        radio.update(|semua| semua[i] = v);
+                        radio.update(|all| all[i] = v);
                     })
                     .into(),
             );
         }
-        anak.push(
-            text(ringkasan(&nilai))
+        child.push(
+            text(summary(&value))
                 .size(t.typography.body_size)
                 .color(t.color.secondary_label)
                 .single_line()
@@ -124,15 +124,15 @@ fn kelompok(radio: Signal<[bool; RADIO.len()]>) -> View {
         );
 
         // No gap: each row is already as tall as its hit target.
-        column(anak).cross(CrossAlign::Start).into()
+        column(child).cross(CrossAlign::Start).into()
     })
 }
 
 /// The summary sentence that changes along with it — proof that the values
 /// really are owned by the application, not squirreled away inside the
 /// control.
-pub fn ringkasan(radio: &[bool]) -> String {
-    match menyala(radio) {
+pub fn summary(radio: &[bool]) -> String {
+    match lit(radio) {
         0 => "All radios are off.".to_string(),
         n => format!("{n} of {} radios are on.", radio.len()),
     }
@@ -142,11 +142,11 @@ pub fn ringkasan(radio: &[bool]) -> String {
 ///
 /// All three remain in the accessibility tree: a disabled control is
 /// **announced** as dimmed, not hidden (§3.8).
-fn mati(t: &Theme) -> View {
+fn off(t: &Theme) -> View {
     row([
-        View::from(switch(MATI).disabled(true)),
-        View::from(switch(TERKUNCI).on(true).disabled(true)),
-        View::from(switch_only().label(TANPA_LABEL).on(true)),
+        View::from(switch(OFF).disabled(true)),
+        View::from(switch(LOCKED).on(true).disabled(true)),
+        View::from(switch_only().label(NO_LABEL).on(true)),
     ])
     .spacing(t.space(6.0))
     .cross(CrossAlign::Center)
@@ -170,44 +170,42 @@ mod tests {
     const FRAME: Duration = Duration::from_micros(8_333);
 
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
     /// A node's rectangle **according to the accessibility tree** — the tests
     /// touch exactly where a screen reader announces.
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn keadaan(ui: &AppRuntime, label: &str) -> AccessToggled {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("{}", pohon.dump()))
+    fn state(ui: &AppRuntime, label: &str) -> AccessToggled {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("{}", tree.dump()))
             .node
             .toggled
-            .unwrap_or_else(|| panic!("{label} tidak menyebut keadaannya"))
+            .unwrap_or_else(|| panic!("{label} does not state its state"))
     }
 
     /// Pump frames until every spring stops (at most 2 simulated seconds).
-    fn sampai_diam(ui: &mut AppRuntime) {
-        let mut jam = Instant::now();
+    fn until_idle(ui: &mut AppRuntime) {
+        let mut clock = Instant::now();
         for _ in 0..600 {
             ui.frame();
-            jam += FRAME;
-            if ui.animate_at(jam, silka_widgets::advance).is_empty() && ui.is_idle() {
+            clock += FRAME;
+            if ui.animate_at(clock, silka_widgets::advance).is_empty() && ui.is_idle() {
                 return;
             }
         }
-        panic!("halaman tidak pernah berhenti bergerak");
+        panic!("the page never stops moving");
     }
 
     /// One full tap at point `p`.
-    fn ketuk(ui: &mut AppRuntime, p: Point) {
+    fn tap(ui: &mut AppRuntime, p: Point) {
         for e in [
             PointerEvent::new(PointerPhase::Move, p, Duration::ZERO),
             PointerEvent::new(PointerPhase::Down, p, Duration::from_millis(8))
@@ -220,126 +218,123 @@ mod tests {
     }
 
     #[test]
-    fn ringkasan_ikut_data() {
-        assert_eq!(menyala(&[true, false, true]), 2);
-        assert_eq!(ringkasan(&[false, false, false]), "All radios are off.");
-        assert_eq!(ringkasan(&[true, false, true]), "2 of 3 radios are on.");
+    fn summary_follows_the_data() {
+        assert_eq!(lit(&[true, false, true]), 2);
+        assert_eq!(summary(&[false, false, false]), "All radios are off.");
+        assert_eq!(summary(&[true, false, true]), "2 of 3 radios are on.");
     }
 
     #[test]
-    fn halaman_menampilkan_semua_sakelar_dengan_peran_yang_benar() {
+    fn the_page_shows_every_switch_with_the_right_role() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
-        let mut nama: Vec<&str> = vec![MODE_PESAWAT, MATI, TERKUNCI, TANPA_LABEL];
-        nama.extend(RADIO);
-        for label in nama {
-            let e = pohon
+        let tree = ui.access_tree();
+        let mut name: Vec<&str> = vec![AIRPLANE_MODE, OFF, LOCKED, NO_LABEL];
+        name.extend(RADIO);
+        for label in name {
+            let e = tree
                 .find_label(label)
-                .unwrap_or_else(|| panic!("{label} hilang:\n{}", pohon.dump()));
+                .unwrap_or_else(|| panic!("{label} is missing:\n{}", tree.dump()));
             assert_eq!(e.node.role, AccessRole::Switch, "{label}");
-            assert!(
-                e.node.toggled.is_some(),
-                "{label} harus menyebut keadaannya"
-            );
+            assert!(e.node.toggled.is_some(), "{label} must state its state");
             assert!(
                 e.bounds.size.height >= silka_widgets::MIN_HIT_TARGET,
-                "hit target {label} cuma {:?}",
+                "the {label} hit target is only {:?}",
                 e.bounds.size
             );
         }
 
         // Disabled ones are still announced, but promise no actions at all.
-        let dimmed = pohon.find_label(MATI).unwrap();
+        let dimmed = tree.find_label(OFF).unwrap();
         assert!(dimmed.node.disabled);
         assert!(dimmed.node.actions.is_empty());
-        let hidup = pohon.find_label(RADIO[0]).unwrap();
-        assert!(hidup.node.actions.contains(AccessActions::CLICK));
-        assert!(hidup.node.actions.contains(AccessActions::FOCUS));
+        let alive = tree.find_label(RADIO[0]).unwrap();
+        assert!(alive.node.actions.contains(AccessActions::CLICK));
+        assert!(alive.node.actions.contains(AccessActions::FOCUS));
     }
 
     #[test]
-    fn ketukan_membalik_nilai_dan_ringkasannya_ikut() {
+    fn a_tap_flips_the_value_and_the_summary_follows() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
-        sampai_diam(&mut ui);
-        assert_eq!(keadaan(&ui, RADIO[0]), AccessToggled::On);
-        assert_eq!(keadaan(&ui, RADIO[1]), AccessToggled::Off);
+        until_idle(&mut ui);
+        assert_eq!(state(&ui, RADIO[0]), AccessToggled::On);
+        assert_eq!(state(&ui, RADIO[1]), AccessToggled::Off);
 
-        let p = kotak(&ui, RADIO[1]).center();
-        ketuk(&mut ui, p);
-        assert!(!ui.is_idle(), "ketukan menjadwalkan tepat satu frame");
-        sampai_diam(&mut ui);
-        assert_eq!(keadaan(&ui, RADIO[1]), AccessToggled::On);
+        let p = bounds(&ui, RADIO[1]).center();
+        tap(&mut ui, p);
+        assert!(!ui.is_idle(), "a tap schedules exactly one frame");
+        until_idle(&mut ui);
+        assert_eq!(state(&ui, RADIO[1]), AccessToggled::On);
 
         // The summary is built from the same data — if it follows, the values
         // really are owned by the application.
-        let pohon = ui.access_tree();
+        let tree = ui.access_tree();
         assert!(
-            pohon.find_label(&ringkasan(&[true, true, true])).is_some(),
+            tree.find_label(&summary(&[true, true, true])).is_some(),
             "{}",
-            pohon.dump()
+            tree.dump()
         );
     }
 
     #[test]
-    fn mode_pesawat_mematikan_semuanya_lalu_mengembalikannya() {
+    fn airplane_mode_turns_everything_off_and_then_restores_it() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        sampai_diam(&mut ui);
-        assert_eq!(keadaan(&ui, MODE_PESAWAT), AccessToggled::Off);
+        until_idle(&mut ui);
+        assert_eq!(state(&ui, AIRPLANE_MODE), AccessToggled::Off);
 
-        let p = kotak(&ui, MODE_PESAWAT).center();
-        ketuk(&mut ui, p);
-        sampai_diam(&mut ui);
-        assert_eq!(keadaan(&ui, MODE_PESAWAT), AccessToggled::On);
+        let p = bounds(&ui, AIRPLANE_MODE).center();
+        tap(&mut ui, p);
+        until_idle(&mut ui);
+        assert_eq!(state(&ui, AIRPLANE_MODE), AccessToggled::On);
         for label in RADIO {
-            assert_eq!(keadaan(&ui, label), AccessToggled::Off, "{label}");
+            assert_eq!(state(&ui, label), AccessToggled::Off, "{label}");
         }
 
-        let p = kotak(&ui, MODE_PESAWAT).center();
-        ketuk(&mut ui, p);
-        sampai_diam(&mut ui);
+        let p = bounds(&ui, AIRPLANE_MODE).center();
+        tap(&mut ui, p);
+        until_idle(&mut ui);
         for label in RADIO {
-            assert_eq!(keadaan(&ui, label), AccessToggled::On, "{label}");
+            assert_eq!(state(&ui, label), AccessToggled::On, "{label}");
         }
     }
 
     #[test]
-    fn seretan_menyalakan_tanpa_satu_pun_klik() {
+    fn a_drag_turns_it_on_without_a_single_click() {
         let mut ui = ui(Theme::tailwind(Appearance::Dark));
-        sampai_diam(&mut ui);
-        assert_eq!(keadaan(&ui, RADIO[1]), AccessToggled::Off);
+        until_idle(&mut ui);
+        assert_eq!(state(&ui, RADIO[1]), AccessToggled::Off);
 
-        let b = kotak(&ui, RADIO[1]);
+        let b = bounds(&ui, RADIO[1]);
         let y = b.center().y;
-        let awal = Point::new(b.min_x() + 8.0, y);
+        let initial = Point::new(b.min_x() + 8.0, y);
         ui.dispatch(&Event::Pointer(
-            PointerEvent::new(PointerPhase::Down, awal, Duration::ZERO)
+            PointerEvent::new(PointerPhase::Down, initial, Duration::ZERO)
                 .button(PointerButton::Primary),
         ));
         for i in 1..=4 {
             ui.dispatch(&Event::Pointer(PointerEvent::new(
                 PointerPhase::Move,
-                Point::new(awal.x + 10.0 * i as f32, y),
+                Point::new(initial.x + 10.0 * i as f32, y),
                 Duration::from_millis(8 * i),
             )));
         }
         ui.dispatch(&Event::Pointer(
             PointerEvent::new(
                 PointerPhase::Up,
-                Point::new(awal.x + 40.0, y),
+                Point::new(initial.x + 40.0, y),
                 Duration::from_millis(40),
             )
             .button(PointerButton::Primary),
         ));
-        sampai_diam(&mut ui);
-        assert_eq!(keadaan(&ui, RADIO[1]), AccessToggled::On);
+        until_idle(&mut ui);
+        assert_eq!(state(&ui, RADIO[1]), AccessToggled::On);
     }
 
     #[test]
-    fn keyboard_bisa_mengubah_sakelar_tanpa_mouse() {
+    fn the_keyboard_can_change_a_switch_without_a_mouse() {
         let mut ui = ui(Theme::tailwind(Appearance::Light));
-        sampai_diam(&mut ui);
+        until_idle(&mut ui);
 
         // Tab lands on the first switch; Space flips it.
         ui.dispatch(&Event::Key(KeyEvent::pressed(
@@ -350,8 +345,8 @@ mod tests {
             KeyCode::Named(NamedKey::Space),
             Duration::from_millis(20),
         )));
-        sampai_diam(&mut ui);
-        assert_eq!(keadaan(&ui, MODE_PESAWAT), AccessToggled::On);
+        until_idle(&mut ui);
+        assert_eq!(state(&ui, AIRPLANE_MODE), AccessToggled::On);
 
         // The left arrow **sets** it off; pressing twice yields the same.
         for _ in 0..2 {
@@ -359,47 +354,47 @@ mod tests {
                 KeyCode::Named(NamedKey::ArrowLeft),
                 Duration::from_millis(40),
             )));
-            sampai_diam(&mut ui);
+            until_idle(&mut ui);
         }
-        assert_eq!(keadaan(&ui, MODE_PESAWAT), AccessToggled::Off);
+        assert_eq!(state(&ui, AIRPLANE_MODE), AccessToggled::Off);
     }
 
     #[test]
-    fn transisi_berjalan_beberapa_frame_lalu_aplikasi_kembali_idle() {
+    fn the_transition_runs_for_a_few_frames_and_the_app_goes_idle_again() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        sampai_diam(&mut ui);
+        until_idle(&mut ui);
 
-        let p = kotak(&ui, RADIO[1]).center();
-        ketuk(&mut ui, p);
+        let p = bounds(&ui, RADIO[1]).center();
+        tap(&mut ui, p);
         ui.frame();
 
         // The thumb does not jump: it takes several animation frames to
         // arrive.
-        let mut jam = Instant::now();
+        let mut clock = Instant::now();
         let mut frame = 0;
         while frame < 600 {
-            jam += FRAME;
-            let dirty = ui.animate_at(jam, silka_widgets::advance);
+            clock += FRAME;
+            let dirty = ui.animate_at(clock, silka_widgets::advance);
             ui.frame();
             frame += 1;
             if dirty.is_empty() && ui.is_idle() {
                 break;
             }
         }
-        assert!(frame > 3, "transisinya melompat, cuma {frame} frame");
-        assert!(ui.is_idle(), "spring yang sudah settle harus melepas GPU");
+        assert!(frame > 3, "the transition jumped, only {frame} frames");
+        assert!(ui.is_idle(), "a settled spring must release the GPU");
     }
 
     #[test]
-    fn warna_selalu_datang_dari_token_di_kedua_preset() {
+    fn colors_always_come_from_tokens_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let mut ui = ui(t);
-                sampai_diam(&mut ui);
+                until_idle(&mut ui);
                 assert_eq!(ui.scene().clear_color(), t.color.background);
 
-                let latar: Vec<_> = ui
+                let background: Vec<_> = ui
                     .scene()
                     .commands()
                     .iter()
@@ -411,11 +406,11 @@ mod tests {
                 // An on track uses `accent`, an off one `separator`, the thumb
                 // `on_accent` — no other color is born at the page layer.
                 assert!(
-                    latar.contains(&t.color.accent),
-                    "{preset:?} {appearance:?}: tidak ada lintasan menyala"
+                    background.contains(&t.color.accent),
+                    "{preset:?} {appearance:?}: there is no track that is on"
                 );
-                assert!(latar.contains(&t.color.on_accent), "{preset:?}");
-                assert!(latar.contains(&t.color.separator), "{preset:?}");
+                assert!(background.contains(&t.color.on_accent), "{preset:?}");
+                assert!(background.contains(&t.color.separator), "{preset:?}");
             }
         }
     }

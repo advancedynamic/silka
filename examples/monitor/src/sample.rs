@@ -318,20 +318,20 @@ mod tests {
     }
 
     #[test]
-    fn ring_membuang_yang_terlama_bukan_yang_terbaru() {
+    fn the_ring_drops_the_oldest_not_the_newest() {
         let mut h = History::new(3);
         for i in 0..5 {
             h.push(&sample(i as f64, i as f32, &[i as f32], 1_000 + i as u64));
         }
         assert_eq!(h.len(), 3);
         let at: Vec<f64> = h.points().map(|p| p.at).collect();
-        assert_eq!(at, vec![2.0, 3.0, 4.0], "yang tersisa harus yang terbaru");
+        assert_eq!(at, vec![2.0, 3.0, 4.0], "what remains must be the newest");
         assert_eq!(h.core(0), vec![2.0, 3.0, 4.0]);
         assert_eq!(h.latest().unwrap().at, 4.0);
     }
 
     #[test]
-    fn kapasitas_nol_tidak_pernah_terjadi() {
+    fn a_capacity_of_zero_never_happens() {
         // A capacity of zero would make `pop_front` on an empty ring the
         // steady state, and every chart downstream would draw nothing forever.
         let mut h = History::new(0);
@@ -341,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn jumlah_inti_berubah_mengatur_ulang_cincin_per_inti() {
+    fn a_changed_core_count_resets_the_per_core_rings() {
         let mut h = History::new(4);
         h.push(&sample(0.0, 10.0, &[10.0, 20.0], 1));
         assert_eq!(h.core_count(), 2);
@@ -358,7 +358,7 @@ mod tests {
     }
 
     #[test]
-    fn memori_nol_total_tidak_menghasilkan_nan() {
+    fn a_memory_total_of_zero_does_not_produce_nan() {
         let mut s = sample(0.0, 0.0, &[], 0);
         s.memory_total = 0;
         assert_eq!(s.memory_fraction(), 0.0);
@@ -367,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn pecahan_memori_terkunci_di_nol_sampai_satu() {
+    fn the_memory_fraction_is_clamped_between_zero_and_one() {
         // A platform that reports more used than installed exists — a Linux
         // container reading the host's totals is the usual way — and a
         // progress bar wider than its track is not an acceptable answer.
@@ -377,14 +377,14 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_menambah_urutan_dan_tidak_mengubah_yang_lama() {
+    fn a_snapshot_raises_the_sequence_and_leaves_the_old_one_unchanged() {
         let a = Snapshot::new();
         let b = a.pushed(sample(0.0, 1.0, &[1.0], 100));
         let c = b.pushed(sample(1.0, 2.0, &[2.0], 200));
         assert_eq!(a.sequence, 0);
         assert!(
             a.history.is_empty(),
-            "snapshot lama tidak boleh ikut berubah"
+            "the old snapshot must not change along"
         );
         assert_eq!(b.sequence, 1);
         assert_eq!(c.sequence, 2);
@@ -416,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_bawaan_adalah_pemakaian_cpu_terbesar_dulu() {
+    fn the_default_order_is_highest_cpu_usage_first() {
         let mut r = rows();
         sort_rows(&mut r, ProcessSort::Cpu, true);
         assert_eq!(r[0].name, "rustc");
@@ -427,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn nilai_seri_selalu_dipatahkan_oleh_pid_supaya_tabel_tidak_bergoyang() {
+    fn ties_are_always_broken_by_pid_so_the_table_does_not_jitter() {
         // The failure this guards: forty idle processes all reporting 0.0, and
         // an unstable comparator reshuffling them sixty times a second.
         let mut a = rows();
@@ -437,11 +437,11 @@ mod tests {
         sort_rows(&mut b, ProcessSort::Cpu, true);
         let pids_a: Vec<u32> = a.iter().map(|r| r.pid).collect();
         let pids_b: Vec<u32> = b.iter().map(|r| r.pid).collect();
-        assert_eq!(pids_a, pids_b, "urutan bergantung pada urutan masukan");
+        assert_eq!(pids_a, pids_b, "the order depends on the input order");
     }
 
     #[test]
-    fn urut_nama_mengabaikan_besar_kecil_huruf() {
+    fn sorting_by_name_ignores_letter_case() {
         let mut r = rows();
         sort_rows(&mut r, ProcessSort::Name, false);
         let names: Vec<&str> = r.iter().map(|r| r.name.as_str()).collect();
@@ -449,17 +449,17 @@ mod tests {
     }
 
     #[test]
-    fn urut_memori_menaik_dan_menurun_saling_membalik() {
-        let mut naik = rows();
-        let mut turun = rows();
-        sort_rows(&mut naik, ProcessSort::Memory, false);
-        sort_rows(&mut turun, ProcessSort::Memory, true);
-        naik.reverse();
-        assert_eq!(naik, turun);
+    fn ascending_and_descending_memory_order_are_reverses_of_each_other() {
+        let mut up = rows();
+        let mut down = rows();
+        sort_rows(&mut up, ProcessSort::Memory, false);
+        sort_rows(&mut down, ProcessSort::Memory, true);
+        up.reverse();
+        assert_eq!(up, down);
     }
 
     #[test]
-    fn kolom_tabel_dan_kunci_urut_tidak_bisa_bergeser() {
+    fn table_columns_and_sort_keys_cannot_drift_apart() {
         // The discriminants **are** the table's column indices, and that is
         // the whole mapping: if the two ever drift apart, clicking a heading
         // silently sorts by something else.

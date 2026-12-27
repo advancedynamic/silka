@@ -223,7 +223,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menolak_panjang_buffer_yang_salah() {
+    fn rejects_a_wrong_buffer_length() {
         let e = Image::new(2, 2, vec![0; 15]).unwrap_err();
         assert_eq!(
             e,
@@ -239,13 +239,13 @@ mod tests {
     }
 
     #[test]
-    fn piksel_dibaca_baris_demi_baris() {
+    fn pixels_are_read_row_by_row() {
         let img = Image::new(
             2,
             2,
             vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
         )
-        .expect("gambar 2x2");
+        .expect("2x2 image");
         assert_eq!(img.pixel(0, 0), [1, 2, 3, 4]);
         assert_eq!(img.pixel(1, 0), [5, 6, 7, 8]);
         assert_eq!(img.pixel(0, 1), [9, 10, 11, 12]);
@@ -253,13 +253,13 @@ mod tests {
     }
 
     #[test]
-    fn di_luar_batas_terbaca_transparan_bukan_panik() {
+    fn out_of_bounds_reads_transparent_instead_of_panicking() {
         let img = Image::filled(1, 1, [255, 0, 0, 255]);
         assert_eq!(img.pixel(9, 9), [0, 0, 0, 0]);
     }
 
     #[test]
-    fn set_piksel_dan_hitungan_opak() {
+    fn set_pixel_and_opaque_count() {
         let mut img = Image::filled(2, 2, [0, 0, 0, 0]);
         assert_eq!(img.opaque_pixels(), 0);
         img.set_pixel(1, 1, [10, 20, 30, 255]);
@@ -269,7 +269,7 @@ mod tests {
     }
 
     #[test]
-    fn debug_tidak_mencetak_isi_buffer() {
+    fn debug_does_not_print_the_buffer_content() {
         let img = Image::filled(4, 4, [7, 7, 7, 255]);
         let s = format!("{img:?}");
         assert!(s.contains("bytes: 64"), "{s}");

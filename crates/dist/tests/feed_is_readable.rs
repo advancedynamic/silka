@@ -55,7 +55,7 @@ fn document() -> (String, String) {
         Some(path) => {
             let path = PathBuf::from(path);
             let text = std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("tidak bisa membaca {}: {error}", path.display()));
+                .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
             (path.display().to_string(), text)
         }
         None => (String::from("<inline>"), INLINE.to_string()),
@@ -63,33 +63,33 @@ fn document() -> (String, String) {
 }
 
 #[test]
-fn feed_yang_dihasilkan_pipeline_terbaca() {
+fn the_feed_the_pipeline_produces_is_readable() {
     let (source, text) = document();
     let feed = Feed::parse(&text)
-        .unwrap_or_else(|error| panic!("feed di {source} tidak terbaca: {error}"));
+        .unwrap_or_else(|error| panic!("the feed at {source} is unreadable: {error}"));
 
     assert!(
         !feed.app().is_empty(),
-        "feed di {source} tidak menyebut aplikasinya"
+        "the feed at {source} does not name its application"
     );
     assert!(
         !feed.channel().is_empty(),
-        "feed di {source} tidak menyebut kanalnya"
+        "the feed at {source} does not name its channel"
     );
     assert!(
         !feed.releases().is_empty(),
-        "feed di {source} tidak berisi satu rilis pun"
+        "the feed at {source} does not contain a single release"
     );
 
-    let newest = feed.latest().expect("sudah dipastikan tidak kosong");
+    let newest = feed.latest().expect("already checked to be non-empty");
     assert!(
         !newest.artifacts().is_empty(),
-        "rilis {} tidak punya artefak: tidak ada yang bisa diunduh siapa pun",
+        "release {} has no artifacts: there is nothing anyone can download",
         newest.version()
     );
 
     println!(
-        "{source}: {} kanal {}, {} rilis, terbaru {} dengan {} artefak",
+        "{source}: {} channel {}, {} releases, newest {} with {} artifacts",
         feed.app(),
         feed.channel(),
         feed.releases().len(),
@@ -99,16 +99,19 @@ fn feed_yang_dihasilkan_pipeline_terbaca() {
 }
 
 #[test]
-fn rilis_terbaru_menawarkan_diri_ke_instalasi_yang_lebih_tua() {
+fn the_latest_release_offers_itself_to_older_installs() {
     let (source, text) = document();
-    let feed = Feed::parse(&text).expect("feed harus terbaca");
-    let newest = feed.latest().expect("feed harus punya rilis");
+    let feed = Feed::parse(&text).expect("the feed must be readable");
+    let newest = feed.latest().expect("the feed must have a release");
 
     if newest.rollout() == 0 && !newest.is_mandatory() {
         // A release published at 0% reaches nobody by design — that is how a bad
         // release is paused. Asserting reachability here would turn a deliberate
         // pause into a red release job.
-        println!("{source}: rilis {} masih di rollout 0%", newest.version());
+        println!(
+            "{source}: release {} is still at 0% rollout",
+            newest.version()
+        );
         return;
     }
 
@@ -128,10 +131,10 @@ fn rilis_terbaru_menawarkan_diri_ke_instalasi_yang_lebih_tua() {
             .bucket(0);
 
         let offer = choose(&feed, &install)
-            .unwrap_or_else(|error| panic!("feed di {source} ditolak: {error}"))
+            .unwrap_or_else(|error| panic!("the feed at {source} was rejected: {error}"))
             .unwrap_or_else(|| {
                 panic!(
-                    "feed di {source} tidak menawarkan apa pun ke {host}, padahal ia menerbitkan {}",
+                    "the feed at {source} offers nothing to {host}, although it publishes {}",
                     artifact.platform()
                 )
             });
@@ -139,32 +142,32 @@ fn rilis_terbaru_menawarkan_diri_ke_instalasi_yang_lebih_tua() {
         assert_eq!(
             offer.version(),
             newest.version(),
-            "instalasi kosong harus selalu ditawari rilis terbaru"
+            "an empty installation must always be offered the newest release"
         );
         assert!(
             !offer.url().is_empty(),
-            "artefak {} tidak punya URL",
+            "artifact {} has no URL",
             artifact.platform()
         );
     }
 }
 
 #[test]
-fn setiap_artefak_punya_ukuran_dan_digest_yang_masuk_akal() {
+fn every_artifact_has_a_plausible_size_and_digest() {
     let (source, text) = document();
-    let feed = Feed::parse(&text).expect("feed harus terbaca");
+    let feed = Feed::parse(&text).expect("the feed must be readable");
 
     for release in feed.releases() {
         for artifact in release.artifacts() {
             assert!(
                 artifact.size() > 0,
-                "{source}: artefak {} pada {} berukuran nol",
+                "{source}: artifact {} in {} has size zero",
                 artifact.platform(),
                 release.version()
             );
             assert!(
                 artifact.url().starts_with("https://"),
-                "{source}: artefak {} pada {} tidak diunduh lewat HTTPS: {}",
+                "{source}: artifact {} in {} is not downloaded over HTTPS: {}",
                 artifact.platform(),
                 release.version(),
                 artifact.url()
@@ -175,7 +178,7 @@ fn setiap_artefak_punya_ukuran_dan_digest_yang_masuk_akal() {
             assert_ne!(
                 artifact.sha256().to_string(),
                 "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-                "{source}: artefak {} pada {} punya digest berkas kosong",
+                "{source}: artifact {} in {} has the digest of an empty file",
                 artifact.platform(),
                 release.version()
             );

@@ -719,60 +719,60 @@ mod tests {
 
     fn square(size: u32) -> IconMask {
         // A 24-unit viewBox with an 8..16 square in the middle.
-        rasterize_path("M8 8 H16 V16 H8 Z", 24.0, size, FillRule::NonZero).expect("terparse")
+        rasterize_path("M8 8 H16 V16 H8 Z", 24.0, size, FillRule::NonZero).expect("parsed")
     }
 
     #[test]
-    fn kotak_terisi_di_dalam_kosong_di_luar() {
+    fn the_box_is_filled_inside_and_empty_outside() {
         let m = square(24);
-        assert_eq!(m.pixel(12, 12), 255, "tengah harus penuh");
-        assert_eq!(m.pixel(2, 2), 0, "luar harus kosong");
+        assert_eq!(m.pixel(12, 12), 255, "the middle must be full");
+        assert_eq!(m.pixel(2, 2), 0, "the outside must be empty");
         assert_eq!(m.pixel(21, 21), 0);
         assert_eq!(m.alpha().len(), 24 * 24);
     }
 
     #[test]
-    fn tepi_dianti_alias_bukan_tangga() {
+    fn edges_are_antialiased_not_stair_stepped() {
         // A diagonal is the case that separates a real rasteriser from a
         // nearest-neighbour one: some pixels must be partially covered.
         let m = rasterize_path("M0 0 L24 24 L0 24 Z", 24.0, 24, FillRule::NonZero).unwrap();
-        let sebagian = m.alpha().iter().filter(|a| **a > 0 && **a < 255).count();
-        assert!(sebagian > 8, "hanya {sebagian} piksel separuh");
+        let partial = m.alpha().iter().filter(|a| **a > 0 && **a < 255).count();
+        assert!(partial > 8, "only {partial} partial pixels");
     }
 
     #[test]
-    fn ukuran_target_menentukan_resolusi_bukan_viewbox() {
+    fn target_size_sets_the_resolution_not_the_viewbox() {
         // The same icon at 1x and 2x: same shape, twice the pixels.
-        let kecil = square(16);
-        let besar = square(32);
-        assert_eq!((kecil.width(), kecil.height()), (16, 16));
-        assert_eq!((besar.width(), besar.height()), (32, 32));
+        let small = square(16);
+        let large = square(32);
+        assert_eq!((small.width(), small.height()), (16, 16));
+        assert_eq!((large.width(), large.height()), (32, 32));
         // The middle is inside in both.
-        assert_eq!(kecil.pixel(8, 8), 255);
-        assert_eq!(besar.pixel(16, 16), 255);
+        assert_eq!(small.pixel(8, 8), 255);
+        assert_eq!(large.pixel(16, 16), 255);
     }
 
     #[test]
-    fn perintah_relatif_sama_dengan_absolut() {
-        let absolut = rasterize_path("M4 4 H20 V20 H4 Z", 24.0, 24, FillRule::NonZero).unwrap();
-        let relatif = rasterize_path("m4 4 h16 v16 h-16 z", 24.0, 24, FillRule::NonZero).unwrap();
-        assert_eq!(absolut.alpha(), relatif.alpha());
+    fn relative_commands_equal_absolute_ones() {
+        let absolute = rasterize_path("M4 4 H20 V20 H4 Z", 24.0, 24, FillRule::NonZero).unwrap();
+        let relative = rasterize_path("m4 4 h16 v16 h-16 z", 24.0, 24, FillRule::NonZero).unwrap();
+        assert_eq!(absolute.alpha(), relative.alpha());
     }
 
     #[test]
-    fn pasangan_koordinat_berulang_setelah_m_berarti_l() {
+    fn repeated_coordinate_pairs_after_m_mean_l() {
         // The SVG rule that trips naive parsers: after `M` a second pair is a
         // line, not another move.
-        let implisit = rasterize_path("M2 2 22 2 22 22 2 22 Z", 24.0, 24, FillRule::NonZero);
-        let eksplisit = rasterize_path("M2 2 L22 2 L22 22 L2 22 Z", 24.0, 24, FillRule::NonZero);
+        let implicit = rasterize_path("M2 2 22 2 22 22 2 22 Z", 24.0, 24, FillRule::NonZero);
+        let explicit = rasterize_path("M2 2 L22 2 L22 22 L2 22 Z", 24.0, 24, FillRule::NonZero);
         assert_eq!(
-            implisit.map(|m| m.alpha().to_vec()),
-            eksplisit.map(|m| m.alpha().to_vec())
+            implicit.map(|m| m.alpha().to_vec()),
+            explicit.map(|m| m.alpha().to_vec())
         );
     }
 
     #[test]
-    fn kurva_kubik_menghasilkan_bentuk_membulat() {
+    fn a_cubic_curve_produces_a_rounded_shape() {
         // A quarter disc: the corner opposite the curve must be empty while the
         // interior is full — proof the curve was flattened, not skipped.
         let m = rasterize_path(
@@ -782,12 +782,16 @@ mod tests {
             FillRule::NonZero,
         )
         .unwrap();
-        assert_eq!(m.pixel(40, 40), 255, "sisi lurus harus terisi");
-        assert_eq!(m.pixel(2, 2), 0, "sudut di luar kurva harus kosong");
+        assert_eq!(m.pixel(40, 40), 255, "the straight side must be filled");
+        assert_eq!(
+            m.pixel(2, 2),
+            0,
+            "the corner outside the curve must be empty"
+        );
     }
 
     #[test]
-    fn kurva_kuadratik_dan_halus_diterima() {
+    fn quadratic_and_smooth_curves_are_accepted() {
         assert!(rasterize_path("M0 24 Q0 0 24 0 Z", 24.0, 24, FillRule::NonZero).is_some());
         assert!(rasterize_path("M0 24 Q0 12 12 12 T24 0 Z", 24.0, 24, FillRule::NonZero).is_some());
         assert!(rasterize_path(
@@ -800,25 +804,25 @@ mod tests {
     }
 
     #[test]
-    fn even_odd_meninggalkan_lubang() {
+    fn even_odd_leaves_a_hole() {
         // Two nested squares wound the same way: only even-odd punches a hole,
         // which is precisely why the rule is a parameter.
         let d = "M0 0 H24 V24 H0 Z M6 6 H18 V18 H6 Z";
         let nonzero = rasterize_path(d, 24.0, 24, FillRule::NonZero).unwrap();
         let evenodd = rasterize_path(d, 24.0, 24, FillRule::EvenOdd).unwrap();
         assert_eq!(nonzero.pixel(12, 12), 255);
-        assert_eq!(evenodd.pixel(12, 12), 0, "harus berlubang");
+        assert_eq!(evenodd.pixel(12, 12), 0, "must have a hole");
         // The outer ring is filled either way.
         assert_eq!(evenodd.pixel(2, 12), 255);
     }
 
     #[test]
-    fn busur_ditolak_bukan_digambar_salah() {
+    fn an_arc_is_rejected_not_drawn_wrong() {
         assert!(rasterize_path("M0 0 A5 5 0 0 1 10 10 Z", 24.0, 24, FillRule::NonZero).is_none());
     }
 
     #[test]
-    fn masukan_ngawur_ditolak() {
+    fn garbage_input_is_rejected() {
         assert!(rasterize_path("", 24.0, 24, FillRule::NonZero).is_none());
         assert!(rasterize_path("4 4 8 8", 24.0, 24, FillRule::NonZero).is_none());
         assert!(rasterize_path("M0 0 X9", 24.0, 24, FillRule::NonZero).is_none());
@@ -830,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn angka_padat_terbaca() {
+    fn packed_numbers_are_read() {
         let mut s = Scanner::new("4-4.5.5.5e1,+2 1e");
         assert_eq!(s.number(), Some(4.0));
         assert_eq!(s.number(), Some(-4.5));
@@ -844,14 +848,14 @@ mod tests {
     }
 
     #[test]
-    fn mask_di_luar_batas_nol() {
+    fn mask_out_of_bounds_is_zero() {
         let m = square(8);
         assert_eq!(m.pixel(8, 0), 0);
         assert_eq!(m.pixel(0, 8), 0);
     }
 
     #[test]
-    fn span_menambahkan_cakupan_sebagian() {
+    fn span_adds_partial_coverage() {
         let mut row = vec![0.0f32; 4];
         add_span(&mut row, 0.5, 2.25, 1.0);
         assert!((row[0] - 0.5).abs() < 1e-5);
@@ -864,14 +868,14 @@ mod tests {
     }
 
     #[test]
-    fn atlas_menerima_jalur_svg_langsung() {
+    fn the_atlas_accepts_an_svg_path_directly() {
         let mut atlas = ImageAtlas::new();
         let id = atlas
             .insert_svg_path("M4 4 H20 V20 H4 Z", 24.0, 32)
-            .expect("masuk atlas");
+            .expect("goes into the atlas");
         use crate::image::ImageSource;
-        let letak = atlas.placement(id).expect("punya letak");
-        assert_eq!((letak.width, letak.height), (32, 32));
+        let placed_at = atlas.placement(id).expect("has a placement");
+        assert_eq!((placed_at.width, placed_at.height), (32, 32));
         assert!(atlas
             .insert_svg_path("M0 0 A1 1 0 0 1 2 2", 24.0, 32)
             .is_none());
@@ -882,31 +886,31 @@ mod tests {
     /// about that is an error the caller can see. So the negative-Y grid has to
     /// be carried, not assumed away.
     #[test]
-    fn kisi_y_negatif_tidak_menghasilkan_mask_kosong() {
+    fn a_negative_y_grid_does_not_produce_an_empty_mask() {
         // A real Material Symbols path (`remove`, the minus sign).
         const MINUS: &str =
             "M200-440q-17 0-28.5-11.5T160-480q0-17 11.5-28.5T200-520h560q17 0 28.5 11.5T800-480q0 \
              17-11.5 28.5T760-440H200Z";
         const GRID: ViewBox = ViewBox::new(0.0, -960.0, 960.0);
 
-        let benar = rasterize_path_in(MINUS, GRID, 48, FillRule::NonZero).expect("terbaca");
+        let correct = rasterize_path_in(MINUS, GRID, 48, FillRule::NonZero).expect("readable");
         // The bar crosses the middle of the canvas.
-        assert!(benar.pixel(24, 24) > 200, "tengah harus terisi");
+        assert!(correct.pixel(24, 24) > 200, "the middle must be filled");
         assert!(
-            benar.alpha().iter().any(|&a| a > 0),
-            "mask tidak boleh kosong"
+            correct.alpha().iter().any(|&a| a > 0),
+            "the mask must not be empty"
         );
 
         // Same path, origin thrown away: parses fine, and is entirely blank.
-        let salah = rasterize_path(MINUS, 960.0, 48, FillRule::NonZero).expect("tetap terbaca");
+        let wrong = rasterize_path(MINUS, 960.0, 48, FillRule::NonZero).expect("still readable");
         assert!(
-            salah.alpha().iter().all(|&a| a == 0),
-            "tanpa origin, ikon senyap-kosong — inilah yang dicegah ViewBox"
+            wrong.alpha().iter().all(|&a| a == 0),
+            "without the origin the icon is silently empty — this is what ViewBox prevents"
         );
     }
 
     #[test]
-    fn view_box_menolak_sisi_tak_masuk_akal() {
+    fn view_box_rejects_nonsensical_sides() {
         assert!(rasterize_path_in(
             "M4 4 H20 V20 H4 Z",
             ViewBox::square(0.0),

@@ -781,7 +781,7 @@ mod tests {
                 "silka-crash-{name}-{}-{stamp}-{unique}",
                 std::process::id()
             ));
-            fs::create_dir_all(&root).expect("direktori sementara harus bisa dibuat");
+            fs::create_dir_all(&root).expect("the temporary directory must be creatable");
             Scratch { root }
         }
     }
@@ -810,7 +810,7 @@ mod tests {
     // -- the report --------------------------------------------------------
 
     #[test]
-    fn laporan_membawa_fakta_build_dan_paniknya() {
+    fn the_report_carries_the_build_facts_and_the_panic() {
         let report = CrashReport::from_panic(&context(), &panic_report());
         assert_eq!(report.app_id(), "dev.silka.dashboard");
         assert_eq!(report.version(), &Version::new(1, 4, 0));
@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn stempel_waktu_terisi() {
+    fn timestamp_is_filled() {
         let report = CrashReport::from_panic(&context(), &panic_report());
         // Any plausible clock is past 2020; the check is that the field is not
         // left at zero, not that the clock is right.
@@ -834,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn jalur_simbol_dari_platform_versi_dan_build() {
+    fn the_symbol_path_comes_from_platform_version_and_build() {
         let report = CrashReport::from_panic(&context(), &panic_report());
         assert_eq!(report.symbol_path(), "macos-aarch64/1.4.0/9e75a29");
 
@@ -843,12 +843,12 @@ mod tests {
         assert_eq!(
             report.symbol_path(),
             "linux-x86_64/1.0.0/unknown",
-            "build yang tidak distempel adalah sinyalnya sendiri"
+            "an unstamped build is its own signal"
         );
     }
 
     #[test]
-    fn display_ringkas_untuk_log() {
+    fn display_is_compact_for_logs() {
         let line = CrashReport::from_panic(&context(), &panic_report()).to_string();
         assert!(line.contains("dev.silka.dashboard"));
         assert!(line.contains("1.4.0"));
@@ -857,14 +857,15 @@ mod tests {
     }
 
     #[test]
-    fn json_bolak_balik() {
+    fn json_round_trip() {
         let report = CrashReport::from_panic(&context(), &panic_report());
-        let value = Json::parse(&report.to_json().to_string()).expect("dokumen sendiri terbaca");
+        let value =
+            Json::parse(&report.to_json().to_string()).expect("its own document is readable");
         assert_eq!(CrashReport::from_json(&value).unwrap(), report);
     }
 
     #[test]
-    fn json_bolak_balik_tanpa_bidang_opsional() {
+    fn json_round_trips_without_optional_fields() {
         let bare = CrashContext::new("app", Version::new(1, 0, 0));
         let panic = PanicReport::new("event", "bang", None);
         let report = CrashReport::from_panic(&bare, &panic);
@@ -876,19 +877,19 @@ mod tests {
     }
 
     #[test]
-    fn pesan_panik_berisi_kutip_tetap_utuh() {
+    fn a_panic_message_with_quotes_stays_intact() {
         // The reason the writer escapes: a panic message is arbitrary text and
         // lands in the middle of the document.
-        let hostile = PanicReport::new("frame", "gagal: \"a\", \"app\": \"lain\"\n", None);
+        let hostile = PanicReport::new("frame", "failed: \"a\", \"app\": \"other\"\n", None);
         let report = CrashReport::from_panic(&context(), &hostile);
-        let value = Json::parse(&report.to_json().to_string()).expect("harus tetap JSON sah");
+        let value = Json::parse(&report.to_json().to_string()).expect("must still be valid JSON");
         let read = CrashReport::from_json(&value).unwrap();
-        assert_eq!(read.message(), "gagal: \"a\", \"app\": \"lain\"\n");
+        assert_eq!(read.message(), "failed: \"a\", \"app\": \"other\"\n");
         assert_eq!(read.app_id(), "dev.silka.dashboard");
     }
 
     #[test]
-    fn laporan_rusak_ditolak_dengan_nama_bidangnya() {
+    fn a_broken_report_is_rejected_naming_its_field() {
         let value = Json::parse(r#"{"report": 1, "app": "a"}"#).unwrap();
         assert!(matches!(
             CrashReport::from_json(&value),
@@ -917,8 +918,8 @@ mod tests {
     // -- the directory -----------------------------------------------------
 
     #[test]
-    fn menulis_lalu_membaca_kembali() {
-        let scratch = Scratch::new("tulis");
+    fn writes_then_reads_back() {
+        let scratch = Scratch::new("write");
         let report = CrashReport::from_panic(&context(), &panic_report());
         let path = report.write_into(&scratch.root).unwrap();
         assert!(path.exists());
@@ -930,17 +931,17 @@ mod tests {
     }
 
     #[test]
-    fn direktori_yang_belum_ada_bukan_galat() {
-        let scratch = Scratch::new("belum");
-        let missing = scratch.root.join("belum-pernah-crash");
+    fn a_directory_that_does_not_exist_yet_is_not_an_error() {
+        let scratch = Scratch::new("not-yet");
+        let missing = scratch.root.join("never-crashed-yet");
         assert!(read_all(&missing).unwrap().is_empty());
         assert_eq!(prune(&missing, 3).unwrap(), 0);
         assert_eq!(clear_all(&missing).unwrap(), 0);
     }
 
     #[test]
-    fn menulis_membuat_direktorinya_sendiri() {
-        let scratch = Scratch::new("buat");
+    fn writing_creates_its_own_directory() {
+        let scratch = Scratch::new("create");
         let directory = scratch.root.join("crashes");
         CrashReport::from_panic(&context(), &panic_report())
             .write_into(&directory)
@@ -949,8 +950,8 @@ mod tests {
     }
 
     #[test]
-    fn dua_laporan_di_detik_yang_sama_tidak_saling_menimpa() {
-        let scratch = Scratch::new("tabrakan");
+    fn two_reports_in_the_same_second_do_not_overwrite_each_other() {
+        let scratch = Scratch::new("collision");
         let report = CrashReport::from_panic(&context(), &panic_report());
         let first = report.write_into(&scratch.root).unwrap();
         let second = report.write_into(&scratch.root).unwrap();
@@ -959,31 +960,31 @@ mod tests {
     }
 
     #[test]
-    fn berkas_rusak_dilewati_bukan_menutupi_yang_lain() {
-        let scratch = Scratch::new("rusak");
+    fn a_broken_file_is_skipped_without_hiding_the_others() {
+        let scratch = Scratch::new("broken");
         let report = CrashReport::from_panic(&context(), &panic_report());
         report.write_into(&scratch.root).unwrap();
-        fs::write(scratch.root.join("crash-0-0-0.json"), "{ setengah").unwrap();
+        fs::write(scratch.root.join("crash-0-0-0.json"), "{ half").unwrap();
 
         assert_eq!(
             read_all(&scratch.root).unwrap().len(),
             1,
-            "satu berkas rusak tidak boleh menyembunyikan yang sehat"
+            "one broken file must not hide the healthy ones"
         );
         assert_eq!(unreadable(&scratch.root).unwrap(), 1);
     }
 
     #[test]
-    fn berkas_asing_diabaikan() {
-        let scratch = Scratch::new("asing");
-        fs::write(scratch.root.join("catatan.txt"), "bukan laporan").unwrap();
-        fs::write(scratch.root.join("crash-lama.log"), "bukan laporan").unwrap();
+    fn foreign_files_are_ignored() {
+        let scratch = Scratch::new("foreign");
+        fs::write(scratch.root.join("notes.txt"), "not a report").unwrap();
+        fs::write(scratch.root.join("crash-old.log"), "not a report").unwrap();
         assert!(read_all(&scratch.root).unwrap().is_empty());
         assert_eq!(unreadable(&scratch.root).unwrap(), 0);
     }
 
     #[test]
-    fn prune_menyisakan_yang_terbaru() {
+    fn prune_keeps_the_newest() {
         let scratch = Scratch::new("prune");
         let report = CrashReport::from_panic(&context(), &panic_report());
         let mut written = Vec::new();
@@ -1003,8 +1004,8 @@ mod tests {
     }
 
     #[test]
-    fn prune_di_bawah_batas_tidak_menghapus_apa_pun() {
-        let scratch = Scratch::new("prune-kecil");
+    fn prune_below_the_limit_deletes_nothing() {
+        let scratch = Scratch::new("prune-small");
         CrashReport::from_panic(&context(), &panic_report())
             .write_into(&scratch.root)
             .unwrap();
@@ -1013,8 +1014,8 @@ mod tests {
     }
 
     #[test]
-    fn clear_all_mengosongkan() {
-        let scratch = Scratch::new("kosongkan");
+    fn clear_all_empties() {
+        let scratch = Scratch::new("clear");
         let report = CrashReport::from_panic(&context(), &panic_report());
         report.write_into(&scratch.root).unwrap();
         report.write_into(&scratch.root).unwrap();
@@ -1026,24 +1027,24 @@ mod tests {
 
     #[cfg(not(all(feature = "minidump", any(target_os = "macos", target_os = "windows"))))]
     #[test]
-    fn minidump_menolak_dengan_menyebut_apa_yang_ditunggu() {
+    fn minidump_refuses_by_naming_what_it_is_waiting_for() {
         let scratch = Scratch::new("minidump");
-        let error = write_minidump(&scratch.root).expect_err("tidak ada backend");
+        let error = write_minidump(&scratch.root).expect_err("there is no backend");
         assert!(matches!(error, MinidumpError::Unsupported { .. }));
         assert!(
             error.to_string().contains("minidump-writer"),
-            "galat harus menyebut API yang ditunggu: {error}"
+            "the error must name the API it is waiting for: {error}"
         );
     }
 
     #[cfg(all(feature = "minidump", any(target_os = "macos", target_os = "windows")))]
     #[test]
-    fn minidump_sungguhan_punya_header_mdmp() {
+    fn a_real_minidump_has_the_mdmp_header() {
         let scratch = Scratch::new("minidump");
-        let path = write_minidump(&scratch.root).expect("dump proses ini harus bisa ditulis");
+        let path = write_minidump(&scratch.root).expect("a dump of this process must be writable");
         assert_eq!(path.extension().and_then(|e| e.to_str()), Some("dmp"));
         let bytes = fs::read(&path).unwrap();
-        assert!(bytes.len() > 32, "dump terlalu kecil: {}", bytes.len());
+        assert!(bytes.len() > 32, "the dump is too small: {}", bytes.len());
         assert_eq!(&bytes[..4], b"MDMP");
         // Written on its own, it still gets cleaned up with the reports.
         assert_eq!(clear_all(&scratch.root).unwrap(), 0);
@@ -1052,8 +1053,8 @@ mod tests {
 
     #[cfg(all(feature = "minidump", any(target_os = "macos", target_os = "windows")))]
     #[test]
-    fn dump_dan_laporan_sepasang_dan_dipangkas_bersama() {
-        let scratch = Scratch::new("pasangan");
+    fn dump_and_report_are_a_pair_and_are_pruned_together() {
+        let scratch = Scratch::new("pair");
         let report = CrashReport::from_panic(&context(), &panic_report());
         let json = report.write_into(&scratch.root).unwrap();
         assert!(minidump_for(&json).is_none());
@@ -1072,12 +1073,12 @@ mod tests {
     }
 
     #[test]
-    fn dump_ke_direktori_yang_tak_bisa_dibuat_gagal_tanpa_panik() {
-        let scratch = Scratch::new("buruk");
-        let blocker = scratch.root.join("berkas");
+    fn a_dump_into_an_uncreatable_directory_fails_without_panicking() {
+        let scratch = Scratch::new("bad");
+        let blocker = scratch.root.join("file");
         fs::write(&blocker, b"x").unwrap();
         // A file where the directory should be.
-        let error = write_minidump(&blocker.join("dalam")).expect_err("harus gagal");
+        let error = write_minidump(&blocker.join("inner")).expect_err("must fail");
         assert!(matches!(
             error,
             MinidumpError::Failed { .. } | MinidumpError::Unsupported { .. }
@@ -1087,23 +1088,23 @@ mod tests {
     // -- wiring ------------------------------------------------------------
 
     #[test]
-    fn reporter_terpasang_menulis_saat_panik() {
+    fn an_installed_reporter_writes_on_panic() {
         let scratch = Scratch::new("hook");
         silka_core::recover::install_hook();
         report_to_directory(context(), scratch.root.clone());
 
-        let _ = silka_core::recover::catch("uji-crash", || panic!("bang dari uji"));
+        let _ = silka_core::recover::catch("test-crash", || panic!("bang from the test"));
 
         let all = read_all(&scratch.root).unwrap();
-        assert!(!all.is_empty(), "hook harus menulis satu laporan");
+        assert!(!all.is_empty(), "the hook must write one report");
         assert!(all
             .iter()
-            .any(|(_, report)| report.message().contains("bang dari uji")));
+            .any(|(_, report)| report.message().contains("bang from the test")));
         // …and, where a backend exists, the dump beside it.
         if crate::minidump::AVAILABLE {
             assert!(
                 all.iter().any(|(path, _)| minidump_for(path).is_some()),
-                "hook harus menulis dump sepasang dengan laporannya"
+                "the hook must write a dump paired with its report"
             );
         }
     }

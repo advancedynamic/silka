@@ -17,7 +17,7 @@
 //!   accumulates ten thousand 64-point bitmaps in the atlas; at four kilobytes
 //!   each that is forty megabytes, which is survivable but not free. The atlas
 //!   has no LRU yet (it is on the framework's own debt list in
-//!   `catatan/STATUS.md`), and a cache that evicted by dropping handles the
+//!   `notes/STATUS.md`), and a cache that evicted by dropping handles the
 //!   atlas still holds would leak rather than help.
 //! - **No EXIF rotation.** A phone photograph taken sideways shows sideways.
 //!   Reading the orientation tag means an EXIF parser, and this example already
@@ -193,7 +193,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ukuran_menjaga_rasio_dan_tidak_pernah_memperbesar() {
+    fn sizing_keeps_the_aspect_ratio_and_never_enlarges() {
         assert_eq!(fit(4000, 3000, 64), (64, 48));
         assert_eq!(fit(3000, 4000, 64), (48, 64));
         assert_eq!(fit(64, 64, 64), (64, 64));
@@ -208,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn cache_menolak_dekode_kedua_untuk_berkas_yang_sama() {
+    fn the_cache_refuses_a_second_decode_of_the_same_file() {
         // Otherwise a row rebuilt on every scroll frame starts a decode on
         // every scroll frame.
         let thumbs = Thumbs::new();
@@ -224,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn dekode_yang_gagal_tidak_dicoba_selamanya() {
+    fn a_failed_decode_is_not_retried_forever() {
         let thumbs = Thumbs::new();
         let images = Images::new();
         let path = Path::new("/tmp/broken.png");
@@ -236,7 +236,7 @@ mod tests {
     }
 
     #[test]
-    fn dekode_yang_berhasil_masuk_ke_atlas() {
+    fn a_successful_decode_goes_into_the_atlas() {
         let thumbs = Thumbs::new();
         let images = Images::new();
         let path = Path::new("/tmp/ok.png");
@@ -258,14 +258,14 @@ mod tests {
     }
 
     #[test]
-    fn berkas_yang_tidak_ada_dilaporkan_bukan_panik() {
-        let missing = std::env::temp_dir().join("silka-files-bukan-gambar-sama-sekali.png");
+    fn a_missing_file_is_reported_without_panic() {
+        let missing = std::env::temp_dir().join("silka-files-not-an-image-at-all.png");
         let _ = std::fs::remove_file(&missing);
         assert!(decode(&missing, 64).is_err());
     }
 
     #[test]
-    fn png_sungguhan_didekode_dan_diperkecil() {
+    fn a_real_png_is_decoded_and_scaled_down() {
         // A real PNG, written by the encoder in `silka-testing`… except that
         // this crate does not depend on it, so the file is built here: a 4x2
         // image encoded by the `image` crate itself and read back through the
@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn berkas_yang_bukan_gambar_ditolak_bukan_dipaksa() {
+    fn a_file_that_is_not_an_image_is_rejected_not_forced() {
         // Sixteen bytes with a `.png` name. The decoder says no, and the row
         // gets an icon — rather than an exception on the UI thread.
         let dir = std::env::temp_dir().join("silka-files-not-a-png");

@@ -27,18 +27,18 @@
 //! use silka_widgets::overlay::{place, Placement, PhysicalSide, Side};
 //!
 //! // A button hugging the bottom edge: a popover "below" does not fit…
-//! let layar = Rect::new(0.0, 0.0, 400.0, 300.0);
-//! let tombol = Rect::new(100.0, 270.0, 80.0, 24.0);
-//! let hasil = place(
+//! let screen = Rect::new(0.0, 0.0, 400.0, 300.0);
+//! let button = Rect::new(100.0, 270.0, 80.0, 24.0);
+//! let result = place(
 //!     Size::new(200.0, 120.0),
-//!     tombol,
-//!     layar,
+//!     button,
+//!     screen,
 //!     Placement::anchored(Side::Bottom).gap(8.0),
 //!     TextDirection::Ltr,
 //! );
 //! // …so it flips above the anchor all by itself.
-//! assert_eq!(hasil.side, PhysicalSide::Top);
-//! assert!(hasil.flipped);
+//! assert_eq!(result.side, PhysicalSide::Top);
+//! assert!(result.flipped);
 //! ```
 
 use silka_core::tree::{TextDirection, SPACING_UNIT};
@@ -312,19 +312,19 @@ impl Placed {
     /// `distance` comes from [`Placement::default_travel`] or from a spacing
     /// token the caller picked; no number is born here.
     pub fn enter_offset(self, distance: f32, progress: f32) -> Point {
-        let sisa = distance * (1.0 - progress.clamp(0.0, 1.0));
-        if sisa == 0.0 {
+        let remaining = distance * (1.0 - progress.clamp(0.0, 1.0));
+        if remaining == 0.0 {
             return Point::ZERO;
         }
-        let keluar = matches!(self.mode, PlacementMode::Edge);
-        let arah = match self.side {
+        let leaving = matches!(self.mode, PlacementMode::Edge);
+        let direction = match self.side {
             PhysicalSide::Top => Point::new(0.0, 1.0),
             PhysicalSide::Bottom => Point::new(0.0, -1.0),
             PhysicalSide::Left => Point::new(1.0, 0.0),
             PhysicalSide::Right => Point::new(-1.0, 0.0),
         };
-        let tanda = if keluar { -sisa } else { sisa };
-        Point::new(arah.x * tanda, arah.y * tanda)
+        let mark = if leaving { -remaining } else { remaining };
+        Point::new(direction.x * mark, direction.y * mark)
     }
 }
 
@@ -384,22 +384,22 @@ pub fn place(
     direction: TextDirection,
 ) -> Placed {
     match placement.mode {
-        PlacementMode::Center => pusat(panel, bounds, placement),
-        PlacementMode::Edge => tepi(panel, bounds, placement, direction),
-        PlacementMode::Anchored => tertambat(panel, anchor, bounds, placement, direction),
+        PlacementMode::Center => middle(panel, bounds, placement),
+        PlacementMode::Edge => edge(panel, bounds, placement, direction),
+        PlacementMode::Anchored => anchored(panel, anchor, bounds, placement, direction),
     }
 }
 
-fn pusat(panel: Size, bounds: Rect, placement: Placement) -> Placed {
-    let tengah = bounds.center();
-    let x = jepit(
-        tengah.x - panel.width * 0.5,
+fn middle(panel: Size, bounds: Rect, placement: Placement) -> Placed {
+    let center = bounds.center();
+    let x = pinch(
+        center.x - panel.width * 0.5,
         bounds.min_x(),
         bounds.max_x(),
         panel.width,
     );
-    let y = jepit(
-        tengah.y - panel.height * 0.5,
+    let y = pinch(
+        center.y - panel.height * 0.5,
         bounds.min_y(),
         bounds.max_y(),
         panel.height,
@@ -414,71 +414,71 @@ fn pusat(panel: Size, bounds: Rect, placement: Placement) -> Placed {
     }
 }
 
-fn tepi(panel: Size, bounds: Rect, placement: Placement, direction: TextDirection) -> Placed {
-    let sisi = placement.side.resolve(direction);
+fn edge(panel: Size, bounds: Rect, placement: Placement, direction: TextDirection) -> Placed {
+    let side = placement.side.resolve(direction);
     let m = placement.gap;
-    let utama = match sisi {
+    let main_axis = match side {
         PhysicalSide::Top => bounds.min_y() + m,
         PhysicalSide::Bottom => bounds.max_y() - m - panel.height,
         PhysicalSide::Left => bounds.min_x() + m,
         PhysicalSide::Right => bounds.max_x() - m - panel.width,
     };
-    let (silang_min, silang_max, panel_silang) = if sisi.is_vertical() {
+    let (cross_min, cross_max, panel_cross) = if side.is_vertical() {
         (bounds.min_x(), bounds.max_x(), panel.width)
     } else {
         (bounds.min_y(), bounds.max_y(), panel.height)
     };
-    let align = perataan_efektif(placement.align, sisi, direction);
-    let silang = match align {
-        Align::Start => silang_min + m,
-        Align::Center => (silang_min + silang_max) * 0.5 - panel_silang * 0.5,
-        Align::End => silang_max - m - panel_silang,
+    let align = effective_alignment(placement.align, side, direction);
+    let cross = match align {
+        Align::Start => cross_min + m,
+        Align::Center => (cross_min + cross_max) * 0.5 - panel_cross * 0.5,
+        Align::End => cross_max - m - panel_cross,
     };
-    rakit(panel, bounds, placement, sisi, utama, silang, false, 0.0)
+    assemble(panel, bounds, placement, side, main_axis, cross, false, 0.0)
 }
 
-fn tertambat(
+fn anchored(
     panel: Size,
     anchor: Rect,
     bounds: Rect,
     placement: Placement,
     direction: TextDirection,
 ) -> Placed {
-    let diminta = placement.side.resolve(direction);
-    let utama_di = |s: PhysicalSide| match s {
+    let requested = placement.side.resolve(direction);
+    let main_at = |s: PhysicalSide| match s {
         PhysicalSide::Top => anchor.min_y() - placement.gap - panel.height,
         PhysicalSide::Bottom => anchor.max_y() + placement.gap,
         PhysicalSide::Left => anchor.min_x() - placement.gap - panel.width,
         PhysicalSide::Right => anchor.max_x() + placement.gap,
     };
-    let muat = |s: PhysicalSide| match s {
-        PhysicalSide::Top => utama_di(s) >= bounds.min_y(),
-        PhysicalSide::Bottom => utama_di(s) + panel.height <= bounds.max_y(),
-        PhysicalSide::Left => utama_di(s) >= bounds.min_x(),
-        PhysicalSide::Right => utama_di(s) + panel.width <= bounds.max_x(),
+    let load = |s: PhysicalSide| match s {
+        PhysicalSide::Top => main_at(s) >= bounds.min_y(),
+        PhysicalSide::Bottom => main_at(s) + panel.height <= bounds.max_y(),
+        PhysicalSide::Left => main_at(s) >= bounds.min_x(),
+        PhysicalSide::Right => main_at(s) + panel.width <= bounds.max_x(),
     };
     // The free space beyond the anchor on that side — the tiebreaker when
     // neither side fits.
-    let ruang = |s: PhysicalSide| match s {
+    let space = |s: PhysicalSide| match s {
         PhysicalSide::Top => anchor.min_y() - bounds.min_y(),
         PhysicalSide::Bottom => bounds.max_y() - anchor.max_y(),
         PhysicalSide::Left => anchor.min_x() - bounds.min_x(),
         PhysicalSide::Right => bounds.max_x() - anchor.max_x(),
     };
 
-    let sisi = if placement.flip && !muat(diminta) {
-        let lawan = diminta.opposite();
-        if muat(lawan) || ruang(lawan) > ruang(diminta) {
-            lawan
+    let side = if placement.flip && !load(requested) {
+        let opposite = requested.opposite();
+        if load(opposite) || space(opposite) > space(requested) {
+            opposite
         } else {
-            diminta
+            requested
         }
     } else {
-        diminta
+        requested
     };
-    let flipped = sisi != diminta;
+    let flipped = side != requested;
 
-    let (silang_min, silang_max, anchor_min, anchor_max, panel_silang) = if sisi.is_vertical() {
+    let (cross_min, cross_max, anchor_min, anchor_max, panel_cross) = if side.is_vertical() {
         (
             bounds.min_x(),
             bounds.max_x(),
@@ -495,26 +495,26 @@ fn tertambat(
             panel.height,
         )
     };
-    let align = perataan_efektif(placement.align, sisi, direction);
-    let silang = match align {
+    let align = effective_alignment(placement.align, side, direction);
+    let cross = match align {
         Align::Start => anchor_min,
-        Align::Center => (anchor_min + anchor_max) * 0.5 - panel_silang * 0.5,
-        Align::End => anchor_max - panel_silang,
+        Align::Center => (anchor_min + anchor_max) * 0.5 - panel_cross * 0.5,
+        Align::End => anchor_max - panel_cross,
     };
-    let silang_akhir = if placement.shift {
-        jepit(silang, silang_min, silang_max, panel_silang)
+    let cross_end = if placement.shift {
+        pinch(cross, cross_min, cross_max, panel_cross)
     } else {
-        silang
+        cross
     };
-    rakit(
+    assemble(
         panel,
         bounds,
         placement,
-        sisi,
-        utama_di(sisi),
-        silang_akhir,
+        side,
+        main_at(side),
+        cross_end,
         flipped,
-        silang_akhir - silang,
+        cross_end - cross,
     )
 }
 
@@ -524,36 +524,36 @@ fn tertambat(
 /// governs the cross axis (alignment against the anchor), whereas keeping the
 /// panel on screen is a safety net that must not be switchable.
 #[allow(clippy::too_many_arguments)]
-fn rakit(
+fn assemble(
     panel: Size,
     bounds: Rect,
     placement: Placement,
-    sisi: PhysicalSide,
-    utama: f32,
-    silang: f32,
+    side: PhysicalSide,
+    main_axis: f32,
+    cross: f32,
     flipped: bool,
     shifted: f32,
 ) -> Placed {
-    let (utama_min, utama_max, panel_utama) = if sisi.is_vertical() {
+    let (main_min, main_max, panel_main) = if side.is_vertical() {
         (bounds.min_y(), bounds.max_y(), panel.height)
     } else {
         (bounds.min_x(), bounds.max_x(), panel.width)
     };
-    let utama = jepit(utama, utama_min, utama_max, panel_utama);
-    let (silang_min, silang_max, panel_silang) = if sisi.is_vertical() {
+    let main_axis = pinch(main_axis, main_min, main_max, panel_main);
+    let (cross_min, cross_max, panel_cross) = if side.is_vertical() {
         (bounds.min_x(), bounds.max_x(), panel.width)
     } else {
         (bounds.min_y(), bounds.max_y(), panel.height)
     };
-    let silang = jepit(silang, silang_min, silang_max, panel_silang);
-    let origin = if sisi.is_vertical() {
-        Point::new(silang, utama)
+    let cross = pinch(cross, cross_min, cross_max, panel_cross);
+    let origin = if side.is_vertical() {
+        Point::new(cross, main_axis)
     } else {
-        Point::new(utama, silang)
+        Point::new(main_axis, cross)
     };
     Placed {
         origin,
-        side: sisi,
+        side,
         mode: placement.mode,
         flipped,
         shifted,
@@ -564,8 +564,8 @@ fn rakit(
 ///
 /// Only vertical sides get mirrored: their cross axis is horizontal, and
 /// horizontal is the only axis that has a reading direction (§9.8).
-fn perataan_efektif(align: Align, sisi: PhysicalSide, direction: TextDirection) -> Align {
-    if sisi.is_vertical() && direction.is_rtl() {
+fn effective_alignment(align: Align, side: PhysicalSide, direction: TextDirection) -> Align {
+    if side.is_vertical() && direction.is_rtl() {
         align.mirrored()
     } else {
         align
@@ -573,15 +573,15 @@ fn perataan_efektif(align: Align, sisi: PhysicalSide, direction: TextDirection) 
 }
 
 /// Clamp `v` to `[min, max - size]`; if it does not fit, pin it to `min`.
-fn jepit(v: f32, min: f32, max: f32, size: f32) -> f32 {
+fn pinch(v: f32, min: f32, max: f32, size: f32) -> f32 {
     if !v.is_finite() {
         return min;
     }
-    let batas = max - size;
-    if batas <= min {
+    let limit = max - size;
+    if limit <= min {
         min
     } else {
-        v.clamp(min, batas)
+        v.clamp(min, limit)
     }
 }
 
@@ -589,120 +589,120 @@ fn jepit(v: f32, min: f32, max: f32, size: f32) -> f32 {
 mod tests {
     use super::*;
 
-    const LAYAR: Rect = Rect::new(0.0, 0.0, 400.0, 300.0);
+    const SCREEN: Rect = Rect::new(0.0, 0.0, 400.0, 300.0);
 
-    fn di_bawah() -> Placement {
+    fn below() -> Placement {
         Placement::anchored(Side::Bottom).gap(8.0)
     }
 
     #[test]
-    fn tertambat_di_bawah_saat_muat() {
+    fn anchored_below_when_it_fits() {
         let anchor = Rect::new(100.0, 50.0, 80.0, 24.0);
-        let hasil = place(
+        let result = place(
             Size::new(200.0, 120.0),
             anchor,
-            LAYAR,
-            di_bawah(),
+            SCREEN,
+            below(),
             TextDirection::Ltr,
         );
-        assert_eq!(hasil.side, PhysicalSide::Bottom);
-        assert!(!hasil.flipped);
+        assert_eq!(result.side, PhysicalSide::Bottom);
+        assert!(!result.flipped);
         // 50 + 24 + gap 8 = 82; centered on the anchor: 140 - 100 = 40.
-        assert_eq!(hasil.origin, Point::new(40.0, 82.0));
+        assert_eq!(result.origin, Point::new(40.0, 82.0));
     }
 
     #[test]
-    fn auto_flip_saat_sisi_yang_diminta_tidak_muat() {
+    fn auto_flip_when_the_requested_side_does_not_fit() {
         let anchor = Rect::new(100.0, 270.0, 80.0, 24.0);
-        let hasil = place(
+        let result = place(
             Size::new(200.0, 120.0),
             anchor,
-            LAYAR,
-            di_bawah(),
+            SCREEN,
+            below(),
             TextDirection::Ltr,
         );
-        assert_eq!(hasil.side, PhysicalSide::Top);
-        assert!(hasil.flipped);
+        assert_eq!(result.side, PhysicalSide::Top);
+        assert!(result.flipped);
         // 270 - 8 - 120 = 142.
-        assert_eq!(hasil.origin.y, 142.0);
+        assert_eq!(result.origin.y, 142.0);
     }
 
     #[test]
-    fn flip_bisa_dimatikan() {
+    fn flip_can_be_disabled() {
         let anchor = Rect::new(100.0, 270.0, 80.0, 24.0);
-        let hasil = place(
+        let result = place(
             Size::new(200.0, 120.0),
             anchor,
-            LAYAR,
-            di_bawah().flip(false),
+            SCREEN,
+            below().flip(false),
             TextDirection::Ltr,
         );
-        assert_eq!(hasil.side, PhysicalSide::Bottom);
-        assert!(!hasil.flipped);
+        assert_eq!(result.side, PhysicalSide::Bottom);
+        assert!(!result.flipped);
         // Still clamped onto the screen even with flipping turned off.
-        assert_eq!(hasil.origin.y, 180.0);
+        assert_eq!(result.origin.y, 180.0);
     }
 
     #[test]
-    fn dua_sisi_sempit_memilih_yang_ruangnya_lebih_besar() {
+    fn with_two_tight_sides_the_roomier_one_is_chosen() {
         // Anchor near the top: room below (300-60=240) > room above (36).
         let anchor = Rect::new(0.0, 36.0, 40.0, 24.0);
-        let hasil = place(
+        let result = place(
             Size::new(100.0, 280.0),
             anchor,
-            LAYAR,
+            SCREEN,
             Placement::anchored(Side::Top).gap(0.0),
             TextDirection::Ltr,
         );
-        assert_eq!(hasil.side, PhysicalSide::Bottom);
-        assert!(hasil.flipped);
+        assert_eq!(result.side, PhysicalSide::Bottom);
+        assert!(result.flipped);
     }
 
     #[test]
-    fn digeser_agar_tetap_di_dalam_layar() {
+    fn shifted_to_stay_on_screen() {
         // Anchor flush right: a centered panel would overshoot the edge.
         let anchor = Rect::new(380.0, 50.0, 20.0, 24.0);
-        let hasil = place(
+        let result = place(
             Size::new(200.0, 100.0),
             anchor,
-            LAYAR,
-            di_bawah(),
+            SCREEN,
+            below(),
             TextDirection::Ltr,
         );
-        assert_eq!(hasil.origin.x, 200.0, "harus mentok tepi kanan");
-        assert!(hasil.shifted != 0.0, "geserannya harus dilaporkan");
-        assert!(hasil.origin.x + 200.0 <= LAYAR.max_x());
+        assert_eq!(result.origin.x, 200.0, "must stop at the right edge");
+        assert!(result.shifted != 0.0, "the shift must be reported");
+        assert!(result.origin.x + 200.0 <= SCREEN.max_x());
     }
 
     #[test]
-    fn shift_bisa_dimatikan_tanpa_membuang_jaring_pengaman() {
+    fn shift_can_be_disabled_without_losing_the_safety_net() {
         let anchor = Rect::new(380.0, 50.0, 20.0, 24.0);
-        let hasil = place(
+        let result = place(
             Size::new(200.0, 100.0),
             anchor,
-            LAYAR,
-            di_bawah().shift(false),
+            SCREEN,
+            below().shift(false),
             TextDirection::Ltr,
         );
-        assert_eq!(hasil.shifted, 0.0, "tidak ada geseran yang dilaporkan");
+        assert_eq!(result.shifted, 0.0, "no shift is reported");
         // …but the panel still must not leave the screen.
-        assert!(hasil.origin.x + 200.0 <= LAYAR.max_x());
+        assert!(result.origin.x + 200.0 <= SCREEN.max_x());
     }
 
     #[test]
-    fn panel_lebih_besar_dari_layar_dipatok_ke_tepi_awal() {
-        let hasil = place(
+    fn panel_larger_than_the_screen_is_pinned_to_the_leading_edge() {
+        let result = place(
             Size::new(900.0, 900.0),
             Rect::new(10.0, 10.0, 10.0, 10.0),
-            LAYAR,
-            di_bawah(),
+            SCREEN,
+            below(),
             TextDirection::Ltr,
         );
-        assert_eq!(hasil.origin, Point::ZERO);
+        assert_eq!(result.origin, Point::ZERO);
     }
 
     #[test]
-    fn sisi_logis_tercermin_di_rtl() {
+    fn logical_sides_are_mirrored_in_rtl() {
         assert_eq!(Side::Start.resolve(TextDirection::Ltr), PhysicalSide::Left);
         assert_eq!(Side::Start.resolve(TextDirection::Rtl), PhysicalSide::Right);
         assert_eq!(Side::End.resolve(TextDirection::Rtl), PhysicalSide::Left);
@@ -711,45 +711,51 @@ mod tests {
     }
 
     #[test]
-    fn perataan_ikut_tercermin_di_rtl() {
+    fn alignment_is_mirrored_in_rtl_too() {
         let anchor = Rect::new(100.0, 50.0, 80.0, 24.0);
-        let p = di_bawah().align(Align::Start);
-        let ltr = place(Size::new(40.0, 20.0), anchor, LAYAR, p, TextDirection::Ltr);
-        let rtl = place(Size::new(40.0, 20.0), anchor, LAYAR, p, TextDirection::Rtl);
-        assert_eq!(ltr.origin.x, 100.0, "LTR: rata tepi kiri jangkar");
-        assert_eq!(rtl.origin.x, 140.0, "RTL: rata tepi kanan jangkar");
+        let p = below().align(Align::Start);
+        let ltr = place(Size::new(40.0, 20.0), anchor, SCREEN, p, TextDirection::Ltr);
+        let rtl = place(Size::new(40.0, 20.0), anchor, SCREEN, p, TextDirection::Rtl);
+        assert_eq!(
+            ltr.origin.x, 100.0,
+            "LTR: aligned with the left edge of the anchor"
+        );
+        assert_eq!(
+            rtl.origin.x, 140.0,
+            "RTL: aligned with the right edge of the anchor"
+        );
     }
 
     #[test]
-    fn tengah_mengabaikan_jangkar() {
-        let hasil = place(
+    fn center_ignores_the_anchor() {
+        let result = place(
             Size::new(200.0, 100.0),
             Rect::new(0.0, 0.0, 10.0, 10.0),
-            LAYAR,
+            SCREEN,
             Placement::center(),
             TextDirection::Ltr,
         );
-        assert_eq!(hasil.origin, Point::new(100.0, 100.0));
-        assert_eq!(hasil.mode, PlacementMode::Center);
+        assert_eq!(result.origin, Point::new(100.0, 100.0));
+        assert_eq!(result.mode, PlacementMode::Center);
     }
 
     #[test]
-    fn tepi_menempel_di_dalam_layer() {
-        let hasil = place(
+    fn edge_sticks_inside_the_layer() {
+        let result = place(
             Size::new(120.0, 60.0),
             Rect::default(),
-            LAYAR,
+            SCREEN,
             Placement::edge(Side::Bottom).align(Align::End).gap(16.0),
             TextDirection::Ltr,
         );
         // Bottom: 300 - 16 - 60 = 224. Line end (LTR = right): 400-16-120=264.
-        assert_eq!(hasil.origin, Point::new(264.0, 224.0));
-        assert_eq!(hasil.side, PhysicalSide::Bottom);
+        assert_eq!(result.origin, Point::new(264.0, 224.0));
+        assert_eq!(result.side, PhysicalSide::Bottom);
     }
 
     #[test]
-    fn jangkar_kosong_jatuh_ke_tengah_layer() {
-        let bounds = LAYAR;
+    fn empty_anchor_falls_back_to_the_layer_center() {
+        let bounds = SCREEN;
         assert_eq!(Anchor::None.rect(bounds).origin, bounds.center());
         assert_eq!(
             Anchor::Point(Point::new(4.0, 5.0)).rect(bounds),
@@ -760,8 +766,8 @@ mod tests {
     }
 
     #[test]
-    fn transisi_masuk_menyembul_dari_jangkar() {
-        let bawah = Placed {
+    fn enter_transition_emerges_from_the_anchor() {
+        let bottom = Placed {
             origin: Point::ZERO,
             side: PhysicalSide::Bottom,
             mode: PlacementMode::Anchored,
@@ -769,15 +775,15 @@ mod tests {
             shifted: 0.0,
         };
         // Closed: it starts above its resting spot (closer to the anchor).
-        assert_eq!(bawah.enter_offset(10.0, 0.0), Point::new(0.0, -10.0));
+        assert_eq!(bottom.enter_offset(10.0, 0.0), Point::new(0.0, -10.0));
         // Open: exactly at its resting spot.
-        assert_eq!(bawah.enter_offset(10.0, 1.0), Point::ZERO);
+        assert_eq!(bottom.enter_offset(10.0, 1.0), Point::ZERO);
         // Halfway through: half the distance.
-        assert_eq!(bawah.enter_offset(10.0, 0.5), Point::new(0.0, -5.0));
+        assert_eq!(bottom.enter_offset(10.0, 0.5), Point::new(0.0, -5.0));
     }
 
     #[test]
-    fn transisi_tepi_masuk_dari_luar_layar() {
+    fn edge_transition_enters_from_off_screen() {
         let sheet = Placed {
             origin: Point::ZERO,
             side: PhysicalSide::Top,
@@ -791,7 +797,7 @@ mod tests {
     }
 
     #[test]
-    fn jarak_tempuh_bawaan_mengikuti_mode() {
+    fn default_travel_distance_follows_the_mode() {
         let panel = Size::new(200.0, 120.0);
         assert_eq!(
             Placement::anchored(Side::Bottom).default_travel(panel),
@@ -810,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn progress_di_luar_jangkauan_tidak_membuat_geseran_liar() {
+    fn out_of_range_progress_does_not_cause_a_wild_shift() {
         let p = Placed {
             origin: Point::ZERO,
             side: PhysicalSide::Bottom,

@@ -20,11 +20,11 @@
 //! use silka_platform::tray::tray;
 //! use silka_platform::image::RgbaImage;
 //!
-//! let ikon = RgbaImage::solid(16, 16, [255, 255, 255, 255])?;
-//! let _tray = tray("utama")
+//! let icon_image = RgbaImage::solid(16, 16, [255, 255, 255, 255])?;
+//! let _tray = tray("main")
 //!     .tooltip("Silka")
-//!     .icon(ikon)
-//!     .menu(menu("Silka").item(item("tray.quit", "Keluar")))
+//!     .icon(icon_image)
+//!     .menu(menu("Silka").item(item("tray.quit", "Quit")))
 //!     .install()?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -349,16 +349,16 @@ impl TrayConfig {
     /// Main thread only, like every other OS menu API.
     pub fn install(self) -> Result<Tray, TrayError> {
         self.check()?;
-        let icon = self.icon.expect("check() memastikan ada ikon");
-        let menu = self.menu.expect("check() memastikan ada menu");
+        let icon = self.icon.expect("check() guarantees an icon");
+        let menu = self.menu.expect("check() guarantees a menu");
 
         let (w, h) = (icon.width(), icon.height());
-        let ikon = tray_icon::Icon::from_rgba(icon.into_rgba(), w, h)
+        let icon_image = tray_icon::Icon::from_rgba(icon.into_rgba(), w, h)
             .map_err(|e| TrayError::Os(e.to_string()))?;
 
         let mut builder = tray_icon::TrayIconBuilder::new()
             .with_id(self.id.clone())
-            .with_icon(ikon)
+            .with_icon(icon_image)
             .with_icon_as_template(self.template)
             .with_menu_on_left_click(self.menu_on_left_click)
             // The tray icon owns its menu: `tray-icon` keeps the boxed menu
@@ -439,10 +439,11 @@ impl Tray {
 
     /// Replace the icon image, keeping the template flag it was created with.
     pub fn set_icon(&self, icon: &RgbaImage) -> Result<(), TrayError> {
-        let ikon = tray_icon::Icon::from_rgba(icon.rgba().to_vec(), icon.width(), icon.height())
-            .map_err(|e| TrayError::Os(e.to_string()))?;
+        let icon_image =
+            tray_icon::Icon::from_rgba(icon.rgba().to_vec(), icon.width(), icon.height())
+                .map_err(|e| TrayError::Os(e.to_string()))?;
         self.inner
-            .set_icon(Some(ikon))
+            .set_icon(Some(icon_image))
             .map_err(|e| TrayError::Os(e.to_string()))
     }
 }
@@ -467,43 +468,43 @@ mod tests {
     use super::*;
     use crate::menu::{item, menu};
 
-    fn ikon() -> RgbaImage {
-        RgbaImage::solid(2, 2, [255, 255, 255, 255]).expect("ukuran sah")
+    fn icon_image() -> RgbaImage {
+        RgbaImage::solid(2, 2, [255, 255, 255, 255]).expect("valid size")
     }
 
     #[test]
-    fn ikon_macos_bawaan_adalah_template() {
+    fn the_default_macos_icon_is_a_template() {
         // A non-template status-bar icon disappears against a dark menubar.
-        assert!(tray("utama").template);
+        assert!(tray("main").template);
     }
 
     #[test]
-    fn tray_tanpa_ikon_ditolak() {
-        let e = tray("utama").menu(menu("M")).check();
+    fn a_tray_without_an_icon_is_rejected() {
+        let e = tray("main").menu(menu("M")).check();
         assert_eq!(e, Err(TrayError::NoIcon));
     }
 
     #[test]
-    fn tray_tanpa_menu_ditolak_karena_mati_di_linux() {
-        let e = tray("utama").icon(ikon()).check();
+    fn a_tray_without_a_menu_is_rejected_as_dead_on_linux() {
+        let e = tray("main").icon(icon_image()).check();
         assert_eq!(e, Err(TrayError::NoMenu));
     }
 
     #[test]
-    fn tray_lengkap_lolos_pemeriksaan() {
-        let c = tray("utama")
-            .icon(ikon())
-            .menu(menu("Silka").item(item("tray.quit", "Keluar")))
+    fn a_complete_tray_passes_the_check() {
+        let c = tray("main")
+            .icon(icon_image())
+            .menu(menu("Silka").item(item("tray.quit", "Quit")))
             .tooltip("Silka");
         assert_eq!(c.check(), Ok(()));
-        assert_eq!(c.id(), "utama");
+        assert_eq!(c.id(), "main");
         assert_eq!(c.tooltip.as_deref(), Some("Silka"));
     }
 
     #[test]
-    fn id_menu_ganda_di_tray_juga_ditolak() {
-        let c = tray("utama")
-            .icon(ikon())
+    fn duplicate_menu_ids_in_the_tray_are_rejected_too() {
+        let c = tray("main")
+            .icon(icon_image())
             .menu(menu("Silka").item(item("x", "A")).item(item("x", "B")));
         assert!(matches!(
             c.check(),
@@ -512,28 +513,28 @@ mod tests {
     }
 
     #[test]
-    fn hanya_pelepasan_tombol_yang_jadi_aktivasi() {
+    fn only_a_button_release_becomes_an_activation() {
         // Down and Up both arrive; counting both would double every click.
-        let turun = tray_icon::TrayIconEvent::Click {
-            id: tray_icon::TrayIconId("utama".into()),
+        let down = tray_icon::TrayIconEvent::Click {
+            id: tray_icon::TrayIconId("main".into()),
             position: tray_icon::dpi::PhysicalPosition::new(4.0, 8.0),
             rect: tray_icon::Rect::default(),
             button: tray_icon::MouseButton::Left,
             button_state: tray_icon::MouseButtonState::Down,
         };
-        assert_eq!(activation_from_tray_icon(turun), None);
+        assert_eq!(activation_from_tray_icon(down), None);
 
-        let naik = tray_icon::TrayIconEvent::Click {
-            id: tray_icon::TrayIconId("utama".into()),
+        let up = tray_icon::TrayIconEvent::Click {
+            id: tray_icon::TrayIconId("main".into()),
             position: tray_icon::dpi::PhysicalPosition::new(4.0, 8.0),
             rect: tray_icon::Rect::default(),
             button: tray_icon::MouseButton::Right,
             button_state: tray_icon::MouseButtonState::Up,
         };
         assert_eq!(
-            activation_from_tray_icon(naik),
+            activation_from_tray_icon(up),
             Some(TrayActivation::Click {
-                id: "utama".into(),
+                id: "main".into(),
                 button: TrayButton::Secondary,
                 position: (4.0, 8.0),
             })
@@ -541,25 +542,25 @@ mod tests {
     }
 
     #[test]
-    fn gerakan_pointer_tidak_membangunkan_apa_pun() {
+    fn pointer_movement_wakes_nothing() {
         // Hover movement must not wake the UI thread (§3.5).
-        let gerak = tray_icon::TrayIconEvent::Move {
-            id: tray_icon::TrayIconId("utama".into()),
+        let motion = tray_icon::TrayIconEvent::Move {
+            id: tray_icon::TrayIconId("main".into()),
             position: tray_icon::dpi::PhysicalPosition::new(1.0, 1.0),
             rect: tray_icon::Rect::default(),
         };
-        assert_eq!(activation_from_tray_icon(gerak), None);
+        assert_eq!(activation_from_tray_icon(motion), None);
     }
 
     #[test]
-    fn masuk_dan_keluar_membawa_id() {
-        let masuk = tray_icon::TrayIconEvent::Enter {
+    fn enter_and_leave_carry_the_id() {
+        let entering = tray_icon::TrayIconEvent::Enter {
             id: tray_icon::TrayIconId("a".into()),
             position: tray_icon::dpi::PhysicalPosition::new(0.0, 0.0),
             rect: tray_icon::Rect::default(),
         };
         assert_eq!(
-            activation_from_tray_icon(masuk)
+            activation_from_tray_icon(entering)
                 .as_ref()
                 .map(TrayActivation::id),
             Some("a")

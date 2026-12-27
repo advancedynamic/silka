@@ -283,36 +283,36 @@ fn hit_node(tree: &RenderTree, id: NodeId, local: Point, out: &mut HitTestResult
         return Outcome::Miss;
     }
     let size = tree.size(id);
-    let di_dalam = render.hit_shape().contains(size, local);
+    let inside = render.hit_shape().contains(size, local);
     // A node that clips its contents: outside its box, its children do not
     // exist.
-    if render.clips_children() && !di_dalam {
+    if render.clips_children() && !inside {
         return Outcome::Miss;
     }
 
-    let mut anak = Outcome::Miss;
+    let mut child_item = Outcome::Miss;
     // Reversed: whatever is drawn last sits on top, so it wins.
     for child in tree.children(id).iter().rev() {
         let offset = tree.offset(*child);
         let child_local = Point::new(local.x - offset.x, local.y - offset.y);
         match hit_node(tree, *child, child_local, out) {
             Outcome::Absorb => {
-                anak = Outcome::Absorb;
+                child_item = Outcome::Absorb;
                 break;
             }
-            Outcome::Pass => anak = Outcome::Pass,
+            Outcome::Pass => child_item = Outcome::Pass,
             Outcome::Miss => {}
         }
     }
 
-    let diri = di_dalam && matches!(behavior, HitBehavior::Opaque | HitBehavior::Translucent);
-    if anak == Outcome::Miss && !diri {
+    let itself = inside && matches!(behavior, HitBehavior::Opaque | HitBehavior::Translucent);
+    if child_item == Outcome::Miss && !itself {
         return Outcome::Miss;
     }
     // Children first, then ourselves → the path comes out innermost-first for
     // free.
     out.push(id, local);
-    if anak == Outcome::Absorb || (diri && behavior == HitBehavior::Opaque) {
+    if child_item == Outcome::Absorb || (itself && behavior == HitBehavior::Opaque) {
         Outcome::Absorb
     } else {
         Outcome::Pass

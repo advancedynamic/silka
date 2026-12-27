@@ -187,7 +187,7 @@ fn require_gpu() -> bool {
 /// ```no_run
 /// # use silka_testing::gpu_or_skip;
 /// #[test]
-/// fn tombol_terlihat_benar() {
+/// fn the_button_looks_right() {
 ///     let mut gpu = gpu_or_skip!();
 ///     // …
 /// }
@@ -214,22 +214,22 @@ mod tests {
 
     use super::*;
 
-    fn adegan(warna: Color) -> Scene {
+    fn scenery(color: Color) -> Scene {
         let mut scene = Scene::new(Color::rgba8(0, 0, 0, 255));
         scene.push(Command::Quad(
-            Quad::new(Rect::new(4.0, 4.0, 8.0, 8.0)).background(warna),
+            Quad::new(Rect::new(4.0, 4.0, 8.0, 8.0)).background(color),
         ));
         scene
     }
 
     #[test]
-    fn tangkapan_menghormati_skala_dan_menggambar_isinya() {
+    fn a_capture_respects_scale_and_draws_its_content() {
         let Some(mut gpu) = Headless::try_new() else {
-            eprintln!("dilewati: tidak ada GPU");
+            eprintln!("skipped: no GPU");
             return;
         };
         let img = gpu.capture(
-            &adegan(Color::rgba8(255, 0, 0, 255)),
+            &scenery(Color::rgba8(255, 0, 0, 255)),
             Size::new(16.0, 16.0),
             2.0,
         );
@@ -241,37 +241,45 @@ mod tests {
             "{:?}",
             [r, g, b, a]
         );
-        assert_eq!(img.pixel(1, 1), [0, 0, 0, 255], "latar tetap warna clear");
+        assert_eq!(
+            img.pixel(1, 1),
+            [0, 0, 0, 255],
+            "the background stays the clear color"
+        );
     }
 
     #[test]
-    fn target_dipakai_ulang_untuk_geometri_yang_sama() {
+    fn the_target_is_reused_for_the_same_geometry() {
         let Some(mut gpu) = Headless::try_new() else {
-            eprintln!("dilewati: tidak ada GPU");
+            eprintln!("skipped: no GPU");
             return;
         };
-        let scene = adegan(Color::rgba8(0, 255, 0, 255));
+        let scene = scenery(Color::rgba8(0, 255, 0, 255));
         gpu.capture(&scene, Size::new(8.0, 8.0), 1.0);
         gpu.capture(&scene, Size::new(8.0, 8.0), 1.0);
         assert_eq!(
             gpu.targets.len(),
             1,
-            "geometri sama harus memakai target sama"
+            "the same geometry must use the same target"
         );
         gpu.capture(&scene, Size::new(8.0, 8.0), 2.0);
-        assert_eq!(gpu.targets.len(), 2, "skala berbeda adalah target berbeda");
+        assert_eq!(
+            gpu.targets.len(),
+            2,
+            "a different scale is a different target"
+        );
     }
 
     #[test]
-    fn dua_tangkapan_dari_adegan_sama_identik_bit_per_bit() {
+    fn two_captures_of_the_same_scene_are_bit_identical() {
         // The premise the whole golden suite rests on: rendering is
         // deterministic on one machine. If this ever fails, no tolerance can
         // save the suite and the bug is here, not in the goldens.
         let Some(mut gpu) = Headless::try_new() else {
-            eprintln!("dilewati: tidak ada GPU");
+            eprintln!("skipped: no GPU");
             return;
         };
-        let scene = adegan(Color::rgba8(30, 144, 255, 255));
+        let scene = scenery(Color::rgba8(30, 144, 255, 255));
         let a = gpu.capture(&scene, Size::new(24.0, 18.0), 2.0);
         let b = gpu.capture(&scene, Size::new(24.0, 18.0), 2.0);
         assert_eq!(a, b);

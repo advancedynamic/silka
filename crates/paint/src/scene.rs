@@ -148,17 +148,17 @@ impl Scene {
     /// use silka_paint::{Color, Quad, Rect, Scene, Shadow, ShadowPair};
     ///
     /// let mut scene = Scene::new(Color::WHITE);
-    /// let bayangan = ShadowPair::new(
+    /// let shadow = ShadowPair::new(
     ///     Shadow::new(Color::BLACK.with_alpha(0.08), 40.0),
     ///     Shadow::new(Color::BLACK.with_alpha(0.14), 12.0).offset(0.0, 4.0),
     /// );
-    /// scene.push_shadowed(Quad::new(Rect::new(0.0, 0.0, 80.0, 40.0)), bayangan);
+    /// scene.push_shadowed(Quad::new(Rect::new(0.0, 0.0, 80.0, 40.0)), shadow);
     /// assert_eq!(scene.len(), 3);
     /// ```
     pub fn push_shadowed(&mut self, quad: Quad, shadows: ShadowPair) -> &mut Self {
-        for lapis in shadows.layers() {
-            if lapis.is_visible() {
-                self.push(ShadowQuad::for_quad(&quad, lapis));
+        for layer in shadows.layers() {
+            if layer.is_visible() {
+                self.push(ShadowQuad::for_quad(&quad, layer));
             }
         }
         self.push(quad)
@@ -553,7 +553,7 @@ mod tests {
     use crate::geometry::Point;
 
     #[test]
-    fn scene_baru_hanya_berisi_clear() {
+    fn a_new_scene_contains_only_clear() {
         let s = Scene::new(Color::hex(0x101010));
         assert!(s.is_empty());
         assert_eq!(s.len(), 0);
@@ -561,19 +561,19 @@ mod tests {
     }
 
     #[test]
-    fn push_menjaga_urutan() {
+    fn push_keeps_order() {
         let mut s = Scene::new(Color::BLACK);
         s.push(Quad::new(Rect::new(0.0, 0.0, 1.0, 1.0)));
         s.push(Quad::new(Rect::new(0.0, 0.0, 2.0, 2.0)));
         assert_eq!(s.len(), 2);
         match &s.commands()[1] {
             Command::Quad(q) => assert_eq!(q.rect.size.width, 2.0),
-            lain => panic!("perintah tak terduga: {lain:?}"),
+            other => panic!("unexpected command: {other:?}"),
         }
     }
 
     #[test]
-    fn reset_mengganti_clear_dan_mengosongkan_perintah() {
+    fn reset_replaces_clear_and_empties_the_commands() {
         let mut s = Scene::new(Color::BLACK);
         s.push(Quad::new(Rect::new(0.0, 0.0, 1.0, 1.0)));
         s.reset(Color::WHITE);
@@ -582,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn quad_normalized_membatasi_radius() {
+    fn quad_normalized_limits_the_radius() {
         let q = Quad::new(Rect::new(0.0, 0.0, 100.0, 24.0))
             .corners(Corners::uniform(9999.0, CornerStyle::squircle()))
             .normalized();
@@ -592,18 +592,18 @@ mod tests {
     }
 
     #[test]
-    fn border_negatif_dinolkan() {
+    fn negative_border_becomes_zero() {
         let q = Quad::new(Rect::new(0.0, 0.0, 10.0, 10.0)).border(-2.0, Color::WHITE);
         assert_eq!(q.border_width, 0.0);
     }
 
-    fn kartu() -> Quad {
+    fn card() -> Quad {
         Quad::new(Rect::new(40.0, 40.0, 200.0, 120.0))
             .background(Color::WHITE)
             .corners(Corners::uniform(14.0, CornerStyle::squircle()))
     }
 
-    fn bayangan_ganda() -> ShadowPair {
+    fn double_shadow() -> ShadowPair {
         ShadowPair::new(
             Shadow::new(Color::BLACK.with_alpha(0.08), 40.0).offset(0.0, 12.0),
             Shadow::new(Color::BLACK.with_alpha(0.14), 12.0).offset(0.0, 4.0),
@@ -611,38 +611,38 @@ mod tests {
     }
 
     #[test]
-    fn push_shadowed_menggambar_ambient_key_lalu_kotak() {
+    fn push_shadowed_draws_ambient_then_key_then_the_box() {
         let mut s = Scene::new(Color::BLACK);
-        s.push_shadowed(kartu(), bayangan_ganda());
+        s.push_shadowed(card(), double_shadow());
         assert_eq!(s.len(), 3);
         match s.commands() {
             [Command::Shadow(a), Command::Shadow(k), Command::Quad(q)] => {
-                assert!(a.blur > k.blur, "ambient harus lapis paling lebar");
-                assert_eq!(q.rect, kartu().rect);
+                assert!(a.blur > k.blur, "ambient must be the widest layer");
+                assert_eq!(q.rect, card().rect);
             }
-            lain => panic!("urutan perintah salah: {lain:?}"),
+            other => panic!("wrong command order: {other:?}"),
         }
     }
 
     #[test]
-    fn bayangan_mewarisi_bentuk_sudut_kotaknya() {
+    fn a_shadow_inherits_the_corner_shape_of_its_box() {
         let mut s = Scene::new(Color::BLACK);
-        s.push_shadowed(kartu(), bayangan_ganda());
+        s.push_shadowed(card(), double_shadow());
         match &s.commands()[0] {
             Command::Shadow(sh) => assert_eq!(sh.corners.style, CornerStyle::squircle()),
-            lain => panic!("bukan bayangan: {lain:?}"),
+            other => panic!("not a shadow: {other:?}"),
         }
     }
 
     #[test]
-    fn lapis_tak_terlihat_tidak_menghasilkan_perintah() {
+    fn an_invisible_layer_produces_no_command() {
         let mut s = Scene::new(Color::BLACK);
-        s.push_shadowed(kartu(), ShadowPair::NONE);
-        assert_eq!(s.len(), 1, "elevasi 0 harus gratis");
+        s.push_shadowed(card(), ShadowPair::NONE);
+        assert_eq!(s.len(), 1, "elevation 0 must be free");
     }
 
     #[test]
-    fn shadow_quad_menerapkan_offset_spread_dan_membatasi_radius() {
+    fn shadow_quad_applies_offset_and_spread_and_limits_the_radius() {
         let q = Quad::new(Rect::new(0.0, 0.0, 40.0, 20.0))
             .corners(Corners::uniform(10.0, CornerStyle::Arc));
         let sh = ShadowQuad::for_quad(
@@ -659,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn glyph_run_masuk_scene_sebagai_perintah_sendiri() {
+    fn glyph_run_enters_the_scene_as_its_own_command() {
         use crate::glyph::{Glyph, GlyphImageId, GlyphRun};
 
         let mut s = Scene::new(Color::BLACK);
@@ -674,21 +674,21 @@ mod tests {
                 assert_eq!(r.len(), 1);
                 assert_eq!(r.glyphs[0].image, GlyphImageId::from_raw(7));
             }
-            lain => panic!("bukan glyph run: {lain:?}"),
+            other => panic!("not a glyph run: {other:?}"),
         }
     }
 
     #[test]
-    fn push_all_dan_truncate_menyalin_lalu_membatalkan() {
+    fn push_all_and_truncate_copy_then_roll_back() {
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushClip(Rect::new(0.0, 0.0, 10.0, 10.0)));
-        let batas = s.len();
+        let limit = s.len();
         s.push(Quad::new(Rect::new(0.0, 0.0, 1.0, 1.0)));
-        let salinan = s.commands().to_vec();
+        let copy_of = s.commands().to_vec();
 
-        s.truncate(batas);
-        assert_eq!(s.len(), 1, "clip tanpa isi harus bisa dibatalkan");
-        s.push_all(&salinan);
+        s.truncate(limit);
+        assert_eq!(s.len(), 1, "a clip without content must be cancellable");
+        s.push_all(&copy_of);
         assert_eq!(s.len(), 3);
         assert!(matches!(s.commands()[1], Command::PushClip(_)));
     }
@@ -696,28 +696,28 @@ mod tests {
     // ---- The four commands that unblocked the component catalogue ---------
 
     #[test]
-    fn stroke_masuk_scene_sebagai_perintah_sendiri() {
+    fn stroke_enters_the_scene_as_its_own_command() {
         use crate::stroke::{LineCap, Stroke};
 
         let mut s = Scene::new(Color::BLACK);
-        let mut garis = Stroke::new(Color::hex(0x0A84FF), 2.0).cap(LineCap::Round);
-        garis.extend([
+        let mut line = Stroke::new(Color::hex(0x0A84FF), 2.0).cap(LineCap::Round);
+        line.extend([
             Point::new(0.0, 10.0),
             Point::new(20.0, 4.0),
             Point::new(40.0, 16.0),
         ]);
-        s.push(garis);
+        s.push(line);
         match &s.commands()[0] {
             Command::Stroke(g) => {
-                assert_eq!(g.segment_count(), 2, "satu perintah, bukan dua puluh kotak");
+                assert_eq!(g.segment_count(), 2, "one command, not twenty boxes");
                 assert_eq!(g.cap, LineCap::Round);
             }
-            lain => panic!("bukan stroke: {lain:?}"),
+            other => panic!("not a stroke: {other:?}"),
         }
     }
 
     #[test]
-    fn image_masuk_scene_sebagai_perintah_sendiri() {
+    fn image_enters_the_scene_as_its_own_command() {
         use crate::image::{ImageId, ImageQuad};
 
         let mut s = Scene::new(Color::BLACK);
@@ -727,18 +727,18 @@ mod tests {
         ));
         match &s.commands()[0] {
             Command::Image(i) => assert_eq!(i.image, ImageId::from_raw(4)),
-            lain => panic!("bukan image: {lain:?}"),
+            other => panic!("not an image: {other:?}"),
         }
     }
 
     #[test]
-    fn with_transform_membungkus_dan_menyeimbangkan() {
+    fn with_transform_wraps_and_balances() {
         use crate::transform::Transform;
 
         let mut s = Scene::new(Color::BLACK);
-        let kotak = Rect::new(0.0, 0.0, 120.0, 44.0);
-        s.with_transform(Transform::scale_around(kotak.center(), 0.96, 0.96), |s| {
-            s.push(Quad::new(kotak).background(Color::WHITE));
+        let bounds = Rect::new(0.0, 0.0, 120.0, 44.0);
+        s.with_transform(Transform::scale_around(bounds.center(), 0.96, 0.96), |s| {
+            s.push(Quad::new(bounds).background(Color::WHITE));
             s.push(Quad::new(Rect::new(8.0, 8.0, 40.0, 12.0)).background(Color::BLACK));
         });
         assert_eq!(s.len(), 4);
@@ -747,19 +747,19 @@ mod tests {
     }
 
     #[test]
-    fn transform_identitas_tidak_menghasilkan_perintah() {
+    fn an_identity_transform_produces_no_command() {
         use crate::transform::Transform;
 
         let mut s = Scene::new(Color::BLACK);
         s.with_transform(Transform::IDENTITY, |s| {
             s.push(Quad::new(Rect::new(0.0, 0.0, 10.0, 10.0)).background(Color::WHITE));
         });
-        assert_eq!(s.len(), 1, "animasi diam harus gratis");
+        assert_eq!(s.len(), 1, "an animation at rest must be free");
         assert!(matches!(s.commands()[0], Command::Quad(_)));
     }
 
     #[test]
-    fn transform_runtuh_membuang_isinya() {
+    fn a_collapsed_transform_discards_its_content() {
         use crate::transform::Transform;
 
         let mut s = Scene::new(Color::BLACK);
@@ -770,56 +770,56 @@ mod tests {
     }
 
     #[test]
-    fn pembungkus_transform_kosong_dibatalkan() {
+    fn an_empty_transform_wrapper_is_rolled_back() {
         use crate::transform::Transform;
 
         let mut s = Scene::new(Color::BLACK);
         s.with_transform(Transform::uniform_scale(0.5), |_| {});
-        assert!(s.is_empty(), "pembungkus tanpa isi bukan perintah");
+        assert!(s.is_empty(), "a wrapper without content is not a command");
     }
 
     #[test]
-    fn with_layer_membungkus_hanya_kalau_ada_gunanya() {
+    fn with_layer_wraps_only_when_it_is_useful() {
         use crate::layer::Layer;
 
-        let kotak = Rect::new(0.0, 0.0, 260.0, 720.0);
-        let isi = |s: &mut Scene| {
-            s.push(Quad::new(kotak).background(Color::WHITE));
+        let bounds = Rect::new(0.0, 0.0, 260.0, 720.0);
+        let content = |s: &mut Scene| {
+            s.push(Quad::new(bounds).background(Color::WHITE));
         };
 
         // Blur: a real layer.
         let mut s = Scene::new(Color::BLACK);
-        s.with_layer(Layer::new(kotak).blur(24.0), isi);
+        s.with_layer(Layer::new(bounds).blur(24.0), content);
         assert_eq!(s.len(), 3);
         assert!(matches!(s.commands()[0], Command::PushLayer(_)));
         assert!(matches!(s.commands()[2], Command::PopLayer));
 
         // Pass-through: drawn inline, no texture, no extra pass.
         let mut s = Scene::new(Color::BLACK);
-        s.with_layer(Layer::new(kotak), isi);
+        s.with_layer(Layer::new(bounds), content);
         assert_eq!(s.len(), 1);
 
         // Faded to nothing: not drawn at all.
         let mut s = Scene::new(Color::BLACK);
-        s.with_layer(Layer::new(kotak).opacity(0.0), isi);
+        s.with_layer(Layer::new(bounds).opacity(0.0), content);
         assert!(s.is_empty());
 
         // Empty contents: the wrapper is rolled back.
         let mut s = Scene::new(Color::BLACK);
-        s.with_layer(Layer::new(kotak).blur(10.0), |_| {});
+        s.with_layer(Layer::new(bounds).blur(10.0), |_| {});
         assert!(s.is_empty());
     }
 
     #[test]
-    fn layer_dan_transform_boleh_bersarang() {
+    fn layers_and_transforms_may_nest() {
         use crate::layer::Layer;
         use crate::transform::Transform;
 
-        let kotak = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let bounds = Rect::new(0.0, 0.0, 100.0, 100.0);
         let mut s = Scene::new(Color::BLACK);
-        s.with_layer(Layer::new(kotak).opacity(0.5), |s| {
-            s.with_transform(Transform::rotate_around(kotak.center(), 0.2), |s| {
-                s.push(Quad::new(kotak).background(Color::WHITE));
+        s.with_layer(Layer::new(bounds).opacity(0.5), |s| {
+            s.with_transform(Transform::rotate_around(bounds.center(), 0.2), |s| {
+                s.push(Quad::new(bounds).background(Color::WHITE));
             });
         });
         // PushLayer, PushTransform, Quad, PopTransform, PopLayer.
@@ -830,7 +830,7 @@ mod tests {
     }
 
     #[test]
-    fn bounds_bayangan_menyertakan_tiga_sigma() {
+    fn shadow_bounds_include_three_sigma() {
         let sh = ShadowQuad::for_quad(
             &Quad::new(Rect::new(0.0, 0.0, 10.0, 10.0)),
             Shadow::new(Color::BLACK, 4.0),

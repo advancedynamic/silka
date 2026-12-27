@@ -35,7 +35,7 @@
 //! use silka_platform::platform::{NativeFlow, NativeWindow};
 //! use silka_platform::window;
 //!
-//! fn siapkan(native: &NativeWindow) {
+//! fn prepare(native: &NativeWindow) {
 //!     // Cross-platform: works, and compiles, everywhere.
 //!     println!("window system: {}", native.window_system());
 //!
@@ -47,7 +47,7 @@
 //! }
 //!
 //! window("Editor")
-//!     .on_native_ready(siapkan)
+//!     .on_native_ready(prepare)
 //!     // A raw event hook: the document is dirty, so the close is refused and
 //!     // the application shows its own dialog instead.
 //!     .on_native_event(|e| match e.is_close_requested() {
@@ -119,7 +119,7 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 ///
 /// ```no_run
 /// # #[cfg(target_os = "macos")]
-/// # fn contoh(native: &silka_platform::platform::NativeWindow) {
+/// # fn example(native: &silka_platform::platform::NativeWindow) {
 /// use silka_platform::platform::macos::objc2_app_kit::NSWindowTitleVisibility;
 ///
 /// if let Some(w) = native.ns_window() {
@@ -157,7 +157,7 @@ pub mod macos {
 ///
 /// ```no_run
 /// # #[cfg(target_os = "windows")]
-/// # fn contoh(native: &silka_platform::platform::NativeWindow) {
+/// # fn example(native: &silka_platform::platform::NativeWindow) {
 /// use silka_platform::platform::windows::windows_rs::Win32::Foundation::HWND;
 ///
 /// if let Some(hwnd) = native.hwnd() {
@@ -529,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn alur_bawaan_tidak_menelan_event() {
+    fn the_default_flow_does_not_swallow_events() {
         // The default must be the harmless one: a hook that forgets to return
         // something explicit still lets the framework work.
         assert_eq!(NativeFlow::default(), NativeFlow::Continue);
@@ -538,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_sistem_window_ikut_modul_raw() {
+    fn the_window_system_name_follows_the_raw_module() {
         // `window_system_of` is the same function the `NativeWindow` method
         // uses; re-exported so an application can name the windowing system of
         // a handle it obtained elsewhere.

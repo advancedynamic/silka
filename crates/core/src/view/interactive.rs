@@ -53,11 +53,11 @@ pub struct InteractiveProps {
 
 impl Default for InteractiveProps {
     fn default() -> Self {
-        let bawaan = Interactive::default();
+        let default = Interactive::default();
         Self {
-            corners: bawaan.corners,
-            focus: bawaan.focus,
-            role: bawaan.role,
+            corners: default.corners,
+            focus: default.focus,
+            role: default.role,
             label: None,
             cursor: None,
             disabled: false,
@@ -124,24 +124,24 @@ impl ViewNode for InteractiveProps {
         // not paint a new colour — it **re-aims** one. `retarget` at the end is
         // what turns the new value into motion, carrying whatever velocity the
         // node already had (§3.5).
-        let mut gaya_berubah = false;
+        let mut style_changed = false;
         if n.decoration != self.decoration {
             n.decoration = self.decoration;
-            gaya_berubah = true;
+            style_changed = true;
         }
         if n.hover != self.hover || n.press != self.press {
             n.hover = self.hover;
             n.press = self.press;
-            gaya_berubah = true;
+            style_changed = true;
         }
         if n.focused_style != self.focused || n.disabled_style != self.disabled_style {
             n.focused_style = self.focused;
             n.disabled_style = self.disabled_style;
-            gaya_berubah = true;
+            style_changed = true;
         }
         if n.focus_ring != self.focus_ring {
             n.focus_ring = self.focus_ring;
-            gaya_berubah = true;
+            style_changed = true;
         }
         // The callback is always replaced without comparison: the closure is
         // rebuilt on every rebuild and **captures the new values**. Keeping the
@@ -156,9 +156,9 @@ impl ViewNode for InteractiveProps {
                 n.pressed = false;
                 n.hovered = false;
             }
-            gaya_berubah = true;
+            style_changed = true;
         }
-        if gaya_berubah {
+        if style_changed {
             n.retarget();
             dirty |= Dirty::PAINT;
             if n.is_animating() {
@@ -361,7 +361,7 @@ impl Builder<InteractiveProps> {
     /// use silka_core::view::{fixed, interactive};
     ///
     /// let _ = interactive(fixed(120.0, 44.0))
-    ///     .label("Tambah")
+    ///     .label("Add")
     ///     .on_press(move || count.set(count.get() + 1));
     /// ```
     pub fn on_press(self, f: impl Fn() + 'static) -> Self {

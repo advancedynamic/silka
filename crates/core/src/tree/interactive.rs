@@ -289,7 +289,7 @@ impl Interactive {
     }
 
     /// True while the node accepts events at all.
-    fn aktif(&self) -> bool {
+    fn active(&self) -> bool {
         !self.disabled
     }
 
@@ -298,7 +298,7 @@ impl Interactive {
     /// The callback is **copied out first**: it almost always writes a signal,
     /// and a signal write may trigger anything in the runtime — what must not
     /// happen is it running while this node is still borrowed `&mut`.
-    fn aktifkan(&mut self) {
+    fn activate(&mut self) {
         self.activations = self.activations.saturating_add(1);
         if let Some(cb) = self.on_press.clone() {
             cb.call();
@@ -387,7 +387,7 @@ impl Interactive {
         self.bg.position()
     }
 
-    fn ring_terlihat(&self) -> bool {
+    fn ring_visible(&self) -> bool {
         self.focused && !self.disabled && self.ring().is_some_and(|r| r.is_visible())
     }
 
@@ -409,7 +409,7 @@ impl Interactive {
         self.border_color.set_target(d.border_color);
         self.border_width.set_target(d.border_width);
         self.ring_t
-            .set_target(if self.ring_terlihat() { 1.0 } else { 0.0 });
+            .set_target(if self.ring_visible() { 1.0 } else { 0.0 });
         self.scale.set_target(self.scale_target());
     }
 
@@ -428,12 +428,12 @@ impl Interactive {
 
     /// True while any of this node's springs is still moving.
     pub fn is_animating(&self) -> bool {
-        self.bergerak()
+        self.moving()
     }
 
     /// The body of [`Interactive::is_animating`], under a name the trait method
     /// of the same name cannot be confused with.
-    fn bergerak(&self) -> bool {
+    fn moving(&self) -> bool {
         self.bg.is_animating()
             || self.border_color.is_animating()
             || self.border_width.is_animating()
@@ -446,14 +446,14 @@ impl Interactive {
     /// Called through [`super::RenderTree::advance`] — the same pass that
     /// advances the whole tree, so an `interactive(…)` written by an application
     /// is animated by exactly the machinery the first-party widgets use.
-    fn maju(&mut self, tick: &Tick) -> Dirty {
+    fn forward(&mut self, tick: &Tick) -> Dirty {
         // Targets are recomputed every frame rather than only on state change:
         // that way a node whose fields were written directly (or whose
         // reduced-motion setting just flipped) heals itself on the next frame
         // instead of animating towards a stale destination.
         self.retarget();
 
-        let mut bergeser = false;
+        let mut shifted = false;
 
         // -- colour: under reduced motion these land on their target this very
         //    frame (they are marked decorative, and `SpringValue::advance`
@@ -461,21 +461,21 @@ impl Interactive {
         //    a single further frame being scheduled.
         let bg0 = self.bg.position();
         tick.advance(&mut self.bg);
-        bergeser |= self.bg.position() != bg0;
+        shifted |= self.bg.position() != bg0;
 
         let bc0 = self.border_color.position();
         tick.advance(&mut self.border_color);
-        bergeser |= self.border_color.position() != bc0;
+        shifted |= self.border_color.position() != bc0;
 
         let bw0 = self.border_width.position();
         tick.advance(&mut self.border_width);
-        bergeser |= self.border_width.position() != bw0;
+        shifted |= self.border_width.position() != bw0;
 
         // -- motion that **explains**: the ring keeps running under reduced
         //    motion, it only loses its bounce (`Motion::spring`).
         let r0 = self.ring_t.position();
         tick.advance(&mut self.ring_t);
-        bergeser |= self.ring_t.position() != r0;
+        shifted |= self.ring_t.position() != r0;
 
         // -- decorative motion that is **removed**, not merely made instant.
         //
@@ -483,20 +483,20 @@ impl Interactive {
         // instantly: a box that blinks shrunk within a single frame is more
         // distracting than a box that stays still.
         if tick.motion().suppresses(MotionRole::Decorative) {
-            bergeser |= self.scale.position() != 1.0;
+            shifted |= self.scale.position() != 1.0;
             self.scale.jump_to(1.0);
         } else {
             let s0 = self.scale.position();
             tick.advance(&mut self.scale);
-            bergeser |= self.scale.position() != s0;
+            shifted |= self.scale.position() != s0;
         }
 
         let mut dirty = Dirty::NONE;
-        if bergeser {
+        if shifted {
             // Pixels only: hovering a card must never make the page relayout.
             dirty |= Dirty::PAINT;
         }
-        if self.bergerak() {
+        if self.moving() {
             dirty |= Dirty::ANIMATION;
         }
         dirty
@@ -518,17 +518,17 @@ impl Interactive {
     /// ([`PaintCtx::with_transform`](crate::tree::PaintCtx::with_transform)),
     /// which is what a whole-subtree press scale would be built on; switching
     /// to it is a deliberate follow-up, not an oversight.
-    fn kotak_gambar(&self, bounds: Rect) -> (Rect, Corners) {
-        let skala = self.scale.position();
-        if (skala - 1.0).abs() < f32::EPSILON || bounds.size.is_empty() {
+    fn image_box(&self, bounds: Rect) -> (Rect, Corners) {
+        let scale = self.scale.position();
+        if (scale - 1.0).abs() < f32::EPSILON || bounds.size.is_empty() {
             return (bounds, self.corners);
         }
-        let batas = bounds.size.min_side() * 0.25;
-        let kempis = ((1.0 - skala) * bounds.size.min_side() * 0.5).clamp(-batas, batas);
-        let kotak = bounds.deflate(Insets::all(kempis));
-        let radii = (self.corners.radii.max() - kempis).max(0.0);
+        let limit = bounds.size.min_side() * 0.25;
+        let collapsed = ((1.0 - scale) * bounds.size.min_side() * 0.5).clamp(-limit, limit);
+        let area_box = bounds.deflate(Insets::all(collapsed));
+        let radii = (self.corners.radii.max() - collapsed).max(0.0);
         (
-            kotak,
+            area_box,
             Corners::new(CornerRadii::all(radii), self.corners.style),
         )
     }
@@ -551,15 +551,15 @@ impl RenderNode for Interactive {
     /// content but **outside** the node's box, so the label stays fully
     /// readable.
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        let dekorasi = self.current_decoration();
-        let (kotak, sudut) = self.kotak_gambar(ctx.local_bounds());
-        if dekorasi.is_visible() && !kotak.size.is_empty() {
+        let decoration = self.current_decoration();
+        let (area_box, corner) = self.image_box(ctx.local_bounds());
+        if decoration.is_visible() && !area_box.size.is_empty() {
             ctx.shadowed(
-                Quad::new(kotak)
-                    .background(dekorasi.background)
-                    .corners(sudut)
-                    .border(dekorasi.border_width, dekorasi.border_color),
-                dekorasi.shadows,
+                Quad::new(area_box)
+                    .background(decoration.background)
+                    .corners(corner)
+                    .border(decoration.border_width, decoration.border_color),
+                decoration.shadows,
             );
         }
 
@@ -568,20 +568,20 @@ impl RenderNode for Interactive {
         let t = self.ring_t.position().clamp(0.0, 1.0);
         if t > 0.0 && !self.disabled {
             if let Some(ring) = self.ring().filter(FocusRing::is_visible) {
-                let lebar = ring.width * t;
-                if lebar > 0.0 {
-                    let warna =
+                let width = ring.width * t;
+                if width > 0.0 {
+                    let color =
                         Color::srgba(ring.color.r, ring.color.g, ring.color.b, ring.color.a * t);
                     // `deflate` with a negative inset expands instead; the
                     // radius grows with it so the ring stays parallel to the
                     // rounded edge.
-                    let kotak_cincin = kotak.deflate(Insets::all(-lebar));
-                    let sudut_cincin =
-                        Corners::new(CornerRadii::all(sudut.radii.max() + lebar), sudut.style);
+                    let ring_box = area_box.deflate(Insets::all(-width));
+                    let ring_corner =
+                        Corners::new(CornerRadii::all(corner.radii.max() + width), corner.style);
                     ctx.quad(
-                        Quad::new(kotak_cincin)
-                            .corners(sudut_cincin)
-                            .border(lebar, warna),
+                        Quad::new(ring_box)
+                            .corners(ring_corner)
+                            .border(width, color),
                     );
                 }
             }
@@ -593,7 +593,7 @@ impl RenderNode for Interactive {
         node.role = self.role;
         node.label.clone_from(&self.label);
         node.disabled = self.disabled;
-        if self.aktif() {
+        if self.active() {
             node.actions |= AccessActions::CLICK;
             if self.focus.focusable {
                 node.actions |= AccessActions::FOCUS;
@@ -620,15 +620,15 @@ impl RenderNode for Interactive {
     }
 
     fn cursor(&self) -> Option<CursorIcon> {
-        self.cursor.filter(|_| self.aktif())
+        self.cursor.filter(|_| self.active())
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        self.maju(tick)
+        self.forward(tick)
     }
 
     fn is_animating(&self) -> bool {
-        self.bergerak()
+        self.moving()
     }
 
     fn settle_motion(&mut self) {
@@ -636,7 +636,7 @@ impl RenderNode for Interactive {
     }
 
     fn event(&mut self, ctx: &mut EventCtx<'_>, event: &Event) {
-        if !self.aktif() {
+        if !self.active() {
             // Still absorbing so nothing falls through, but changing nothing.
             if matches!(event, Event::Pointer(p) if matches!(p.phase, PointerPhase::Down | PointerPhase::Up))
             {
@@ -650,7 +650,7 @@ impl RenderNode for Interactive {
                 PointerPhase::Enter => {
                     if !self.hovered {
                         self.hovered = true;
-                        self.berubah(ctx);
+                        self.changed(ctx);
                     }
                 }
                 PointerPhase::Leave => {
@@ -658,41 +658,41 @@ impl RenderNode for Interactive {
                         self.hovered = false;
                         // Deliberately not clearing `pressed`: a captured pointer
                         // may leave and re-enter while the button is held.
-                        self.berubah(ctx);
+                        self.changed(ctx);
                     }
                 }
                 PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
                     self.pressed = true;
                     ctx.capture_pointer();
                     ctx.request_focus();
-                    self.berubah(ctx);
+                    self.changed(ctx);
                     ctx.handled();
                 }
                 PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                    let di_dalam = self.corners.contains(ctx.size(), ctx.local());
-                    if self.pressed && di_dalam {
-                        self.aktifkan();
+                    let inside = self.corners.contains(ctx.size(), ctx.local());
+                    if self.pressed && inside {
+                        self.activate();
                     }
                     self.pressed = false;
                     ctx.release_pointer();
-                    self.berubah(ctx);
+                    self.changed(ctx);
                     ctx.handled();
                 }
                 // Cancelled by the OS ≠ released: no activation.
                 PointerPhase::Cancel if self.pressed => {
                     self.pressed = false;
-                    self.berubah(ctx);
+                    self.changed(ctx);
                 }
                 _ => {}
             },
 
             Event::Key(k) if k.is_pressed() => {
-                let aktivasi = matches!(
+                let activation = matches!(
                     k.code,
                     KeyCode::Named(NamedKey::Space) | KeyCode::Named(NamedKey::Enter)
                 );
-                if aktivasi && k.modifiers.is_empty() {
-                    self.aktifkan();
+                if activation && k.modifiers.is_empty() {
+                    self.activate();
                     ctx.request_paint();
                     ctx.handled();
                 }
@@ -703,7 +703,7 @@ impl RenderNode for Interactive {
                 if !self.focused {
                     self.pressed = false;
                 }
-                self.berubah(ctx);
+                self.changed(ctx);
             }
 
             _ => {}
@@ -718,7 +718,7 @@ impl Interactive {
     /// One frame is enough to get the chain going — that frame advances the
     /// springs, which flag themselves on the [`Tick`] and so request the next
     /// one, until everything settles and the tree goes quiet again (§3.5).
-    fn berubah(&mut self, ctx: &mut EventCtx<'_>) {
+    fn changed(&mut self, ctx: &mut EventCtx<'_>) {
         self.retarget();
         ctx.request_paint();
     }

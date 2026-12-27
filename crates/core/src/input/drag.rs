@@ -393,7 +393,7 @@ impl core::fmt::Debug for DragCallback {
 /// The live half of a gesture: everything that only exists between press and
 /// release.
 #[derive(Debug)]
-struct Aktif {
+struct Active {
     /// Global position of the press.
     start: Point,
     /// Local position of the press, as of the press.
@@ -473,7 +473,7 @@ pub struct DragGesture {
     velocity_limit: Option<f32>,
     keyboard_step: f32,
     focus_on_press: bool,
-    aktif: Option<Aktif>,
+    active: Option<Active>,
 }
 
 impl Default for DragGesture {
@@ -488,7 +488,7 @@ impl Default for DragGesture {
             velocity_limit: None,
             keyboard_step: 0.0,
             focus_on_press: false,
-            aktif: None,
+            active: None,
         }
     }
 }
@@ -598,17 +598,17 @@ impl DragGesture {
     /// True while a button is held on this node — including before the slop is
     /// passed.
     pub fn is_active(&self) -> bool {
-        self.aktif.is_some()
+        self.active.is_some()
     }
 
     /// True once the gesture really is a drag (the slop was passed).
     pub fn is_dragging(&self) -> bool {
-        self.aktif.as_ref().is_some_and(|a| a.moved)
+        self.active.as_ref().is_some_and(|a| a.moved)
     }
 
     /// The total travel so far, axis-filtered; [`Point::ZERO`] when inactive.
     pub fn delta(&self) -> Point {
-        match &self.aktif {
+        match &self.active {
             Some(a) => self.axis.constrain(Point::new(
                 a.position.x - a.start.x,
                 a.position.y - a.start.y,
@@ -619,18 +619,18 @@ impl DragGesture {
 
     /// The press point in global coordinates, while a gesture is in flight.
     pub fn start(&self) -> Option<Point> {
-        self.aktif.as_ref().map(|a| a.start)
+        self.active.as_ref().map(|a| a.start)
     }
 
     /// The press point in the node's local coordinates.
     pub fn local_start(&self) -> Option<Point> {
-        self.aktif.as_ref().map(|a| a.local_start)
+        self.active.as_ref().map(|a| a.local_start)
     }
 
     /// The current velocity estimate, axis-filtered and clamped.
     pub fn velocity(&self) -> Velocity {
-        match &self.aktif {
-            Some(a) => self.kecepatan(a),
+        match &self.active {
+            Some(a) => self.speed(a),
             None => Velocity::ZERO,
         }
     }
@@ -648,11 +648,11 @@ impl DragGesture {
     /// gesture is in flight.
     pub fn pointer(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) -> Option<DragUpdate> {
         match p.phase {
-            PointerPhase::Down => self.turun(ctx, p),
-            PointerPhase::Move => self.gerak(ctx, p),
-            PointerPhase::Up => self.naik(ctx, p),
+            PointerPhase::Down => self.down(ctx, p),
+            PointerPhase::Move => self.motion(ctx, p),
+            PointerPhase::Up => self.up(ctx, p),
             PointerPhase::Cancel => {
-                let update = self.batal(DragSource::Pointer, p.modifiers, p.time)?;
+                let update = self.cancel_with(DragSource::Pointer, p.modifiers, p.time)?;
                 ctx.release_pointer();
                 ctx.handled();
                 Some(update)
@@ -682,19 +682,19 @@ impl DragGesture {
             return None;
         }
 
-        if k.code.is(NamedKey::Escape) && self.aktif.is_some() {
-            let update = self.batal(DragSource::Pointer, k.modifiers, k.time)?;
+        if k.code.is(NamedKey::Escape) && self.active.is_some() {
+            let update = self.cancel_with(DragSource::Pointer, k.modifiers, k.time)?;
             ctx.release_pointer();
             ctx.handled();
             return Some(DragNudge::one(update));
         }
 
-        if self.keyboard_step <= 0.0 || !k.modifiers.is_empty() || self.aktif.is_some() {
+        if self.keyboard_step <= 0.0 || !k.modifiers.is_empty() || self.active.is_some() {
             return None;
         }
 
         let step = self.keyboard_step;
-        let arah = if k.code.is(NamedKey::ArrowLeft) {
+        let direction = if k.code.is(NamedKey::ArrowLeft) {
             Point::new(-step, 0.0)
         } else if k.code.is(NamedKey::ArrowRight) {
             Point::new(step, 0.0)
@@ -709,13 +709,13 @@ impl DragGesture {
         // An arrow across the grain is not this gesture's business; letting it
         // through unhandled is what keeps ⯅/⯆ working inside a horizontal
         // control that lives in a scroll view.
-        let delta = self.axis.constrain(arah);
+        let delta = self.axis.constrain(direction);
         if delta == Point::ZERO {
             return None;
         }
 
         ctx.handled();
-        let buat = |phase: DragPhase, delta: Point| DragUpdate {
+        let create = |phase: DragPhase, delta: Point| DragUpdate {
             phase,
             delta,
             // A key press has no speed: handing a spring a made-up velocity is
@@ -732,9 +732,9 @@ impl DragGesture {
             time: k.time,
         };
         Some(DragNudge::three(
-            buat(DragPhase::Down, Point::ZERO),
-            buat(DragPhase::Start, delta),
-            buat(DragPhase::End, delta),
+            create(DragPhase::Down, Point::ZERO),
+            create(DragPhase::Start, delta),
+            create(DragPhase::End, delta),
         ))
     }
 
@@ -745,7 +745,7 @@ impl DragGesture {
     /// elsewhere. Returns the [`DragPhase::Cancel`] report to pass on, or
     /// `None` when nothing was in flight.
     pub fn cancel(&mut self, ctx: &mut EventCtx<'_>) -> Option<DragUpdate> {
-        let update = self.batal(DragSource::Pointer, Modifiers::NONE, Duration::ZERO)?;
+        let update = self.cancel_with(DragSource::Pointer, Modifiers::NONE, Duration::ZERO)?;
         ctx.release_pointer();
         Some(update)
     }
@@ -757,14 +757,14 @@ impl DragGesture {
     /// the router's own [`super::InputRouter::sync`] will drop the capture
     /// along with the node.
     pub fn reset(&mut self) {
-        self.aktif = None;
+        self.active = None;
     }
 
     // -- internals --------------------------------------------------------
 
-    fn turun(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) -> Option<DragUpdate> {
+    fn down(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) -> Option<DragUpdate> {
         // A second button pressed during a drag is not a second drag.
-        if self.aktif.is_some() {
+        if self.active.is_some() {
             return None;
         }
         if let Some(wanted) = self.button {
@@ -775,7 +775,7 @@ impl DragGesture {
 
         let mut velocity = VelocityTracker::new();
         velocity.add(p.time, p.position);
-        self.aktif = Some(Aktif {
+        self.active = Some(Active {
             start: p.position,
             local_start: ctx.local(),
             position: p.position,
@@ -793,14 +793,14 @@ impl DragGesture {
             ctx.request_focus();
         }
         ctx.handled();
-        Some(self.laporan(DragPhase::Down, DragSource::Pointer, p.modifiers, p.time))
+        Some(self.report(DragPhase::Down, DragSource::Pointer, p.modifiers, p.time))
     }
 
-    fn gerak(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) -> Option<DragUpdate> {
+    fn motion(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) -> Option<DragUpdate> {
         let axis = self.axis;
         let threshold = self.threshold;
         let local = ctx.local();
-        let a = self.aktif.as_mut()?;
+        let a = self.active.as_mut()?;
         a.position = p.position;
         a.local = local;
         a.velocity.add(p.time, p.position);
@@ -809,8 +809,8 @@ impl DragGesture {
             a.position.x - a.start.x,
             a.position.y - a.start.y,
         ));
-        let baru = !a.moved && travel >= threshold;
-        if baru {
+        let new = !a.moved && travel >= threshold;
+        if new {
             a.moved = true;
         }
         let dragging = a.moved;
@@ -821,58 +821,58 @@ impl DragGesture {
         if !dragging {
             return None;
         }
-        let phase = if baru {
+        let phase = if new {
             DragPhase::Start
         } else {
             DragPhase::Update
         };
-        Some(self.laporan(phase, DragSource::Pointer, p.modifiers, p.time))
+        Some(self.report(phase, DragSource::Pointer, p.modifiers, p.time))
     }
 
-    fn naik(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) -> Option<DragUpdate> {
-        self.aktif.as_ref()?;
+    fn up(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) -> Option<DragUpdate> {
+        self.active.as_ref()?;
         // A gesture waiting on the primary button is not ended by some other
         // button coming up — unless that release left no button down at all.
-        let selesai = match self.button {
+        let done = match self.button {
             Some(wanted) => p.button == Some(wanted) || p.buttons.is_empty(),
             None => true,
         };
-        if !selesai {
+        if !done {
             ctx.handled();
             return None;
         }
 
         let local = ctx.local();
         {
-            let a = self.aktif.as_mut()?;
+            let a = self.active.as_mut()?;
             a.position = p.position;
             a.local = local;
             a.velocity.add(p.time, p.position);
         }
-        let update = self.laporan(DragPhase::End, DragSource::Pointer, p.modifiers, p.time);
-        self.aktif = None;
+        let update = self.report(DragPhase::End, DragSource::Pointer, p.modifiers, p.time);
+        self.active = None;
         ctx.release_pointer();
         ctx.handled();
         Some(update)
     }
 
-    fn batal(
+    fn cancel_with(
         &mut self,
         source: DragSource,
         modifiers: Modifiers,
         time: Duration,
     ) -> Option<DragUpdate> {
-        self.aktif.as_ref()?;
+        self.active.as_ref()?;
         // The velocity is deliberately reported as zero: a cancelled gesture
         // has nothing to hand over: whatever it moved is going back, and a
         // spring aimed at the origin must not be given a shove on the way.
-        let mut update = self.laporan(DragPhase::Cancel, source, modifiers, time);
+        let mut update = self.report(DragPhase::Cancel, source, modifiers, time);
         update.velocity = Velocity::ZERO;
-        self.aktif = None;
+        self.active = None;
         Some(update)
     }
 
-    fn kecepatan(&self, a: &Aktif) -> Velocity {
+    fn speed(&self, a: &Active) -> Velocity {
         let v = self.axis.constrain_velocity(a.velocity.velocity());
         match self.velocity_limit {
             Some(max) => v.clamp_magnitude(max),
@@ -880,7 +880,7 @@ impl DragGesture {
         }
     }
 
-    fn laporan(
+    fn report(
         &self,
         phase: DragPhase,
         source: DragSource,
@@ -888,16 +888,16 @@ impl DragGesture {
         time: Duration,
     ) -> DragUpdate {
         let a = self
-            .aktif
+            .active
             .as_ref()
-            .expect("laporan is only built while a gesture is in flight");
+            .expect("report is only built while a gesture is in flight");
         DragUpdate {
             phase,
             delta: self.axis.constrain(Point::new(
                 a.position.x - a.start.x,
                 a.position.y - a.start.y,
             )),
-            velocity: self.kecepatan(a),
+            velocity: self.speed(a),
             start: a.start,
             position: a.position,
             local_start: a.local_start,
@@ -916,7 +916,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sumbu_membuang_komponen_yang_tidak_diizinkan() {
+    fn the_axis_drops_the_component_that_is_not_allowed() {
         let p = Point::new(30.0, -12.0);
         assert_eq!(DragAxis::Free.constrain(p), p);
         assert_eq!(DragAxis::Horizontal.constrain(p), Point::new(30.0, 0.0));
@@ -924,7 +924,7 @@ mod tests {
     }
 
     #[test]
-    fn sumbu_membuang_komponen_kecepatan() {
+    fn the_axis_drops_the_velocity_component() {
         let v = Velocity::new(400.0, -900.0);
         assert_eq!(DragAxis::Free.constrain_velocity(v), v);
         assert_eq!(
@@ -938,7 +938,7 @@ mod tests {
     }
 
     #[test]
-    fn jarak_tempuh_hanya_menghitung_sumbu_yang_diizinkan() {
+    fn travel_distance_counts_only_the_allowed_axis() {
         let p = Point::new(3.0, 4.0);
         assert!((DragAxis::Free.travel(p) - 5.0).abs() < 1e-5);
         assert_eq!(DragAxis::Horizontal.travel(p), 3.0);
@@ -946,7 +946,7 @@ mod tests {
     }
 
     #[test]
-    fn sumbu_tata_letak_menjadi_sumbu_seret() {
+    fn a_layout_axis_becomes_a_drag_axis() {
         assert_eq!(
             DragAxis::from(crate::tree::Axis::Horizontal),
             DragAxis::Horizontal
@@ -958,7 +958,7 @@ mod tests {
     }
 
     #[test]
-    fn recogniser_baru_diam() {
+    fn new_recogniser_is_idle() {
         let g = DragGesture::new();
         assert!(!g.is_active());
         assert!(!g.is_dragging());
@@ -971,7 +971,7 @@ mod tests {
     }
 
     #[test]
-    fn nilai_konfigurasi_tidak_pernah_negatif() {
+    fn configuration_values_are_never_negative() {
         let g = DragGesture::new()
             .threshold(-5.0)
             .keyboard_step(-2.0)
@@ -982,7 +982,7 @@ mod tests {
     }
 
     #[test]
-    fn fase_akhir_dikenali() {
+    fn final_phases_are_recognised() {
         assert!(DragPhase::End.is_final());
         assert!(DragPhase::Cancel.is_final());
         assert!(!DragPhase::Down.is_final());
@@ -991,8 +991,8 @@ mod tests {
     }
 
     #[test]
-    fn nudge_menyimpan_urutan_laporannya() {
-        let dasar = DragUpdate {
+    fn nudge_keeps_the_order_of_its_reports() {
+        let base = DragUpdate {
             phase: DragPhase::Down,
             delta: Point::ZERO,
             velocity: Velocity::ZERO,
@@ -1006,29 +1006,29 @@ mod tests {
             modifiers: Modifiers::NONE,
             time: Duration::ZERO,
         };
-        let mut b = dasar;
+        let mut b = base;
         b.phase = DragPhase::Start;
-        let mut c = dasar;
+        let mut c = base;
         c.phase = DragPhase::End;
 
-        let nudge = DragNudge::three(dasar, b, c);
+        let nudge = DragNudge::three(base, b, c);
         assert_eq!(nudge.len(), 3);
         assert!(!nudge.is_empty());
         assert_eq!(nudge.last().phase, DragPhase::End);
-        let fase: Vec<DragPhase> = nudge.into_iter().map(|u| u.phase).collect();
+        let phase: Vec<DragPhase> = nudge.into_iter().map(|u| u.phase).collect();
         assert_eq!(
-            fase,
+            phase,
             vec![DragPhase::Down, DragPhase::Start, DragPhase::End]
         );
 
-        let satu = DragNudge::one(c);
-        assert_eq!(satu.len(), 1);
-        assert_eq!(satu.as_slice().len(), 1);
-        assert_eq!((&satu).into_iter().count(), 1);
+        let one = DragNudge::one(c);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one.as_slice().len(), 1);
+        assert_eq!((&one).into_iter().count(), 1);
     }
 
     #[test]
-    fn callback_dibandingkan_secara_identitas() {
+    fn callbacks_are_compared_by_identity() {
         let a = DragCallback::new(|_| {});
         let b = DragCallback::new(|_| {});
         assert_eq!(a, a.clone());

@@ -120,11 +120,11 @@ impl<V: ViewNode + Decorated> Builder<V> {
 ///
 /// A decoration never changes size, so it does **not** trigger layout — only a
 /// repaint. That is the difference between `bg` and `padding`.
-fn terapkan_dekorasi(lama: &mut Decoration, baru: &Decoration) -> Dirty {
-    if lama == baru {
+fn apply_decoration(old: &mut Decoration, new: &Decoration) -> Dirty {
+    if old == new {
         return Dirty::NONE;
     }
-    *lama = *baru;
+    *old = *new;
     Dirty::PAINT
 }
 
@@ -176,7 +176,7 @@ impl ViewNode for FixedProps {
             n.role = self.role;
             dirty |= Dirty::PAINT;
         }
-        dirty |= terapkan_dekorasi(&mut n.decoration, &self.decoration);
+        dirty |= apply_decoration(&mut n.decoration, &self.decoration);
         dirty
     }
 }
@@ -249,7 +249,7 @@ impl ViewNode for PadProps {
             n.insets = self.insets;
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
-        dirty |= terapkan_dekorasi(&mut n.decoration, &self.decoration);
+        dirty |= apply_decoration(&mut n.decoration, &self.decoration);
         dirty
     }
 }
@@ -300,7 +300,7 @@ impl ViewNode for ConstrainProps {
             n.extra = self.extra;
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
-        dirty |= terapkan_dekorasi(&mut n.decoration, &self.decoration);
+        dirty |= apply_decoration(&mut n.decoration, &self.decoration);
         dirty
     }
 }
@@ -424,7 +424,7 @@ impl ViewNode for LayoutProps {
         let n = node
             .downcast_mut::<TaffyBox>()
             .expect("same view type means same render node type");
-        let mut dirty = terapkan_dekorasi(&mut n.decoration, &self.decoration);
+        let mut dirty = apply_decoration(&mut n.decoration, &self.decoration);
         if n.style != self.style {
             n.style = self.style.clone();
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
@@ -734,13 +734,13 @@ impl Decorated for ViewportProps {
 
 impl ViewNode for ViewportProps {
     fn build(&self) -> Box<dyn RenderNode> {
-        let bawaan = Viewport::default();
+        let default = Viewport::default();
         Box::new(Viewport {
             axis: self.axis,
-            scroll: self.scroll.unwrap_or(bawaan.scroll),
-            line_height: self.line_height.unwrap_or(bawaan.line_height),
+            scroll: self.scroll.unwrap_or(default.scroll),
+            line_height: self.line_height.unwrap_or(default.line_height),
             decoration: self.decoration,
-            ..bawaan
+            ..default
         })
     }
 
@@ -765,7 +765,7 @@ impl ViewNode for ViewportProps {
         if let Some(line_height) = self.line_height {
             n.line_height = line_height;
         }
-        dirty |= terapkan_dekorasi(&mut n.decoration, &self.decoration);
+        dirty |= apply_decoration(&mut n.decoration, &self.decoration);
         dirty
     }
 }

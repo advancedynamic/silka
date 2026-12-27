@@ -11,24 +11,24 @@
 use silka::prelude::*;
 
 fn main() -> silka::Result {
-    app("Halo silka").size(420.0, 260.0).run(halaman)
+    app("Hello silka").size(420.0, 260.0).run(page)
 }
 
 /// The whole "application": one centered greeting.
-fn halaman(_cx: &BuildCtx) -> View {
+fn page(_cx: &BuildCtx) -> View {
     div()
         .justify_center()
         .items_center()
         .gap_2()
         .p_8()
         .child(
-            text("Halo, silka")
+            text("Hello, silka")
                 .font(FontToken::Title1)
                 .text_color(ColorToken::Label)
                 .single_line(),
         )
         .child(
-            text("Jendela pertamamu sudah jalan.")
+            text("Your first window is running.")
                 .text_base()
                 .text_color(ColorToken::SecondaryLabel)
                 .single_line(),

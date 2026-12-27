@@ -256,25 +256,25 @@ mod tests {
     use silka_theme::{Appearance, Preset};
 
     #[test]
-    fn setiap_warna_berasal_dari_token() {
+    fn every_color_comes_from_a_token() {
         // The check that catches a literal sneaking in: switching appearance
         // must move every surface color the chart draws with. A hard-coded grey
         // would stay put and be the one element that does not follow dark mode.
         for preset in Preset::ALL {
-            let terang = ChartStyle::from_theme(&Theme::new(preset, Appearance::Light));
-            let gelap = ChartStyle::from_theme(&Theme::new(preset, Appearance::Dark));
-            assert_ne!(terang.grid, gelap.grid, "{preset:?}");
-            assert_ne!(terang.tick_label, gelap.tick_label, "{preset:?}");
-            assert_ne!(terang.label, gelap.label, "{preset:?}");
+            let light = ChartStyle::from_theme(&Theme::new(preset, Appearance::Light));
+            let dark = ChartStyle::from_theme(&Theme::new(preset, Appearance::Dark));
+            assert_ne!(light.grid, dark.grid, "{preset:?}");
+            assert_ne!(light.tick_label, dark.tick_label, "{preset:?}");
+            assert_ne!(light.label, dark.label, "{preset:?}");
             assert_ne!(
-                terang.segment_gap_color, gelap.segment_gap_color,
+                light.segment_gap_color, dark.segment_gap_color,
                 "{preset:?}"
             );
         }
     }
 
     #[test]
-    fn geometri_sudut_mengikuti_preset() {
+    fn corner_geometry_follows_the_preset() {
         // A bar's end is a squircle in Cupertino and an arc in Tailwind, and
         // this crate never decides which — the token does (§2.7, §3.6).
         let cup = ChartStyle::from_theme(&Theme::cupertino(Appearance::Light));
@@ -284,32 +284,32 @@ mod tests {
     }
 
     #[test]
-    fn ukuran_mengikuti_skala_spacing() {
+    fn sizes_follow_the_spacing_scale() {
         // Doubling the spacing unit must scale the marks with it — proof the
         // numbers come from the scale rather than from constants.
         let t = Theme::cupertino(Appearance::Light);
-        let besar = t.with_spacing(silka_theme::SpacingTokens { unit: 8.0 });
+        let large = t.with_spacing(silka_theme::SpacingTokens { unit: 8.0 });
         let a = ChartStyle::from_theme(&t);
-        let b = ChartStyle::from_theme(&besar);
+        let b = ChartStyle::from_theme(&large);
         assert_eq!(b.line_width, a.line_width * 2.0);
         assert_eq!(b.swatch_size, a.swatch_size * 2.0);
         assert_eq!(b.tick_gap, a.tick_gap * 2.0);
     }
 
     #[test]
-    fn geometri_tidak_berubah_saat_gelap() {
+    fn geometry_does_not_change_in_dark_mode() {
         // Sunset must not move the layout: only colors change with appearance.
         for preset in Preset::ALL {
-            let terang = ChartStyle::from_theme(&Theme::new(preset, Appearance::Light));
-            let gelap = ChartStyle::from_theme(&Theme::new(preset, Appearance::Dark));
-            assert_eq!(terang.line_width, gelap.line_width, "{preset:?}");
-            assert_eq!(terang.tick_gap, gelap.tick_gap, "{preset:?}");
-            assert_eq!(terang.bar_corners, gelap.bar_corners, "{preset:?}");
+            let light = ChartStyle::from_theme(&Theme::new(preset, Appearance::Light));
+            let dark = ChartStyle::from_theme(&Theme::new(preset, Appearance::Dark));
+            assert_eq!(light.line_width, dark.line_width, "{preset:?}");
+            assert_eq!(light.tick_gap, dark.tick_gap, "{preset:?}");
+            assert_eq!(light.bar_corners, dark.bar_corners, "{preset:?}");
         }
     }
 
     #[test]
-    fn sparkline_melepas_segala_yang_butuh_ruang() {
+    fn sparkline_drops_everything_that_needs_room() {
         let t = Theme::cupertino(Appearance::Dark);
         let s = ChartStyle::from_theme(&t).sparkline(&t);
         assert_eq!(s.padding, 0.0);
@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn warna_deret_bisa_ditimpa() {
+    fn series_colors_can_be_overridden() {
         let s = ChartStyle::from_theme(&Theme::default());
         assert_eq!(s.series_color(1, None), s.palette.slot(1));
         assert_eq!(s.series_color(1, Some(Color::WHITE)), Color::WHITE);

@@ -40,18 +40,18 @@ use silka_widgets::wysiwyg::{
 use silka_widgets::{active_fonts, overlay_layer, text, SelectState};
 
 /// The page title.
-pub const JUDUL: &str = "WYSIWYG editor";
+pub const TITLE: &str = "WYSIWYG editor";
 /// The editor's a11y name.
-pub const NASKAH: &str = "Release draft";
+pub const SCRIPT: &str = "Release draft";
 /// The address used by the sample link.
-pub const TAUTAN: &str = "https://silka.dev/rilis";
+pub const LINK: &str = "https://silka.dev/releases";
 
 /// The editor width in spacing-scale steps (4pt) — 150 steps = 600pt.
-const LEBAR: f32 = 150.0;
+const WIDTH: f32 = 150.0;
 
 /// The document the page opens with: every block kind and every mark, so a
 /// regression in any of them is visible without typing a character.
-pub fn naskah_awal() -> Document {
+pub fn initial_script() -> Document {
     Document::from_blocks(vec![
         Block::plain(BlockKind::Heading1, "Release notes"),
         Block::new(
@@ -62,7 +62,7 @@ pub fn naskah_awal() -> Document {
                 Span::plain(" is finally "),
                 Span::new("out", InlineStyle::with_marks(Marks::ITALIC)),
                 Span::plain(" — see "),
-                Span::new("the full notes", InlineStyle::link(TAUTAN)),
+                Span::new("the full notes", InlineStyle::link(LINK)),
                 Span::plain("."),
             ],
         ),
@@ -83,44 +83,44 @@ pub fn naskah_awal() -> Document {
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
-    let naskah = use_signal(naskah_awal);
-    let keadaan = use_signal(EditorSnapshot::default);
-    let blok = use_signal(SelectState::new);
-    let tautan_terbuka = use_signal(|| false);
-    let tautan_url = use_signal(String::new);
+    let script = use_signal(initial_script);
+    let state = use_signal(EditorSnapshot::default);
+    let block = use_signal(SelectState::new);
+    let open_link = use_signal(|| false);
+    let link_url = use_signal(String::new);
     // The in-app pasteboard. A shell would put `Clipping::rich` on the system
     // pasteboard under a private flavour and `Clipping::plain` under the public
     // one; the gallery has no pasteboard yet (INTEGRASI-NATIVE §4), and a
     // signal proves exactly the same round trip.
-    let papan = use_signal(String::new);
+    let board = use_signal(String::new);
     // The command queue is created **once** and shared by the toolbar, the
     // dialog, and the editor — a fresh one per rebuild would drop whatever a
     // button posted in the frame before it.
-    let saluran = use_signal(EditorHandle::new).get();
+    let channels = use_signal(EditorHandle::new).get();
 
-    let bar = toolbar(saluran.clone(), &keadaan.get())
-        .block_state(blok)
+    let bar = toolbar(channels.clone(), &state.get())
+        .block_state(block)
         .on_link(move || {
-            tautan_url.set(keadaan.get().link.unwrap_or_default());
-            tautan_terbuka.set(true);
+            link_url.set(state.get().link.unwrap_or_default());
+            open_link.set(true);
         });
-    let dialog = link_dialog(saluran.clone(), tautan_url.get())
-        .open(tautan_terbuka.get())
-        .text(keadaan.get().selected_text)
-        .on_url(move |s| tautan_url.set(s.to_string()))
-        .on_close(move || tautan_terbuka.set(false));
+    let dialog = link_dialog(channels.clone(), link_url.get())
+        .open(open_link.get())
+        .text(state.get().selected_text)
+        .on_url(move |s| link_url.set(s.to_string()))
+        .on_close(move || open_link.set(false));
 
-    let isi = column([
-        crate::kepala::pembuka(
+    let content = column([
+        crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "Select part of a word and press ⌘B: the style span splits exactly \
                  there. Press ⌘Z after deleting a selection that crosses blocks \
                  — a heading becomes a heading again, a bullet a bullet again. \
@@ -129,16 +129,16 @@ pub fn halaman(cx: &BuildCtx) -> View {
         bar.view(),
         editor(
             &t,
-            Kabel {
-                naskah,
-                keadaan,
-                papan,
-                tautan_terbuka,
-                tautan_url,
-                saluran,
+            Wiring {
+                script,
+                state,
+                board,
+                open_link,
+                link_url,
+                channels,
             },
         ),
-        gema(keadaan, naskah),
+        echo(state, script),
     ])
     .spacing(t.space(4.0))
     .main(MainAlign::Start)
@@ -148,7 +148,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
     // Both the dropdown's popup and the link modal live in the **one** overlay
     // layer, exactly as `KOMPONEN.md` rule #3 demands: this page computes no
     // position and owns no panel.
-    overlay_layer(isi)
+    overlay_layer(content)
         .overlay(bar.popup())
         .overlay(dialog)
         .into()
@@ -159,50 +159,50 @@ pub fn halaman(cx: &BuildCtx) -> View {
 /// A named struct rather than six positional arguments: six `Signal`s in a row
 /// is how two of them end up swapped without the compiler noticing.
 #[derive(Clone)]
-struct Kabel {
-    naskah: Signal<Document>,
-    keadaan: Signal<EditorSnapshot>,
-    papan: Signal<String>,
-    tautan_terbuka: Signal<bool>,
-    tautan_url: Signal<String>,
-    saluran: EditorHandle,
+struct Wiring {
+    script: Signal<Document>,
+    state: Signal<EditorSnapshot>,
+    board: Signal<String>,
+    open_link: Signal<bool>,
+    link_url: Signal<String>,
+    channels: EditorHandle,
 }
 
 /// The editor itself, in its own component.
 ///
-/// Its own component so that writing `naskah` rebuilds this subtree and nothing
+/// Its own component so that writing `script` rebuilds this subtree and nothing
 /// else — which is exactly why the node the user is typing into is never
 /// rebuilt out from under them (§2.5).
-fn editor(t: &Theme, kabel: Kabel) -> View {
+fn editor(t: &Theme, wiring: Wiring) -> View {
     let theme = *t;
-    let Kabel {
-        naskah,
-        keadaan,
-        papan,
-        tautan_terbuka,
-        tautan_url,
-        saluran,
-    } = kabel;
+    let Wiring {
+        script,
+        state,
+        board,
+        open_link,
+        link_url,
+        channels,
+    } = wiring;
     component("editor-wysiwyg", move |cx| {
         let t: Theme = cx.env::<Signal<Theme>>().map(|s| s.get()).unwrap_or(theme);
-        let tempel = saluran.clone();
-        let e = wysiwyg(naskah.get())
-            .key("naskah")
-            .handle(saluran.clone())
-            .label(NASKAH)
+        let paste = channels.clone();
+        let e = wysiwyg(script.get())
+            .key("draft")
+            .handle(channels.clone())
+            .label(SCRIPT)
             .placeholder("Write the release notes…")
             .rows(14)
-            .on_change(move |d| naskah.set(d.clone()))
-            .on_state(move |s| keadaan.set(s.clone()))
-            .on_copy(move |c| papan.set(c.rich.clone()))
+            .on_change(move |d| script.set(d.clone()))
+            .on_state(move |s| state.set(s.clone()))
+            .on_copy(move |c| board.set(c.rich.clone()))
             .on_paste(move || {
                 // The rich flavour is preferred and the plain one is the
                 // fallback — the same order a shell would ask the pasteboard
                 // for its flavours in.
-                let isi = papan.get();
-                match decode(&isi) {
-                    Some(f) => tempel.post(EditorCommand::InsertFragment(f)),
-                    None if !isi.is_empty() => tempel.post(EditorCommand::InsertText(isi)),
+                let content = board.get();
+                match decode(&content) {
+                    Some(f) => paste.post(EditorCommand::InsertFragment(f)),
+                    None if !content.is_empty() => paste.post(EditorCommand::InsertText(content)),
                     None => {}
                 }
             })
@@ -210,11 +210,11 @@ fn editor(t: &Theme, kabel: Kabel) -> View {
                 // The editor cannot open a modal — it has no overlay layer of
                 // its own — so it asks, and the page opens the one it already
                 // mounted, prefilled with the link the caret is already in.
-                tautan_url.set(keadaan.get().link.unwrap_or_default());
-                tautan_terbuka.set(true);
+                link_url.set(state.get().link.unwrap_or_default());
+                open_link.set(true);
             });
         constrained(
-            BoxConstraints::new(t.space(LEBAR), t.space(LEBAR), 0.0, f32::INFINITY),
+            BoxConstraints::new(t.space(WIDTH), t.space(WIDTH), 0.0, f32::INFINITY),
             View::from(e),
         )
         .into()
@@ -224,32 +224,32 @@ fn editor(t: &Theme, kabel: Kabel) -> View {
 /// The status row below the editor — the only place the document is read for
 /// display, which makes it living proof that an IME preedit has not yet reached
 /// the application.
-fn gema(keadaan: Signal<EditorSnapshot>, naskah: Signal<Document>) -> View {
-    component("gema-wysiwyg", move |cx| {
+fn echo(state: Signal<EditorSnapshot>, script: Signal<Document>) -> View {
+    component("echo-wysiwyg", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let d = naskah.get();
-        let s = keadaan.get();
-        let blok = d.block_count();
-        let huruf = d.access_text().chars().count();
-        let jenis = s
+        let d = script.get();
+        let s = state.get();
+        let block = d.block_count();
+        let letter = d.access_text().chars().count();
+        let kind = s
             .kind
             .map_or("mixed".to_string(), |k| k.label().to_string());
-        let gaya = Marks::ALL
+        let style = Marks::ALL
             .iter()
             .filter(|m| s.marks.contains(**m))
             .map(|m| m.name())
             .collect::<Vec<_>>()
             .join(" · ");
-        let gaya = if gaya.is_empty() {
+        let style = if style.is_empty() {
             "plain".to_string()
         } else {
-            gaya
+            style
         };
-        let teks = format!(
-            "{blok} blocks · {huruf} characters · caret in {jenis} · style: {gaya}{}",
+        let body_text = format!(
+            "{block} blocks · {letter} characters · caret in {kind} · style: {style}{}",
             if s.can_undo { " · ⌘Z available" } else { "" }
         );
-        text(teks)
+        text(body_text)
             .size(t.typography.footnote.size)
             .color(t.color.secondary_label)
             .single_line()
@@ -275,36 +275,34 @@ mod tests {
 
     /// A headless app assembled **exactly the way `run_app_with` does it**.
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
-    fn frame(ui: &mut AppRuntime, waktu: Instant) {
-        ui.animate_at(waktu, silka_widgets::advance);
+    fn frame(ui: &mut AppRuntime, time: Instant) {
+        ui.animate_at(time, silka_widgets::advance);
         ui.frame();
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn nilai(ui: &AppRuntime, label: &str) -> String {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
+    fn value(ui: &AppRuntime, label: &str) -> String {
+        let tree = ui.access_tree();
+        tree.find_label(label)
             .and_then(|e| e.node.value.clone())
-            .unwrap_or_else(|| panic!("{label:?} tanpa nilai:\n{}", pohon.dump()))
+            .unwrap_or_else(|| panic!("{label:?} has no value:\n{}", tree.dump()))
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
@@ -313,121 +311,123 @@ mod tests {
         // transition scheduled has to look before the frame runs.
     }
 
-    fn tombol(ui: &mut AppRuntime, code: KeyCode, m: Modifiers, ms: u64) {
+    fn button(ui: &mut AppRuntime, code: KeyCode, m: Modifiers, ms: u64) {
         ui.dispatch(&Event::Key(
             KeyEvent::pressed(code, Duration::from_millis(ms)).modifiers(m),
         ));
         ui.frame();
     }
 
-    fn ketik(ui: &mut AppRuntime, teks: &str) {
-        for (i, c) in teks.chars().enumerate() {
-            let waktu = 100 + i as u64 * 20;
+    fn type_text(ui: &mut AppRuntime, body_text: &str) {
+        for (i, c) in body_text.chars().enumerate() {
+            let time = 100 + i as u64 * 20;
             let code = match c {
                 ' ' => KeyCode::Named(NamedKey::Space),
                 '\n' => KeyCode::Named(NamedKey::Enter),
                 c => KeyCode::Character(c),
             };
-            tombol(ui, code, Modifiers::NONE, waktu);
+            button(ui, code, Modifiers::NONE, time);
         }
     }
 
     /// The status row below the editor.
-    fn gema_terbaca(ui: &AppRuntime) -> String {
-        let pohon = ui.access_tree();
-        pohon
-            .entries()
+    fn echo_is_readable(ui: &AppRuntime) -> String {
+        let tree = ui.access_tree();
+        tree.entries()
             .iter()
             .filter_map(|e| e.node.label.clone())
             .find(|l| l.contains("blocks ·"))
-            .unwrap_or_else(|| panic!("tidak ada baris gema:\n{}", pohon.dump()))
+            .unwrap_or_else(|| panic!("there is no echo row:\n{}", tree.dump()))
     }
 
     #[test]
-    fn halaman_menampilkan_editor_multiline_yang_bisa_dibacakan() {
+    fn the_page_shows_a_multiline_editor_that_can_be_announced() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
-        let e = pohon
-            .find_label(NASKAH)
-            .unwrap_or_else(|| panic!("{NASKAH} hilang:\n{}", pohon.dump()));
+        let tree = ui.access_tree();
+        let e = tree
+            .find_label(SCRIPT)
+            .unwrap_or_else(|| panic!("{SCRIPT} is missing:\n{}", tree.dump()));
         assert_eq!(e.node.role, AccessRole::MultilineTextInput);
-        assert!(e.node.text_selection.is_some(), "caret harus dilaporkan");
+        assert!(
+            e.node.text_selection.is_some(),
+            "the caret must be reported"
+        );
         assert!(e.node.actions.contains(AccessActions::SET_VALUE));
-        assert!(nilai(&ui, NASKAH).starts_with("Release notes"));
-        assert!(gema_terbaca(&ui).contains("9 blocks"));
+        assert!(value(&ui, SCRIPT).starts_with("Release notes"));
+        assert!(echo_is_readable(&ui).contains("9 blocks"));
     }
 
     #[test]
-    fn menebalkan_sebagian_seleksi_terlihat_di_toolbar_dan_di_dokumen() {
+    fn bolding_part_of_a_selection_shows_in_the_toolbar_and_the_document() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
-        let titik = kotak(&ui, NASKAH).center();
-        klik(&mut ui, titik);
+        let point = bounds(&ui, SCRIPT).center();
+        click(&mut ui, point);
 
         ui.frame();
-        // ⌘Home, then ⇧→ four times over "Cata", then ⌘B.
-        tombol(
+        // ⌘Home, then ⇧→ four times over "Rele", then ⌘B.
+        button(
             &mut ui,
             KeyCode::Named(NamedKey::Home),
             Modifiers::COMMAND,
             100,
         );
         for i in 0..4 {
-            tombol(
+            button(
                 &mut ui,
                 KeyCode::Named(NamedKey::ArrowRight),
                 Modifiers::SHIFT,
                 200 + i * 10,
             );
         }
-        tombol(&mut ui, KeyCode::Character('b'), Modifiers::COMMAND, 300);
+        button(&mut ui, KeyCode::Character('b'), Modifiers::COMMAND, 300);
         ui.frame();
 
         assert!(
-            gema_terbaca(&ui).contains("Bold"),
-            "toolbar harus memantulkan gaya: {}",
-            gema_terbaca(&ui)
+            echo_is_readable(&ui).contains("Bold"),
+            "the toolbar must reflect the style: {}",
+            echo_is_readable(&ui)
         );
-        assert_eq!(nilai(&ui, NASKAH).lines().next(), Some("Release notes"));
+        assert_eq!(value(&ui, SCRIPT).lines().next(), Some("Release notes"));
     }
 
     #[test]
-    fn undo_mengembalikan_struktur_blok() {
+    fn undo_restores_the_block_structure() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
-        let titik = kotak(&ui, NASKAH).center();
-        klik(&mut ui, titik);
+        let point = bounds(&ui, SCRIPT).center();
+        click(&mut ui, point);
         ui.frame();
-        assert!(gema_terbaca(&ui).contains("9 blocks"));
+        assert!(echo_is_readable(&ui).contains("9 blocks"));
 
         // ⌘A then type: nine blocks collapse into one.
-        tombol(&mut ui, KeyCode::Character('a'), Modifiers::COMMAND, 100);
-        ketik(&mut ui, "X");
+        button(&mut ui, KeyCode::Character('a'), Modifiers::COMMAND, 100);
+        type_text(&mut ui, "X");
         assert!(
-            gema_terbaca(&ui).contains("1 block"),
+            echo_is_readable(&ui).contains("1 block"),
             "{}",
-            gema_terbaca(&ui)
+            echo_is_readable(&ui)
         );
 
-        tombol(&mut ui, KeyCode::Character('z'), Modifiers::COMMAND, 400);
+        button(&mut ui, KeyCode::Character('z'), Modifiers::COMMAND, 400);
         assert!(
-            gema_terbaca(&ui).contains("9 blocks"),
-            "⌘Z harus mengembalikan sembilan blok, bukan sekadar teksnya: {}",
-            gema_terbaca(&ui)
+            echo_is_readable(&ui).contains("9 blocks"),
+            "⌘Z must restore nine blocks, not just their text: {}",
+            echo_is_readable(&ui)
         );
-        assert!(nilai(&ui, NASKAH).starts_with("Release notes"));
+        assert!(value(&ui, SCRIPT).starts_with("Release notes"));
     }
 
     #[test]
-    fn preedit_ime_belum_sampai_ke_aplikasi_sampai_commit() {
+    fn the_ime_preedit_does_not_reach_the_app_until_commit() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
-        let titik = kotak(&ui, NASKAH).center();
-        klik(&mut ui, titik);
+        let point = bounds(&ui, SCRIPT).center();
+        click(&mut ui, point);
         ui.frame();
-        let sebelum = nilai(&ui, NASKAH);
+        let before = value(&ui, SCRIPT);
 
         ui.dispatch(&Event::Ime(ImeEvent::Enabled));
         ui.dispatch(&Event::Ime(ImeEvent::Preedit {
@@ -435,34 +435,38 @@ mod tests {
             cursor: None,
         }));
         ui.frame();
-        assert_eq!(nilai(&ui, NASKAH), sebelum, "komposisi belum jadi isi");
+        assert_eq!(
+            value(&ui, SCRIPT),
+            before,
+            "the composition is not content yet"
+        );
 
         ui.dispatch(&Event::Ime(ImeEvent::Commit("日本".into())));
         ui.frame();
-        assert!(nilai(&ui, NASKAH).contains("日本"));
+        assert!(value(&ui, SCRIPT).contains("日本"));
     }
 
     #[test]
-    fn halaman_kembali_diam_setelah_transisi_fokus() {
+    fn the_page_goes_idle_again_after_the_focus_transition() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        let mut jam = Instant::now();
-        frame(&mut ui, jam);
-        let titik = kotak(&ui, NASKAH).center();
-        klik(&mut ui, titik);
-        assert!(!ui.is_idle(), "fokus harus menjadwalkan frame");
+        let mut clock = Instant::now();
+        frame(&mut ui, clock);
+        let point = bounds(&ui, SCRIPT).center();
+        click(&mut ui, point);
+        assert!(!ui.is_idle(), "focus must schedule a frame");
 
         for _ in 0..800 {
-            jam += Duration::from_millis(8);
-            frame(&mut ui, jam);
+            clock += Duration::from_millis(8);
+            frame(&mut ui, clock);
             if ui.is_idle() {
                 break;
             }
         }
-        assert!(ui.is_idle(), "transisi fokus tidak pernah settle");
+        assert!(ui.is_idle(), "the focus transition never settles");
     }
 
     #[test]
-    fn latar_halaman_selalu_token_background_di_kedua_preset() {
+    fn the_page_background_is_always_the_background_token_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);

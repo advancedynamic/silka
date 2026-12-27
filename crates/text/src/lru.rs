@@ -66,7 +66,7 @@ impl<K: Eq + Hash + Clone, V> LruMap<K, V> {
     /// Look an entry up **and mark it as freshly used**.
     pub(crate) fn get(&mut self, key: &K) -> Option<&V> {
         let slot = *self.index.get(key)?;
-        self.ke_depan(slot);
+        self.move_to_front(slot);
         Some(&self.slot(slot).value)
     }
 
@@ -83,13 +83,13 @@ impl<K: Eq + Hash + Clone, V> LruMap<K, V> {
     pub(crate) fn insert(&mut self, key: K, value: V) {
         if let Some(&slot) = self.index.get(&key) {
             self.slot_mut(slot).value = value;
-            self.ke_depan(slot);
+            self.move_to_front(slot);
             return;
         }
         if self.index.len() >= self.capacity {
-            self.buang_terlama();
+            self.drop_oldest();
         }
-        let baru = Slot {
+        let new = Slot {
             key: key.clone(),
             value,
             prev: NIL,
@@ -97,16 +97,16 @@ impl<K: Eq + Hash + Clone, V> LruMap<K, V> {
         };
         let slot = match self.free.pop() {
             Some(s) => {
-                self.slots[s] = Some(baru);
+                self.slots[s] = Some(new);
                 s
             }
             None => {
-                self.slots.push(Some(baru));
+                self.slots.push(Some(new));
                 self.slots.len() - 1
             }
         };
         self.index.insert(key, slot);
-        self.sambung_di_depan(slot);
+        self.link_at_front(slot);
     }
 
     /// Drop every entry.
@@ -120,13 +120,13 @@ impl<K: Eq + Hash + Clone, V> LruMap<K, V> {
 
     /// Keep only the entries the predicate accepts.
     pub(crate) fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) {
-        let mut buang = Vec::new();
+        let mut discard = Vec::new();
         for slot in self.slots.iter().flatten() {
             if !keep(&slot.key, &slot.value) {
-                buang.push(slot.key.clone());
+                discard.push(slot.key.clone());
             }
         }
-        for key in buang {
+        for key in discard {
             self.remove(&key);
         }
     }
@@ -136,21 +136,21 @@ impl<K: Eq + Hash + Clone, V> LruMap<K, V> {
         let Some(slot) = self.index.remove(key) else {
             return;
         };
-        self.lepas(slot);
+        self.release(slot);
         self.slots[slot] = None;
         self.free.push(slot);
     }
 
-    fn buang_terlama(&mut self) {
+    fn drop_oldest(&mut self) {
         if self.tail == NIL {
             return;
         }
-        let korban = self.tail;
-        let key = self.slot(korban).key.clone();
+        let victim = self.tail;
+        let key = self.slot(victim).key.clone();
         self.index.remove(&key);
-        self.lepas(korban);
-        self.slots[korban] = None;
-        self.free.push(korban);
+        self.release(victim);
+        self.slots[victim] = None;
+        self.free.push(victim);
     }
 
     fn slot(&self, i: usize) -> &Slot<K, V> {
@@ -162,7 +162,7 @@ impl<K: Eq + Hash + Clone, V> LruMap<K, V> {
     }
 
     /// Unlink a slot from the recency list, leaving the slot itself alone.
-    fn lepas(&mut self, slot: usize) {
+    fn release(&mut self, slot: usize) {
         let (prev, next) = {
             let s = self.slot(slot);
             (s.prev, s.next)
@@ -182,27 +182,27 @@ impl<K: Eq + Hash + Clone, V> LruMap<K, V> {
         s.next = NIL;
     }
 
-    fn sambung_di_depan(&mut self, slot: usize) {
-        let lama = self.head;
+    fn link_at_front(&mut self, slot: usize) {
+        let old = self.head;
         {
             let s = self.slot_mut(slot);
             s.prev = NIL;
-            s.next = lama;
+            s.next = old;
         }
-        if lama != NIL {
-            self.slot_mut(lama).prev = slot;
+        if old != NIL {
+            self.slot_mut(old).prev = slot;
         } else {
             self.tail = slot;
         }
         self.head = slot;
     }
 
-    fn ke_depan(&mut self, slot: usize) {
+    fn move_to_front(&mut self, slot: usize) {
         if self.head == slot {
             return;
         }
-        self.lepas(slot);
-        self.sambung_di_depan(slot);
+        self.release(slot);
+        self.link_at_front(slot);
     }
 }
 
@@ -211,7 +211,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menyimpan_dan_mengambil_kembali() {
+    fn stores_and_retrieves() {
         let mut lru: LruMap<&str, u32> = LruMap::new(4);
         lru.insert("a", 1);
         lru.insert("b", 2);
@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn menulis_ulang_kunci_yang_sama_bukan_entri_baru() {
+    fn rewriting_the_same_key_is_not_a_new_entry() {
         let mut lru: LruMap<&str, u32> = LruMap::new(4);
         lru.insert("a", 1);
         lru.insert("a", 9);
@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn penuh_membuang_yang_paling_lama_bukan_semuanya() {
+    fn when_full_it_drops_the_oldest_not_everything() {
         let mut lru: LruMap<u32, u32> = LruMap::new(3);
         for i in 0..3 {
             lru.insert(i, i);
@@ -245,20 +245,20 @@ mod tests {
     }
 
     #[test]
-    fn entri_yang_dipakai_bertahan_dari_gelombang_entri_baru() {
+    fn entry_in_use_survives_a_wave_of_new_entries() {
         let mut lru: LruMap<u32, u32> = LruMap::new(8);
         lru.insert(1000, 1);
         // A resize-like flood of one-off keys, with the warm entry touched
         // every few inserts — exactly the pattern a window resize produces.
         for i in 0..100 {
             lru.insert(i, i);
-            assert_eq!(lru.get(&1000), Some(&1), "entri panas hilang di i={i}");
+            assert_eq!(lru.get(&1000), Some(&1), "the hot entry was lost at i={i}");
         }
         assert_eq!(lru.len(), 8);
     }
 
     #[test]
-    fn kapasitas_tidak_pernah_terlampaui() {
+    fn capacity_is_never_exceeded() {
         let mut lru: LruMap<u32, u32> = LruMap::new(5);
         for i in 0..1000 {
             lru.insert(i, i);
@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn retain_menyaring_dan_membebaskan_slot() {
+    fn retain_filters_and_frees_slots() {
         let mut lru: LruMap<u32, u32> = LruMap::new(16);
         for i in 0..10 {
             lru.insert(i, i);
@@ -290,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn clear_mengosongkan_semuanya() {
+    fn clear_empties_everything() {
         let mut lru: LruMap<u32, u32> = LruMap::new(4);
         lru.insert(1, 1);
         lru.insert(2, 2);
@@ -302,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_pemakaian_menentukan_korban_berikutnya() {
+    fn usage_order_determines_the_next_victim() {
         let mut lru: LruMap<&str, u32> = LruMap::new(2);
         lru.insert("a", 1);
         lru.insert("b", 2);

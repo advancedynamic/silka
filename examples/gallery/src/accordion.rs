@@ -23,13 +23,13 @@ use silka_widgets::{
     accordion, button_variant, collapsible, text, toggled_set, ButtonVariant, CardVariant,
 };
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Accordion";
+pub const TITLE: &str = "Accordion";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "Content you can fold away. The hard part is not \
+pub const CAPTION: &str = "Content you can fold away. The hard part is not \
     the chevron but the height: the body is laid out at its natural height \
     (otherwise the paragraph re-wraps every frame and the text \"boils\"), \
     the box is as tall as the spring says (so the rows below move with it), \
@@ -37,19 +37,19 @@ pub const KETERANGAN: &str = "Content you can fold away. The hard part is not \
     neighbours).";
 
 /// The a11y name of the single-open group.
-pub const NAMA_TANYA: &str = "Frequently asked questions";
+pub const FAQ_NAME: &str = "Frequently asked questions";
 /// The a11y name of the multi-open group.
-pub const NAMA_SETELAN: &str = "Advanced settings";
+pub const SETTINGS_NAME: &str = "Advanced settings";
 
 /// The headers of the single-open group.
-pub const TANYA: [&str; 3] = [
+pub const FAQ: [&str; 3] = [
     "How long does delivery take?",
     "How do I return an item?",
     "Can I pay on delivery?",
 ];
 
-/// The answers, in the same order as [`TANYA`].
-pub const JAWAB: [&str; 3] = [
+/// The answers, in the same order as [`FAQ`].
+pub const ANSWERS: [&str; 3] = [
     "Two to five working days on Java, and up to ten days elsewhere. The \
      tracking number is emailed as soon as the parcel is handed to the \
      courier.",
@@ -60,54 +60,51 @@ pub const JAWAB: [&str; 3] = [
 ];
 
 /// The headers of the multi-open group.
-pub const SETELAN: [&str; 3] = ["Network", "Storage", "Diagnostics (locked)"];
+pub const SETTINGS: [&str; 3] = ["Network", "Storage", "Diagnostics (locked)"];
 
 /// The button that lives inside the first answer — what proves a closed panel
 /// is genuinely out of the Tab order.
-pub const TOMBOL_LACAK: &str = "Track a parcel";
+pub const TRACK_BUTTON: &str = "Track a parcel";
 
 /// The summary line's prefix, so a test can read the open set without pixels.
-pub const AWALAN_TERBUKA: &str = "Open: ";
+pub const OPEN_PREFIX: &str = "Open: ";
 
 /// The section index that is deliberately disabled.
-pub const INDEKS_TERKUNCI: usize = 2;
+pub const LOCKED_INDEX: usize = 2;
 
 /// How the open set reads on the summary line.
-pub fn ringkas(terbuka: &[usize]) -> String {
-    if terbuka.is_empty() {
-        return format!("{AWALAN_TERBUKA}none");
+pub fn summarize(is_open: &[usize]) -> String {
+    if is_open.is_empty() {
+        return format!("{OPEN_PREFIX}none");
     }
-    let nomor: Vec<String> = terbuka.iter().map(|i| (i + 1).to_string()).collect();
-    format!("{AWALAN_TERBUKA}{}", nomor.join(", "))
+    let number: Vec<String> = is_open.iter().map(|i| (i + 1).to_string()).collect();
+    format!("{OPEN_PREFIX}{}", number.join(", "))
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
 
-    let tanya = use_signal(|| vec![0usize]);
-    let setelan = use_signal(Vec::<usize>::new);
+    let faq = use_signal(|| vec![0usize]);
+    let settings = use_signal(Vec::<usize>::new);
 
-    kepala::halaman(
+    header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
+        TITLE,
+        CAPTION,
         [
-            kepala::spesimen(
+            header::specimen(
                 &t,
                 "One at a time",
-                [
-                    grup_tanya(&t, tanya),
-                    kepala::catatan(&t, ringkas(&tanya.get())),
-                ],
+                [faq_group(&t, faq), header::notes(&t, summarize(&faq.get()))],
             ),
-            kepala::spesimen(
+            header::specimen(
                 &t,
                 "As many as you like",
                 [
-                    grup_setelan(&t, setelan),
-                    kepala::catatan(
+                    settings_group(&t, settings),
+                    header::notes(
                         &t,
                         "The third section is disabled on purpose: it is still \
                          announced as dimmed rather than silently swallowing \
@@ -120,58 +117,58 @@ pub fn halaman(cx: &BuildCtx) -> View {
 }
 
 /// The single-open group: an FAQ, which is what this mode exists for.
-fn grup_tanya(t: &Theme, terbuka: Signal<Vec<usize>>) -> View {
-    let sekarang = terbuka.get();
-    let bagian = TANYA.iter().enumerate().map(|(i, judul)| {
-        let isi: View = if i == 0 {
+fn faq_group(t: &Theme, is_open: Signal<Vec<usize>>) -> View {
+    let now = is_open.get();
+    let part = FAQ.iter().enumerate().map(|(i, title)| {
+        let content: View = if i == 0 {
             column([
-                kepala::catatan(t, JAWAB[i]),
-                View::from(button_variant(TOMBOL_LACAK, ButtonVariant::Secondary)),
+                header::notes(t, ANSWERS[i]),
+                View::from(button_variant(TRACK_BUTTON, ButtonVariant::Secondary)),
             ])
             .spacing(t.space(3.0))
             .cross(CrossAlign::Start)
             .into()
         } else {
-            kepala::catatan(t, JAWAB[i])
+            header::notes(t, ANSWERS[i])
         };
-        collapsible(*judul)
+        collapsible(*title)
             .key(i as i64)
-            .content(isi)
-            .open(sekarang.contains(&i))
+            .content(content)
+            .open(now.contains(&i))
             .on_toggle(move |_| {
-                terbuka.update(|v| *v = toggled_set(v, i, AccordionMode::Single));
+                is_open.update(|v| *v = toggled_set(v, i, AccordionMode::Single));
             })
     });
 
-    accordion(bagian).label(NAMA_TANYA).into()
+    accordion(part).label(FAQ_NAME).into()
 }
 
 /// The multi-open group: a settings panel, and one section that refuses.
-fn grup_setelan(t: &Theme, terbuka: Signal<Vec<usize>>) -> View {
-    let sekarang = terbuka.get();
-    let bagian = SETELAN.iter().enumerate().map(|(i, judul)| {
-        collapsible(*judul)
+fn settings_group(t: &Theme, is_open: Signal<Vec<usize>>) -> View {
+    let now = is_open.get();
+    let part = SETTINGS.iter().enumerate().map(|(i, title)| {
+        collapsible(*title)
             .key(i as i64)
-            .subtitle(if i == INDEKS_TERKUNCI {
+            .subtitle(if i == LOCKED_INDEX {
                 "Requires administrator rights"
             } else {
                 "Available"
             })
             .content(
-                text(format!("Body of the \"{judul}\" section."))
+                text(format!("Body of the \"{title}\" section."))
                     .size(t.typography.callout.size)
                     .color(t.color.secondary_label),
             )
-            .disabled(i == INDEKS_TERKUNCI)
-            .open(sekarang.contains(&i))
+            .disabled(i == LOCKED_INDEX)
+            .open(now.contains(&i))
             .on_toggle(move |_| {
-                terbuka.update(|v| *v = toggled_set(v, i, AccordionMode::Multiple));
+                is_open.update(|v| *v = toggled_set(v, i, AccordionMode::Multiple));
             })
     });
 
-    accordion(bagian)
+    accordion(part)
         .variant(CardVariant::Outlined)
-        .label(NAMA_SETELAN)
+        .label(SETTINGS_NAME)
         .into()
 }
 
@@ -189,51 +186,50 @@ mod tests {
     const VIEWPORT: Size = Size::new(900.0, 900.0);
     const FRAME: Duration = Duration::from_millis(16);
 
-    struct Uji {
+    struct Test {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Uji {
-        fn baru(theme: Theme) -> Self {
-            let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
-            let mut uji = Self {
+    impl Test {
+        fn new(theme: Theme) -> Self {
+            let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
+            let mut test = Self {
                 ui,
-                jam: Instant::now(),
+                clock: Instant::now(),
             };
-            uji.diam();
-            uji
+            test.idle();
+            test
         }
 
         fn frame(&mut self) {
-            self.jam += FRAME;
-            self.ui.animate_at(self.jam, crate::shell::maju);
+            self.clock += FRAME;
+            self.ui.animate_at(self.clock, crate::shell::forward);
             self.ui.frame();
         }
 
-        fn diam(&mut self) {
+        fn idle(&mut self) {
             let mut n = 0;
             while !self.ui.is_idle() {
                 self.frame();
                 n += 1;
-                assert!(n < 600, "halaman tidak pernah diam");
+                assert!(n < 600, "the page never goes idle");
             }
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.ui.access_tree();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.ui.access_tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
-        fn ada(&self, label: &str) -> bool {
+        fn exists(&self, label: &str) -> bool {
             self.ui.access_tree().find_label(label).is_some()
         }
 
-        fn tombol(&mut self, label: &str) {
-            let p = self.kotak(label).center();
+        fn button(&mut self, label: &str) {
+            let p = self.bounds(label).center();
             for e in [
                 PointerEvent::new(PointerPhase::Move, p, Duration::ZERO),
                 PointerEvent::new(PointerPhase::Down, p, Duration::from_millis(8))
@@ -243,121 +239,123 @@ mod tests {
             ] {
                 self.ui.dispatch(&Event::Pointer(e));
             }
-            self.diam();
+            self.idle();
         }
 
-        fn terbuka(&self) -> String {
-            let pohon = self.ui.access_tree();
-            pohon
-                .entries()
+        fn is_open(&self) -> String {
+            let tree = self.ui.access_tree();
+            tree.entries()
                 .iter()
                 .filter_map(|e| e.node.label.clone())
-                .find(|l| l.starts_with(AWALAN_TERBUKA))
-                .unwrap_or_else(|| panic!("baris ringkasan hilang:\n{}", pohon.dump()))
+                .find(|l| l.starts_with(OPEN_PREFIX))
+                .unwrap_or_else(|| panic!("the summary row is missing:\n{}", tree.dump()))
         }
 
-        fn titik(&self, label: &str) -> Point {
-            self.kotak(label).center()
+        fn point(&self, label: &str) -> Point {
+            self.bounds(label).center()
         }
     }
 
     #[test]
-    fn ringkasan_menerjemahkan_indeks_ke_nomor_manusia() {
-        assert_eq!(ringkas(&[]), "Open: none");
-        assert_eq!(ringkas(&[0]), "Open: 1");
-        assert_eq!(ringkas(&[0, 2]), "Open: 1, 3");
+    fn the_summary_translates_indices_into_human_numbers() {
+        assert_eq!(summarize(&[]), "Open: none");
+        assert_eq!(summarize(&[0]), "Open: 1");
+        assert_eq!(summarize(&[0, 2]), "Open: 1, 3");
     }
 
     #[test]
-    fn hanya_bagian_yang_terbuka_yang_isinya_terbaca() {
-        let uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        for judul in TANYA {
-            assert!(uji.ada(judul), "{judul} hilang");
+    fn only_the_open_section_has_readable_content() {
+        let test = Test::new(Theme::cupertino(Appearance::Dark));
+        for title in FAQ {
+            assert!(test.exists(title), "{title} is missing");
         }
-        assert!(uji.ada(JAWAB[0]), "bagian pertama seharusnya terbuka");
+        assert!(test.exists(ANSWERS[0]), "the first section should be open");
         assert!(
-            !uji.ada(JAWAB[1]),
-            "isi bagian tertutup masih dibacakan — laci tertutup harus \
-             benar-benar hilang, bukan sekadar tidak digambar"
+            !test.exists(ANSWERS[1]),
+            "the content of a closed section is still announced — a closed drawer must \
+             really be gone, not merely left undrawn"
         );
-        assert!(uji.terbuka().ends_with("1"));
+        assert!(test.is_open().ends_with("1"));
     }
 
     #[test]
-    fn tombol_di_dalam_laci_tertutup_tidak_bisa_dijangkau() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        assert!(uji.ada(TOMBOL_LACAK), "laci pertama terbuka, tombolnya ada");
-
-        uji.tombol(TANYA[0]);
+    fn a_button_inside_a_closed_drawer_cannot_be_reached() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
         assert!(
-            !uji.ada(TOMBOL_LACAK),
-            "tombol di dalam laci tertutup masih bisa di-Tab: ring fokusnya \
-             akan hilang ke dalam laci"
+            test.exists(TRACK_BUTTON),
+            "the first drawer is open, so its button exists"
         );
-        assert!(uji.terbuka().ends_with("none"));
+
+        test.button(FAQ[0]);
+        assert!(
+            !test.exists(TRACK_BUTTON),
+            "a button inside a closed drawer can still be reached with Tab: its focus ring \
+             would disappear into the drawer"
+        );
+        assert!(test.is_open().ends_with("none"));
     }
 
     #[test]
-    fn satu_per_satu_menutup_yang_lain() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        uji.tombol(TANYA[1]);
+    fn one_at_a_time_closes_the_others() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        test.button(FAQ[1]);
 
-        assert!(uji.ada(JAWAB[1]));
+        assert!(test.exists(ANSWERS[1]));
         assert!(
-            !uji.ada(JAWAB[0]),
-            "membuka yang kedua tidak menutup yang pertama"
+            !test.exists(ANSWERS[0]),
+            "opening the second did not close the first"
         );
-        assert!(uji.terbuka().ends_with("2"));
+        assert!(test.is_open().ends_with("2"));
     }
 
     #[test]
-    fn bagian_yang_dimatikan_tetap_tertutup_dan_tetap_diumumkan() {
-        let mut uji = Uji::baru(Theme::tailwind(Appearance::Dark));
-        let terkunci = SETELAN[INDEKS_TERKUNCI];
+    fn a_disabled_section_stays_closed_and_is_still_announced() {
+        let mut test = Test::new(Theme::tailwind(Appearance::Dark));
+        let locked = SETTINGS[LOCKED_INDEX];
 
-        let e = uji
+        let e = test
             .ui
             .access_tree()
-            .find_label(terkunci)
-            .expect("bagian terkunci hilang")
+            .find_label(locked)
+            .expect("the locked section is missing")
             .node
             .clone();
         assert_eq!(e.role, AccessRole::Button);
-        assert!(e.disabled, "bagian terkunci tidak diumumkan sebagai redup");
+        assert!(e.disabled, "the locked section is not announced as dimmed");
 
-        let sebelum = uji.titik(SETELAN[0]);
-        uji.tombol(terkunci);
+        let before = test.point(SETTINGS[0]);
+        test.button(locked);
         assert!(
-            !uji.ada("Body of the \"Diagnostics (locked)\" section."),
-            "bagian yang dimatikan tetap terbuka"
+            !test.exists("Body of the \"Diagnostics (locked)\" section."),
+            "the disabled section still opens"
         );
         // …and nothing else moved either.
-        assert_eq!(uji.titik(SETELAN[0]), sebelum);
+        assert_eq!(test.point(SETTINGS[0]), before);
     }
 
     #[test]
-    fn membuka_bagian_menggeser_baris_di_bawahnya() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        let sebelum = uji.kotak(SETELAN[1]).min_y();
-        uji.tombol(SETELAN[0]);
-        let sesudah = uji.kotak(SETELAN[1]).min_y();
+    fn opening_a_section_shifts_the_rows_below_it() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        let before = test.bounds(SETTINGS[1]).min_y();
+        test.button(SETTINGS[0]);
+        let after = test.bounds(SETTINGS[1]).min_y();
         assert!(
-            sesudah > sebelum,
-            "baris di bawahnya tidak bergeser ({sebelum} → {sesudah}): isinya \
-             menimpa tetangganya, bukan mendorongnya"
+            after > before,
+            "the row below did not shift ({before} → {after}): the content \
+             covers its neighbour instead of pushing it"
         );
     }
 
     #[test]
-    fn halaman_terbangun_di_kedua_preset() {
+    fn the_page_builds_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let uji = Uji::baru(t);
-                assert_eq!(uji.ui.scene().clear_color(), t.color.background);
+                let test = Test::new(t);
+                assert_eq!(test.ui.scene().clear_color(), t.color.background);
                 assert!(
-                    !uji.ui.scene().is_empty(),
-                    "{preset:?}/{appearance:?}: kosong"
+                    !test.ui.scene().is_empty(),
+                    "{preset:?}/{appearance:?}: empty"
                 );
             }
         }

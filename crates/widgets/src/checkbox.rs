@@ -8,11 +8,11 @@
 //! # let fonts = Fonts::bundled_only();
 //! # let t = Theme::cupertino(Appearance::Dark);
 //! # let rt = Runtime::new();
-//! let aktif = rt.signal(false);
+//! let active = rt.signal(false);
 //!
-//! checkbox_in(&fonts, &t, "Sinkronkan otomatis")
-//!     .checked(aktif.get())
-//!     .on_toggle(move |v| aktif.set(v));
+//! checkbox_in(&fonts, &t, "Sync automatically")
+//!     .checked(active.get())
+//!     .on_toggle(move |v| active.set(v));
 //! ```
 //!
 //! ## Why this is its own node, not an `Interactive` wrapper
@@ -382,23 +382,23 @@ impl CheckboxStyle {
         if disabled {
             return self.disabled_box;
         }
-        let terisi = state.is_filled();
+        let filled = state.is_filled();
         // `pressed` survives while the pointer is captured outside the box,
         // but the "pressed" look only applies while the pointer is still
         // inside — exactly like AppKit/UIKit.
         if pressed && hovered {
-            if terisi {
+            if filled {
                 self.pressed_on
             } else {
                 self.pressed_off
             }
         } else if hovered {
-            if terisi {
+            if filled {
                 self.hover_on
             } else {
                 self.hover_off
             }
-        } else if terisi {
+        } else if filled {
             self.rest_on
         } else {
             self.rest_off
@@ -434,7 +434,7 @@ impl CheckboxStyle {
 ///
 /// The numbers leave room for the pen's round cap: at a width of 1/8 of the
 /// box side, not a single stamp leaves the box (tested).
-const JALUR: [(f32, f32); 3] = [(0.22, 0.52), (0.42, 0.72), (0.78, 0.30)];
+const PATH: [(f32, f32); 3] = [(0.22, 0.52), (0.42, 0.72), (0.78, 0.30)];
 
 /// The check path inside `box_rect`, truncated at `progress`.
 ///
@@ -474,7 +474,7 @@ pub fn check_path(box_rect: Rect, progress: f32) -> Vec<Point> {
     if p <= 0.0 || box_rect.size.is_empty() {
         return Vec::new();
     }
-    let titik: Vec<Point> = JALUR
+    let point: Vec<Point> = PATH
         .iter()
         .map(|(x, y)| {
             Point::new(
@@ -484,25 +484,25 @@ pub fn check_path(box_rect: Rect, progress: f32) -> Vec<Point> {
         })
         .collect();
 
-    let ruas: Vec<f32> = titik.windows(2).map(|w| jarak(w[0], w[1])).collect();
-    let total: f32 = ruas.iter().sum();
+    let segments: Vec<f32> = point.windows(2).map(|w| distance(w[0], w[1])).collect();
+    let total: f32 = segments.iter().sum();
     if total <= 0.0 {
-        return vec![titik[0]];
+        return vec![point[0]];
     }
 
     // Walk whole segments while they fit, then cut the last one exactly where the
     // spring has got to — the cost is the number of vertices, not the number of
     // pixels, which is what makes a stroke command cheaper than stamping was.
-    let terlihat = total * p;
-    let mut out = Vec::with_capacity(titik.len());
-    out.push(titik[0]);
-    let mut sudah = 0.0;
-    for (i, panjang) in ruas.iter().enumerate() {
-        if sudah + panjang <= terlihat {
-            out.push(titik[i + 1]);
-            sudah += panjang;
+    let visible = total * p;
+    let mut out = Vec::with_capacity(point.len());
+    out.push(point[0]);
+    let mut already = 0.0;
+    for (i, length) in segments.iter().enumerate() {
+        if already + length <= visible {
+            out.push(point[i + 1]);
+            already += length;
         } else {
-            out.push(pada_jalur(&titik, &ruas, terlihat));
+            out.push(on_track(&point, &segments, visible));
             break;
         }
     }
@@ -536,42 +536,42 @@ pub fn dash_rect(box_rect: Rect, stroke: f32, progress: f32) -> Option<Rect> {
     if p <= 0.0 || stroke <= 0.0 || box_rect.size.is_empty() {
         return None;
     }
-    let lebar = box_rect.size.width * 0.5 * p;
-    if lebar <= 0.0 {
+    let width = box_rect.size.width * 0.5 * p;
+    if width <= 0.0 {
         return None;
     }
-    let tengah = box_rect.center();
+    let center = box_rect.center();
     Some(Rect::new(
-        tengah.x - lebar * 0.5,
-        tengah.y - stroke * 0.5,
-        lebar,
+        center.x - width * 0.5,
+        center.y - stroke * 0.5,
+        width,
         stroke,
     ))
 }
 
-fn jarak(a: Point, b: Point) -> f32 {
+fn distance(a: Point, b: Point) -> f32 {
     let dx = b.x - a.x;
     let dy = b.y - a.y;
     (dx * dx + dy * dy).sqrt()
 }
 
 /// The point on the path after travelling `d` units of length.
-fn pada_jalur(titik: &[Point], ruas: &[f32], d: f32) -> Point {
-    let mut sisa = d.max(0.0);
-    for (i, panjang) in ruas.iter().enumerate() {
-        if sisa <= *panjang || i == ruas.len() - 1 {
-            let t = if *panjang > 0.0 {
-                (sisa / panjang).clamp(0.0, 1.0)
+fn on_track(point: &[Point], segments: &[f32], d: f32) -> Point {
+    let mut remaining = d.max(0.0);
+    for (i, length) in segments.iter().enumerate() {
+        if remaining <= *length || i == segments.len() - 1 {
+            let t = if *length > 0.0 {
+                (remaining / length).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            let a = titik[i];
-            let b = titik[i + 1];
+            let a = point[i];
+            let b = point[i + 1];
             return Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
         }
-        sisa -= panjang;
+        remaining -= length;
     }
-    titik[titik.len() - 1]
+    point[point.len() - 1]
 }
 
 // ---------------------------------------------------------------------------
@@ -792,7 +792,7 @@ impl CheckboxNode {
     /// values, called whenever anything changes — that way it is impossible
     /// for a single spring to be forgotten and left showing yesterday's state.
     fn retarget(&mut self) {
-        let aktif = !self.disabled;
+        let active = !self.disabled;
         self.bg.set_target(self.style.background_for(
             self.state,
             self.disabled,
@@ -809,27 +809,27 @@ impl CheckboxNode {
             0.0
         });
         self.press_t
-            .set_target(if self.pressed && self.hovered && aktif {
+            .set_target(if self.pressed && self.hovered && active {
                 1.0
             } else {
                 0.0
             });
         self.ring_t
-            .set_target(if self.focused && aktif { 1.0 } else { 0.0 });
+            .set_target(if self.focused && active { 1.0 } else { 0.0 });
     }
 
     /// Advance every spring by one frame; true if anything moved.
     ///
     /// Called by [`crate::advance`], one place for the whole tree.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let mut bergeser = false;
-        bergeser |= maju_warna(&mut self.bg, tick);
-        bergeser |= maju_warna(&mut self.border, tick);
-        bergeser |= maju(&mut self.check, tick);
-        bergeser |= maju(&mut self.dash, tick);
-        bergeser |= maju(&mut self.press_t, tick);
-        bergeser |= maju(&mut self.ring_t, tick);
-        bergeser
+        let mut shifted = false;
+        shifted |= advance_color(&mut self.bg, tick);
+        shifted |= advance_color(&mut self.border, tick);
+        shifted |= forward(&mut self.check, tick);
+        shifted |= forward(&mut self.dash, tick);
+        shifted |= forward(&mut self.press_t, tick);
+        shifted |= forward(&mut self.ring_t, tick);
+        shifted
     }
 
     /// Finish every motion instantly (tests, snapshots, reduced-motion).
@@ -853,41 +853,41 @@ impl CheckboxNode {
     /// The callback is copied out first: it almost always writes a signal, and
     /// that must not happen while this node is borrowed `&mut` (the same
     /// pattern as [`crate::button::ButtonBox`]).
-    fn aktifkan(&mut self) {
+    fn activate(&mut self) {
         if self.disabled {
             return;
         }
         self.activations = self.activations.saturating_add(1);
-        let berikutnya = self.state.toggled();
+        let next_one = self.state.toggled();
         if let Some(cb) = self.on_change.clone() {
-            cb.call(berikutnya);
+            cb.call(next_one);
         }
     }
 
     /// The box actually drawn this frame: it shrinks with the press spring,
     /// and its radius shrinks along so the shape never stretches.
-    fn kotak_tergambar(&self) -> (Rect, Corners) {
-        let kempis = (self.press_t.position() * self.style.press_travel)
+    fn painted_box(&self) -> (Rect, Corners) {
+        let collapsed = (self.press_t.position() * self.style.press_travel)
             .clamp(0.0, self.box_rect.size.min_side() * 0.25);
-        let kotak = self.box_rect.deflate(Insets::all(kempis));
-        let radii = (self.style.corners.radii.max() - kempis).max(0.0);
+        let bounds = self.box_rect.deflate(Insets::all(collapsed));
+        let radii = (self.style.corners.radii.max() - collapsed).max(0.0);
         (
-            kotak,
+            bounds,
             Corners::new(CornerRadii::all(radii), self.style.corners.style),
         )
     }
 }
 
-fn maju(value: &mut SpringValue<f32>, tick: &Tick) -> bool {
-    let sebelum = value.position();
+fn forward(value: &mut SpringValue<f32>, tick: &Tick) -> bool {
+    let before = value.position();
     tick.advance(value);
-    value.position() != sebelum
+    value.position() != before
 }
 
-fn maju_warna(value: &mut SpringValue<Color>, tick: &Tick) -> bool {
-    let sebelum = value.position();
+fn advance_color(value: &mut SpringValue<Color>, tick: &Tick) -> bool {
+    let before = value.position();
     tick.advance(value);
-    value.position() != sebelum
+    value.position() != before
 }
 
 impl RenderNode for CheckboxNode {
@@ -903,31 +903,31 @@ impl RenderNode for CheckboxNode {
     /// something every widget works out for itself (§9.8).
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         let s = self.style;
-        let sisi = s.box_size.max(0.0);
+        let side = s.box_size.max(0.0);
 
         if ctx.child_count() == 0 {
             // Without a label the hit target is the box itself being forced
             // to grow — what is drawn stays `box_size` (HIG: the hit area may
             // be larger than what is visible).
-            let target = sisi.max(s.min_target);
+            let target = side.max(s.min_target);
             let size = constraints.constrain(Size::new(target, target));
             self.box_rect = Rect::new(
-                (size.width - sisi) * 0.5,
-                (size.height - sisi) * 0.5,
-                sisi,
-                sisi,
+                (size.width - side) * 0.5,
+                (size.height - side) * 0.5,
+                side,
+                side,
             );
             return size;
         }
 
-        let depan = sisi + s.gap;
-        let anak = ctx.child(0);
-        let ukuran_anak = ctx.layout_child(
-            anak,
+        let front = side + s.gap;
+        let child = ctx.child(0);
+        let child_size = ctx.layout_child(
+            child,
             constraints
                 .deflate(Insets {
                     top: 0.0,
-                    right: depan,
+                    right: front,
                     bottom: 0.0,
                     left: 0.0,
                 })
@@ -935,28 +935,28 @@ impl RenderNode for CheckboxNode {
         );
 
         let size = constraints.constrain(Size::new(
-            depan + ukuran_anak.width,
-            ukuran_anak.height.max(sisi).max(s.min_target),
+            front + child_size.width,
+            child_size.height.max(side).max(s.min_target),
         ));
 
-        let y_kotak = (size.height - sisi) * 0.5;
-        let y_anak = (size.height - ukuran_anak.height) * 0.5;
+        let box_y = (size.height - side) * 0.5;
+        let child_y = (size.height - child_size.height) * 0.5;
         if ctx.direction().is_rtl() {
-            self.box_rect = Rect::new(size.width - sisi, y_kotak, sisi, sisi);
+            self.box_rect = Rect::new(size.width - side, box_y, side, side);
             ctx.place_child(
-                anak,
-                Point::new((size.width - depan - ukuran_anak.width).max(0.0), y_anak),
+                child,
+                Point::new((size.width - front - child_size.width).max(0.0), child_y),
             );
         } else {
-            self.box_rect = Rect::new(0.0, y_kotak, sisi, sisi);
-            ctx.place_child(anak, Point::new(depan, y_anak));
+            self.box_rect = Rect::new(0.0, box_y, side, side);
+            ctx.place_child(child, Point::new(front, child_y));
         }
         size
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let s = self.style;
-        let (kotak, corners) = self.kotak_tergambar();
+        let (bounds, corners) = self.painted_box();
 
         // The focus ring is drawn **outside** the box so it never covers the
         // check — an AppKit habit, and the condition for a control this small
@@ -964,7 +964,7 @@ impl RenderNode for CheckboxNode {
         let ring = self.ring_t.position().clamp(0.0, 1.0) * s.focus_ring_width;
         if ring > 0.01 && s.focus_ring.a > 0.0 && !self.disabled {
             ctx.quad(
-                Quad::new(kotak.deflate(Insets::all(-ring)))
+                Quad::new(bounds.deflate(Insets::all(-ring)))
                     .corners(Corners::new(
                         CornerRadii::all(corners.radii.max() + ring),
                         corners.style,
@@ -974,7 +974,7 @@ impl RenderNode for CheckboxNode {
         }
 
         ctx.quad(
-            Quad::new(kotak)
+            Quad::new(bounds)
                 .corners(corners)
                 .background(self.bg.position())
                 .border(s.border_width, self.border.position()),
@@ -982,35 +982,35 @@ impl RenderNode for CheckboxNode {
 
         // The stroke shrinks together with its box so it never sticks out
         // while pressed.
-        let skala = if s.box_size > 0.0 {
-            (kotak.size.min_side() / s.box_size).clamp(0.0, 1.0)
+        let scale = if s.box_size > 0.0 {
+            (bounds.size.min_side() / s.box_size).clamp(0.0, 1.0)
         } else {
             1.0
         };
-        let tebal = s.stroke * skala;
-        let warna = s.mark_for(self.disabled);
+        let thickness = s.stroke * scale;
+        let color = s.mark_for(self.disabled);
 
         // The tick: ONE stroke command for the whole path. Round caps and joins,
         // because what is rounded here is the tip of a pen, not the corner of a
         // surface — the preset's squircle governs the box, not the stroke.
-        let jalur = check_path(kotak, self.check.position());
-        if jalur.len() >= 2 && tebal > 0.0 && warna.a > 0.0 {
-            let mut goresan = Stroke::with_capacity(warna, tebal, jalur.len())
+        let path = check_path(bounds, self.check.position());
+        if path.len() >= 2 && thickness > 0.0 && color.a > 0.0 {
+            let mut strokes = Stroke::with_capacity(color, thickness, path.len())
                 .cap(LineCap::Round)
                 .join(LineJoin::Round);
-            goresan.extend(jalur);
-            ctx.stroke(goresan);
+            strokes.extend(path);
+            ctx.stroke(strokes);
         }
 
         // The indeterminate dash: a single round-capped segment. Its ends are
         // pulled in by half the width so the round caps land exactly on the box
         // the geometry function reported.
-        if let Some(garis) = dash_rect(kotak, tebal, self.dash.position()) {
-            let y = garis.center().y;
-            let x0 = garis.min_x() + tebal * 0.5;
-            let x1 = (garis.max_x() - tebal * 0.5).max(x0);
+        if let Some(line) = dash_rect(bounds, thickness, self.dash.position()) {
+            let y = line.center().y;
+            let x0 = line.min_x() + thickness * 0.5;
+            let x1 = (line.max_x() - thickness * 0.5).max(x0);
             ctx.stroke(
-                Stroke::line(Point::new(x0, y), Point::new(x1, y), warna, tebal)
+                Stroke::line(Point::new(x0, y), Point::new(x1, y), color, thickness)
                     .cap(LineCap::Round),
             );
         }
@@ -1093,15 +1093,15 @@ impl RenderNode for CheckboxNode {
                     ctx.handled();
                 }
                 PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                    let di_dalam = HitShape::Rect.contains(ctx.size(), ctx.local());
-                    let jadi = self.pressed && di_dalam;
+                    let inside = HitShape::Rect.contains(ctx.size(), ctx.local());
+                    let became = self.pressed && inside;
                     self.pressed = false;
                     self.retarget();
                     ctx.release_pointer();
                     ctx.request_animation();
                     ctx.handled();
-                    if jadi {
-                        self.aktifkan();
+                    if became {
+                        self.activate();
                     }
                 }
                 // Cancelled by the OS ≠ released: no activation.
@@ -1122,7 +1122,7 @@ impl RenderNode for CheckboxNode {
                     && k.modifiers.is_empty() =>
             {
                 ctx.handled();
-                self.aktifkan();
+                self.activate();
             }
 
             Event::Focus(f) => {
@@ -1368,7 +1368,7 @@ pub fn checkbox(label: impl Into<String>) -> Checkbox {
 /// # let t = Theme::tailwind(Appearance::Light);
 /// checkbox_in(&fonts, &t, "All items")
 ///     .state(CheckState::Mixed)
-///     .on_change(|baru| println!("sekarang {}", baru.name()));
+///     .on_change(|new| println!("now {}", new.name()));
 /// ```
 pub fn checkbox_in(fonts: &Fonts, theme: &Theme, label: impl Into<String>) -> Checkbox {
     Checkbox {
@@ -1528,7 +1528,7 @@ impl From<Checkbox> for View {
         // The label is only drawn when there really is a text engine;
         // `checkbox_only` still has an a11y name without a single glyph.
         if let (Some(fonts), Some(label)) = (c.fonts, c.label) {
-            let warna = if c.disabled {
+            let color = if c.disabled {
                 t.color.disabled_label
             } else {
                 t.color.label
@@ -1538,7 +1538,7 @@ impl From<Checkbox> for View {
                     .size(t.typography.body_size)
                     .line_height(t.typography.body_line_height)
                     .weight(FontWeight::REGULAR)
-                    .color(warna)
+                    .color(color)
                     // The control's name is announced once, by the checkbox
                     // node — not twice (the same rule as `button`).
                     .role(AccessRole::Container),
@@ -1575,16 +1575,16 @@ mod tests {
     use std::cell::Cell;
     use std::time::Duration;
 
-    const RUANG: Size = Size::new(400.0, 200.0);
+    const SPACE: Size = Size::new(400.0, 200.0);
 
-    fn tema() -> Theme {
+    fn theme() -> Theme {
         Theme::cupertino(Appearance::Dark)
     }
 
-    fn pohon(view: impl Into<View>) -> RenderTree {
+    fn sample_tree(view: impl Into<View>) -> RenderTree {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, view);
-        tree.layout(BoxConstraints::loose(RUANG));
+        tree.layout(BoxConstraints::loose(SPACE));
         tree
     }
 
@@ -1593,18 +1593,18 @@ mod tests {
         tree.node_ref::<CheckboxNode>(id).expect("node checkbox")
     }
 
-    fn detak(tree: &mut RenderTree, motion: Motion) -> bool {
+    fn tick(tree: &mut RenderTree, motion: Motion) -> bool {
         let tick = Tick::manual(Duration::from_millis(16), motion);
         let id = tree.children(tree.root())[0];
-        let bergeser = tree
+        let shifted = tree
             .node_mut_ref::<CheckboxNode>(id)
             .map(|n| n.advance(&tick))
             .unwrap_or(false);
         tree.mark_needs_paint(id);
-        bergeser
+        shifted
     }
 
-    fn selesaikan(tree: &mut RenderTree) {
+    fn finish(tree: &mut RenderTree) {
         let id = tree.children(tree.root())[0];
         if let Some(n) = tree.node_mut_ref::<CheckboxNode>(id) {
             n.settle();
@@ -1612,12 +1612,12 @@ mod tests {
         tree.mark_needs_paint(id);
     }
 
-    fn klik(tree: &mut RenderTree, router: &mut InputRouter, titik: Point) {
+    fn click(tree: &mut RenderTree, router: &mut InputRouter, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             router.dispatch(tree, &Event::Pointer(e));
@@ -1627,78 +1627,78 @@ mod tests {
     // -- stroke geometry ----------------------------------------------------
 
     #[test]
-    fn goresan_kosong_saat_belum_mulai_dan_penuh_saat_selesai() {
-        let kotak = Rect::new(0.0, 0.0, 16.0, 16.0);
-        assert!(check_path(kotak, 0.0).is_empty());
-        assert!(check_path(kotak, -1.0).is_empty());
+    fn stroke_is_empty_before_the_start_and_full_at_the_end() {
+        let bounds = Rect::new(0.0, 0.0, 16.0, 16.0);
+        assert!(check_path(bounds, 0.0).is_empty());
+        assert!(check_path(bounds, -1.0).is_empty());
 
-        let penuh = check_path(kotak, 1.0);
-        assert_eq!(penuh.len(), 3, "tiga simpul, dua ruas");
-        let awal = penuh[0];
-        let akhir = penuh[penuh.len() - 1];
-        assert!((awal.x - 16.0 * JALUR[0].0).abs() < 1e-3);
-        assert!((akhir.x - 16.0 * JALUR[2].0).abs() < 1e-3);
-        assert!((akhir.y - 16.0 * JALUR[2].1).abs() < 1e-3);
+        let full = check_path(bounds, 1.0);
+        assert_eq!(full.len(), 3, "three vertices, two segments");
+        let initial = full[0];
+        let end = full[full.len() - 1];
+        assert!((initial.x - 16.0 * PATH[0].0).abs() < 1e-3);
+        assert!((end.x - 16.0 * PATH[2].0).abs() < 1e-3);
+        assert!((end.y - 16.0 * PATH[2].1).abs() < 1e-3);
     }
 
     #[test]
-    fn goresan_tumbuh_monoton_dan_simpul_awalnya_tidak_bergeser() {
-        let kotak = Rect::new(0.0, 0.0, 16.0, 16.0);
-        let mut sebelumnya = 0usize;
+    fn stroke_grows_monotonically_and_its_start_does_not_move() {
+        let bounds = Rect::new(0.0, 0.0, 16.0, 16.0);
+        let mut previous = 0usize;
         for i in 0..=10 {
-            let d = check_path(kotak, i as f32 / 10.0);
-            assert!(d.len() >= sebelumnya, "goresan menyusut di {i}");
-            sebelumnya = d.len();
+            let d = check_path(bounds, i as f32 / 10.0);
+            assert!(d.len() >= previous, "the stroke shrinks at {i}");
+            previous = d.len();
             // Whatever is already drawn keeps its exact position: the vertices
             // never shift, only the last one advances.
             if d.len() >= 2 {
                 assert_eq!(
                     d[0],
-                    check_path(kotak, 1.0)[0],
-                    "simpul awal bergeser di {i}"
+                    check_path(bounds, 1.0)[0],
+                    "the first vertex shifts at {i}"
                 );
             }
         }
     }
 
     #[test]
-    fn goresan_tetap_di_dalam_kotaknya_termasuk_lebar_penanya() {
+    fn stroke_stays_inside_its_box_including_the_pen_width() {
         // The path leaves room for the pen's round cap: at a width of an eighth of
         // the box, not a single pixel of the stroke leaves the box.
-        let kotak = Rect::new(4.0, 6.0, 16.0, 16.0);
-        let tebal = 2.0;
-        for p in check_path(kotak, 1.0) {
-            assert!(p.x - tebal * 0.5 >= kotak.min_x() - 1e-3, "{p:?}");
-            assert!(p.x + tebal * 0.5 <= kotak.max_x() + 1e-3, "{p:?}");
-            assert!(p.y - tebal * 0.5 >= kotak.min_y() - 1e-3, "{p:?}");
-            assert!(p.y + tebal * 0.5 <= kotak.max_y() + 1e-3, "{p:?}");
+        let bounds = Rect::new(4.0, 6.0, 16.0, 16.0);
+        let thickness = 2.0;
+        for p in check_path(bounds, 1.0) {
+            assert!(p.x - thickness * 0.5 >= bounds.min_x() - 1e-3, "{p:?}");
+            assert!(p.x + thickness * 0.5 <= bounds.max_x() + 1e-3, "{p:?}");
+            assert!(p.y - thickness * 0.5 >= bounds.min_y() - 1e-3, "{p:?}");
+            assert!(p.y + thickness * 0.5 <= bounds.max_y() + 1e-3, "{p:?}");
         }
     }
 
     #[test]
-    fn kotak_raksasa_tetap_satu_perintah() {
+    fn giant_box_is_still_one_command() {
         // The stamping version cost one command per few points and needed a
         // ceiling to stay sane. A stroke is one command whatever the size.
-        let kotak = Rect::new(0.0, 0.0, 4000.0, 4000.0);
-        assert_eq!(check_path(kotak, 1.0).len(), 3);
+        let bounds = Rect::new(0.0, 0.0, 4000.0, 4000.0);
+        assert_eq!(check_path(bounds, 1.0).len(), 3);
     }
 
     #[test]
-    fn garis_indeterminate_tumbuh_dari_tengah() {
-        let kotak = Rect::new(0.0, 0.0, 16.0, 16.0);
-        assert!(dash_rect(kotak, 2.0, 0.0).is_none());
-        let separuh = dash_rect(kotak, 2.0, 0.5).expect("garis");
-        let penuh = dash_rect(kotak, 2.0, 1.0).expect("garis");
-        assert!(separuh.size.width < penuh.size.width);
-        assert!((separuh.center().x - penuh.center().x).abs() < 1e-3);
-        assert!((penuh.center().y - kotak.center().y).abs() < 1e-3);
-        assert_eq!(penuh.size.height, 2.0);
+    fn indeterminate_line_grows_from_the_center() {
+        let bounds = Rect::new(0.0, 0.0, 16.0, 16.0);
+        assert!(dash_rect(bounds, 2.0, 0.0).is_none());
+        let half = dash_rect(bounds, 2.0, 0.5).expect("line");
+        let full = dash_rect(bounds, 2.0, 1.0).expect("line");
+        assert!(half.size.width < full.size.width);
+        assert!((half.center().x - full.center().x).abs() < 1e-3);
+        assert!((full.center().y - bounds.center().y).abs() < 1e-3);
+        assert_eq!(full.size.height, 2.0);
     }
 
     // -- state --------------------------------------------------------------
 
     #[test]
-    fn mixed_tidak_pernah_jadi_pilihan_pengguna() {
+    fn mixed_is_never_a_user_choice() {
         assert_eq!(CheckState::Off.toggled(), CheckState::On);
         assert_eq!(CheckState::On.toggled(), CheckState::Off);
         // Activating a "partly" checkbox means deciding: fully checked.
@@ -1708,87 +1708,87 @@ mod tests {
     // -- layout & hit target ------------------------------------------------
 
     #[test]
-    fn hit_target_minimal_44pt_walau_kotaknya_16pt() {
+    fn hit_target_is_at_least_44pt_even_though_the_box_is_16pt() {
         let f = Fonts::bundled_only();
-        let t = tema();
+        let t = theme();
         for view in [
             View::from(checkbox_in(&f, &t, "Ok")),
             View::from(checkbox_only_in(&t).label("Ok")),
         ] {
-            let tree = pohon(view);
+            let tree = sample_tree(view);
             let id = tree.children(tree.root())[0];
-            let ukuran = tree.size(id);
+            let size = tree.size(id);
             assert!(
-                ukuran.height >= MIN_HIT_TARGET,
-                "hit target cuma {ukuran:?} (HIG minta {MIN_HIT_TARGET}pt)"
+                size.height >= MIN_HIT_TARGET,
+                "the hit target is only {size:?} (HIG asks for {MIN_HIT_TARGET}pt)"
             );
-            assert!(ukuran.width >= t.space(4.0));
+            assert!(size.width >= t.space(4.0));
             // What is drawn stays as small as its token says.
             assert_eq!(node(&tree).box_rect().size.width, t.space(4.0));
         }
     }
 
     #[test]
-    fn label_diletakkan_di_sisi_awal_baca() {
+    fn label_is_placed_on_the_leading_side() {
         let f = Fonts::bundled_only();
-        let t = tema();
+        let t = theme();
 
         let mut ltr = RenderTree::new();
-        reconcile(&mut ltr, checkbox_in(&f, &t, "Aktif"));
-        ltr.layout(BoxConstraints::loose(RUANG));
-        let kotak_ltr = node(&ltr).box_rect();
-        assert_eq!(kotak_ltr.min_x(), 0.0, "LTR: kotak di kiri");
+        reconcile(&mut ltr, checkbox_in(&f, &t, "Active"));
+        ltr.layout(BoxConstraints::loose(SPACE));
+        let ltr_box = node(&ltr).box_rect();
+        assert_eq!(ltr_box.min_x(), 0.0, "LTR: the box is on the left");
 
         let mut rtl = RenderTree::new();
         rtl.set_direction(TextDirection::Rtl);
-        reconcile(&mut rtl, checkbox_in(&f, &t, "Aktif"));
-        rtl.layout(BoxConstraints::loose(RUANG));
+        reconcile(&mut rtl, checkbox_in(&f, &t, "Active"));
+        rtl.layout(BoxConstraints::loose(SPACE));
         let id = rtl.children(rtl.root())[0];
-        let kotak_rtl = rtl.node_ref::<CheckboxNode>(id).expect("node").box_rect();
+        let rtl_box = rtl.node_ref::<CheckboxNode>(id).expect("node").box_rect();
         assert!(
-            kotak_rtl.max_x() >= rtl.size(id).width - 1e-3,
-            "RTL: kotak harus di kanan, bukan {kotak_rtl:?}"
+            rtl_box.max_x() >= rtl.size(id).width - 1e-3,
+            "RTL: the box must be on the right, not {rtl_box:?}"
         );
     }
 
     // -- a11y ---------------------------------------------------------------
 
     #[test]
-    fn dibacakan_sebagai_checkbox_dengan_keadaan_tiga_nilai() {
+    fn announced_as_a_checkbox_with_a_three_valued_state() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        for (state, harapan) in [
+        let t = theme();
+        for (state, expectation) in [
             (CheckState::Off, AccessToggled::Off),
             (CheckState::On, AccessToggled::On),
             (CheckState::Mixed, AccessToggled::Mixed),
         ] {
-            let tree = pohon(checkbox_in(&f, &t, "Notifikasi").state(state));
+            let tree = sample_tree(checkbox_in(&f, &t, "Notifications").state(state));
             let a11y = tree.access_tree(None);
             let e = a11y
-                .find_label("Notifikasi")
+                .find_label("Notifications")
                 .unwrap_or_else(|| panic!("{}", a11y.dump()));
             assert_eq!(e.node.role, AccessRole::CheckBox);
-            assert_eq!(e.node.toggled, Some(harapan));
+            assert_eq!(e.node.toggled, Some(expectation));
             assert!(e.node.actions.contains(AccessActions::CLICK));
             assert!(e.node.actions.contains(AccessActions::FOCUS));
 
             // The label is not announced separately: one control, one name.
-            let jumlah = a11y
+            let count = a11y
                 .entries()
                 .iter()
-                .filter(|x| x.node.label.as_deref() == Some("Notifikasi"))
+                .filter(|x| x.node.label.as_deref() == Some("Notifications"))
                 .count();
-            assert_eq!(jumlah, 1, "nama dibacakan dua kali:\n{}", a11y.dump());
+            assert_eq!(count, 1, "the name is announced twice:\n{}", a11y.dump());
         }
     }
 
     #[test]
-    fn checkbox_mati_tetap_dibacakan_tapi_tanpa_aksi() {
+    fn disabled_checkbox_is_still_announced_but_without_actions() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        let tree = pohon(checkbox_in(&f, &t, "Terkunci").checked(true).disabled(true));
+        let t = theme();
+        let tree = sample_tree(checkbox_in(&f, &t, "Locked").checked(true).disabled(true));
         let a11y = tree.access_tree(None);
-        let e = a11y.find_label("Terkunci").expect("tetap ada");
+        let e = a11y.find_label("Locked").expect("still there");
         assert!(e.node.disabled);
         assert_eq!(e.node.toggled, Some(AccessToggled::On));
         assert!(!e.node.actions.contains(AccessActions::CLICK));
@@ -1797,62 +1797,63 @@ mod tests {
     // -- interaction --------------------------------------------------------
 
     #[test]
-    fn klik_menceritakan_keadaan_baru_bukan_mengubah_dirinya_sendiri() {
+    fn click_reports_the_new_state_instead_of_changing_itself() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        let dilihat: Rc<Cell<Option<CheckState>>> = Rc::new(Cell::new(None));
-        let catat = dilihat.clone();
+        let t = theme();
+        let seen: Rc<Cell<Option<CheckState>>> = Rc::new(Cell::new(None));
+        let note_down = seen.clone();
 
-        let mut tree = pohon(
-            checkbox_in(&f, &t, "Aktif")
+        let mut tree = sample_tree(
+            checkbox_in(&f, &t, "Active")
                 .checked(false)
-                .on_change(move |s| catat.set(Some(s))),
+                .on_change(move |s| note_down.set(Some(s))),
         );
         let id = tree.children(tree.root())[0];
-        let tengah = tree.bounds(id).center();
+        let center = tree.bounds(id).center();
 
         let mut router = InputRouter::new();
-        klik(&mut tree, &mut router, tengah);
+        click(&mut tree, &mut router, center);
 
-        assert_eq!(dilihat.get(), Some(CheckState::On));
+        assert_eq!(seen.get(), Some(CheckState::On));
         // The node does not guess first: its state only changes on rebuild.
         assert_eq!(node(&tree).state(), CheckState::Off);
         assert_eq!(node(&tree).activations(), 1);
 
         // Rebuild with the new state = the spring is aimed, not jumped.
-        reconcile(&mut tree, checkbox_in(&f, &t, "Aktif").checked(true));
+        reconcile(&mut tree, checkbox_in(&f, &t, "Active").checked(true));
         assert_eq!(node(&tree).state(), CheckState::On);
         assert!(node(&tree).is_animating());
     }
 
     #[test]
-    fn klik_pada_label_ikut_mengaktifkan() {
+    fn clicking_the_label_also_activates() {
         let f = Fonts::bundled_only();
-        let t = tema();
+        let t = theme();
         let n = Rc::new(Cell::new(0u32));
-        let catat = n.clone();
-        let mut tree = pohon(
-            checkbox_in(&f, &t, "Label panjang sekali")
-                .on_change(move |_| catat.set(catat.get() + 1)),
+        let note_down = n.clone();
+        let mut tree = sample_tree(
+            checkbox_in(&f, &t, "Very long label")
+                .on_change(move |_| note_down.set(note_down.get() + 1)),
         );
         let id = tree.children(tree.root())[0];
-        let kotak = tree.bounds(id);
+        let bounds = tree.bounds(id);
         // Far to the right of the check box — still inside its label.
-        let titik = Point::new(kotak.max_x() - 4.0, kotak.center().y);
+        let point = Point::new(bounds.max_x() - 4.0, bounds.center().y);
 
         let mut router = InputRouter::new();
-        klik(&mut tree, &mut router, titik);
-        assert_eq!(n.get(), 1, "label harus ikut bisa diklik");
+        click(&mut tree, &mut router, point);
+        assert_eq!(n.get(), 1, "the label must be clickable too");
     }
 
     #[test]
-    fn spasi_mengaktifkan_enter_tidak() {
+    fn space_activates_enter_does_not() {
         let f = Fonts::bundled_only();
-        let t = tema();
+        let t = theme();
         let n = Rc::new(Cell::new(0u32));
-        let catat = n.clone();
-        let mut tree =
-            pohon(checkbox_in(&f, &t, "Aktif").on_change(move |_| catat.set(catat.get() + 1)));
+        let note_down = n.clone();
+        let mut tree = sample_tree(
+            checkbox_in(&f, &t, "Active").on_change(move |_| note_down.set(note_down.get() + 1)),
+        );
 
         let mut router = InputRouter::new();
         router.dispatch(
@@ -1869,7 +1870,7 @@ mod tests {
                 Duration::from_millis(20),
             )),
         );
-        assert_eq!(n.get(), 1, "Space harus mengaktifkan");
+        assert_eq!(n.get(), 1, "Space must activate");
 
         router.dispatch(
             &mut tree,
@@ -1878,26 +1879,30 @@ mod tests {
                 Duration::from_millis(40),
             )),
         );
-        assert_eq!(n.get(), 1, "Enter milik tombol default, bukan checkbox");
-        assert!(node(&tree).is_focused(), "Tab harus memberi fokus");
+        assert_eq!(
+            n.get(),
+            1,
+            "Enter belongs to the default button, not the checkbox"
+        );
+        assert!(node(&tree).is_focused(), "Tab must give focus");
     }
 
     #[test]
-    fn checkbox_mati_tidak_bisa_diklik_maupun_difokuskan() {
+    fn disabled_checkbox_cannot_be_clicked_or_focused() {
         let f = Fonts::bundled_only();
-        let t = tema();
+        let t = theme();
         let n = Rc::new(Cell::new(0u32));
-        let catat = n.clone();
-        let mut tree = pohon(
-            checkbox_in(&f, &t, "Terkunci")
+        let note_down = n.clone();
+        let mut tree = sample_tree(
+            checkbox_in(&f, &t, "Locked")
                 .disabled(true)
-                .on_change(move |_| catat.set(catat.get() + 1)),
+                .on_change(move |_| note_down.set(note_down.get() + 1)),
         );
         let id = tree.children(tree.root())[0];
-        let tengah = tree.bounds(id).center();
+        let center = tree.bounds(id).center();
 
         let mut router = InputRouter::new();
-        klik(&mut tree, &mut router, tengah);
+        click(&mut tree, &mut router, center);
         router.dispatch(
             &mut tree,
             &Event::Key(KeyEvent::pressed(
@@ -1919,77 +1924,83 @@ mod tests {
     // -- springs ------------------------------------------------------------
 
     #[test]
-    fn lahir_tercentang_langsung_tergambar_tercentang() {
+    fn created_checked_is_drawn_checked_immediately() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        let tree = pohon(checkbox_in(&f, &t, "Aktif").checked(true));
+        let t = theme();
+        let tree = sample_tree(checkbox_in(&f, &t, "Active").checked(true));
         let n = node(&tree);
-        assert!(!n.is_animating(), "kontrol tidak beranimasi masuk");
+        assert!(!n.is_animating(), "a control does not animate in");
         assert_eq!(n.check_progress(), 1.0);
         assert_eq!(n.background(), t.color.accent);
     }
 
     #[test]
-    fn perubahan_keadaan_menggores_centang_bertahap_lalu_berhenti() {
+    fn state_change_draws_the_check_gradually_then_stops() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        let mut tree = pohon(checkbox_in(&f, &t, "Aktif").checked(false));
+        let t = theme();
+        let mut tree = sample_tree(checkbox_in(&f, &t, "Active").checked(false));
         assert_eq!(node(&tree).check_progress(), 0.0);
 
-        reconcile(&mut tree, checkbox_in(&f, &t, "Aktif").checked(true));
+        reconcile(&mut tree, checkbox_in(&f, &t, "Active").checked(true));
         assert!(node(&tree).is_animating());
 
         let mut frame = 0;
-        let mut pernah_di_tengah = false;
+        let mut was_in_the_middle = false;
         while node(&tree).is_animating() && frame < 600 {
-            detak(&mut tree, Motion::Full);
+            tick(&mut tree, Motion::Full);
             let p = node(&tree).check_progress();
             if p > 0.05 && p < 0.95 {
-                pernah_di_tengah = true;
+                was_in_the_middle = true;
             }
             frame += 1;
         }
         assert!(
             frame > 1,
-            "centang selesai dalam satu frame = bukan animasi"
+            "a check finished in one frame = not an animation"
         );
-        assert!(pernah_di_tengah, "goresan tidak pernah setengah jalan");
+        assert!(was_in_the_middle, "the stroke is never halfway");
         assert_eq!(node(&tree).check_progress(), 1.0);
-        assert!(!node(&tree).is_animating(), "spring harus benar-benar diam");
+        assert!(
+            !node(&tree).is_animating(),
+            "the spring must really be at rest"
+        );
     }
 
     #[test]
-    fn dibatalkan_di_tengah_goresan_berbalik_membawa_kecepatan() {
+    fn cancelled_mid_stroke_reverses_with_its_velocity() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        let mut tree = pohon(checkbox_in(&f, &t, "Aktif").checked(false));
-        reconcile(&mut tree, checkbox_in(&f, &t, "Aktif").checked(true));
+        let t = theme();
+        let mut tree = sample_tree(checkbox_in(&f, &t, "Active").checked(false));
+        reconcile(&mut tree, checkbox_in(&f, &t, "Active").checked(true));
         for _ in 0..4 {
-            detak(&mut tree, Motion::Full);
+            tick(&mut tree, Motion::Full);
         }
-        let tengah = node(&tree).check_progress();
-        assert!(tengah > 0.0 && tengah < 1.0, "belum di tengah: {tengah}");
+        let center = node(&tree).check_progress();
+        assert!(
+            center > 0.0 && center < 1.0,
+            "not in the middle yet: {center}"
+        );
 
         // Retarget, not a new animation: the position does not jump.
-        reconcile(&mut tree, checkbox_in(&f, &t, "Aktif").checked(false));
-        assert_eq!(node(&tree).check_progress(), tengah);
+        reconcile(&mut tree, checkbox_in(&f, &t, "Active").checked(false));
+        assert_eq!(node(&tree).check_progress(), center);
         assert!(node(&tree).is_animating());
 
         let mut frame = 0;
         while node(&tree).is_animating() && frame < 600 {
-            detak(&mut tree, Motion::Full);
+            tick(&mut tree, Motion::Full);
             frame += 1;
         }
         assert_eq!(node(&tree).check_progress(), 0.0);
     }
 
     #[test]
-    fn reduced_motion_membuang_hiasan_tapi_tidak_membuang_centangnya() {
+    fn reduced_motion_drops_the_decoration_but_not_the_check() {
         let f = Fonts::bundled_only();
-        let t = tema();
+        let t = theme();
 
         // Decoration (the focus ring) is marked decorative: it finishes at once.
-        let mut tree = pohon(checkbox_in(&f, &t, "Aktif"));
+        let mut tree = sample_tree(checkbox_in(&f, &t, "Active"));
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
@@ -1998,67 +2009,67 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        detak(&mut tree, Motion::Reduced);
+        tick(&mut tree, Motion::Reduced);
         assert_eq!(
             node(&tree).focus_progress(),
             1.0,
-            "cincin dekoratif harus langsung sampai di reduced-motion"
+            "the decorative ring must arrive immediately under reduced motion"
         );
 
         // What explains something (the check stroke) keeps moving — only
         // without its bounce.
-        let mut tree = pohon(checkbox_in(&f, &t, "Aktif").checked(false));
-        reconcile(&mut tree, checkbox_in(&f, &t, "Aktif").checked(true));
-        detak(&mut tree, Motion::Reduced);
+        let mut tree = sample_tree(checkbox_in(&f, &t, "Active").checked(false));
+        reconcile(&mut tree, checkbox_in(&f, &t, "Active").checked(true));
+        tick(&mut tree, Motion::Reduced);
         let p = node(&tree).check_progress();
-        assert!(p > 0.0 && p < 1.0, "goresan ikut dimatikan: {p}");
+        assert!(p > 0.0 && p < 1.0, "the stroke was turned off too: {p}");
     }
 
     #[test]
-    fn rebuild_yang_mengubah_peran_gerakan_benar_benar_berlaku() {
+    fn rebuild_that_changes_the_motion_role_really_applies() {
         let f = Fonts::bundled_only();
-        let t = tema();
+        let t = theme();
 
         // Built as explanatory motion, then the application changes its mind.
-        let mut tree = pohon(checkbox_in(&f, &t, "Aktif").checked(false));
+        let mut tree = sample_tree(checkbox_in(&f, &t, "Active").checked(false));
         assert_eq!(node(&tree).motion_role(), MotionRole::Essential);
 
         reconcile(
             &mut tree,
-            checkbox_in(&f, &t, "Aktif").checked(false).decorative(),
+            checkbox_in(&f, &t, "Active").checked(false).decorative(),
         );
         assert_eq!(
             node(&tree).motion_role(),
             MotionRole::Decorative,
-            "peran lama dipertahankan diam-diam"
+            "the old role was silently kept"
         );
 
         // And the new role has to show in behaviour, not just in a field:
         // decorative + reduced-motion = no stroke animation at all.
         reconcile(
             &mut tree,
-            checkbox_in(&f, &t, "Aktif").checked(true).decorative(),
+            checkbox_in(&f, &t, "Active").checked(true).decorative(),
         );
-        detak(&mut tree, Motion::Reduced);
+        tick(&mut tree, Motion::Reduced);
         assert_eq!(
             node(&tree).check_progress(),
             1.0,
-            "goresan dekoratif harus langsung sampai di reduced-motion"
+            "the decorative stroke must arrive immediately under reduced motion"
         );
 
         // The return trip too: decorative -> explanatory.
-        reconcile(&mut tree, checkbox_in(&f, &t, "Aktif").checked(true));
+        reconcile(&mut tree, checkbox_in(&f, &t, "Active").checked(true));
         assert_eq!(node(&tree).motion_role(), MotionRole::Essential);
     }
 
     #[test]
-    fn hiasan_tetap_hiasan_walau_peran_dinaikkan_jadi_penjelas() {
+    fn decoration_stays_decoration_even_when_the_role_is_raised() {
         let f = Fonts::bundled_only();
-        let t = tema();
+        let t = theme();
         // `press_t`/`ring_t` must never be promoted: neither carries any
         // information, so reduced-motion always eats them.
-        let mut tree = pohon(checkbox_in(&f, &t, "Aktif").decorative());
-        reconcile(&mut tree, checkbox_in(&f, &t, "Aktif"));
+        let mut tree = sample_tree(checkbox_in(&f, &t, "Active").decorative());
+        reconcile(&mut tree, checkbox_in(&f, &t, "Active"));
         let n = node(&tree);
         assert_eq!(n.motion_role(), MotionRole::Essential);
         assert_eq!(n.press_t.role(), MotionRole::Decorative);
@@ -2066,13 +2077,13 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_perubahan_tidak_ada_satu_frame_pun_yang_diminta() {
+    fn without_a_change_not_a_single_frame_is_requested() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        let mut tree = pohon(checkbox_in(&f, &t, "Aktif").checked(true));
+        let t = theme();
+        let mut tree = sample_tree(checkbox_in(&f, &t, "Active").checked(true));
         assert!(
-            !detak(&mut tree, Motion::Full),
-            "checkbox diam harus gratis"
+            !tick(&mut tree, Motion::Full),
+            "a checkbox at rest must be free"
         );
         assert!(!node(&tree).is_animating());
     }
@@ -2080,17 +2091,17 @@ mod tests {
     // -- tokens -------------------------------------------------------------
 
     #[test]
-    fn warna_dan_bentuk_selalu_datang_dari_token_di_kedua_preset() {
+    fn colors_and_shape_always_come_from_tokens_in_both_presets() {
         let f = Fonts::bundled_only();
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let mut tree = pohon(checkbox_in(&f, &t, "Aktif").checked(true));
-                selesaikan(&mut tree);
+                let mut tree = sample_tree(checkbox_in(&f, &t, "Active").checked(true));
+                finish(&mut tree);
                 let mut scene = Scene::new(t.color.background);
                 tree.paint_into(&mut scene);
 
-                let kotak: Vec<_> = scene
+                let bounds: Vec<_> = scene
                     .commands()
                     .iter()
                     .filter_map(|c| match c {
@@ -2099,13 +2110,13 @@ mod tests {
                     })
                     .collect();
                 // The box: one quad, whose corner shape is the preset's.
-                assert_eq!(kotak.len(), 1, "{preset:?}");
-                assert_eq!(kotak[0].background, t.color.accent, "{preset:?}");
-                assert_eq!(kotak[0].corners.style, t.radius.style, "{preset:?}");
-                assert_eq!(kotak[0].border_color, t.color.accent);
+                assert_eq!(bounds.len(), 1, "{preset:?}");
+                assert_eq!(bounds[0].background, t.color.accent, "{preset:?}");
+                assert_eq!(bounds[0].corners.style, t.radius.style, "{preset:?}");
+                assert_eq!(bounds[0].border_color, t.color.accent);
 
                 // The tick: ONE stroke command, not a chain of stamped quads.
-                let goresan: Vec<_> = scene
+                let strokes: Vec<_> = scene
                     .commands()
                     .iter()
                     .filter_map(|c| match c {
@@ -2113,51 +2124,51 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                assert_eq!(goresan.len(), 1, "{preset:?}");
-                assert_eq!(goresan[0].color, t.color.on_accent, "{preset:?}");
-                assert_eq!(goresan[0].segment_count(), 2, "{preset:?}");
+                assert_eq!(strokes.len(), 1, "{preset:?}");
+                assert_eq!(strokes[0].color, t.color.on_accent, "{preset:?}");
+                assert_eq!(strokes[0].segment_count(), 2, "{preset:?}");
                 // The pen's cap is always round — the preset's squircle governs
                 // the box, not the stroke.
-                assert_eq!(goresan[0].cap, LineCap::Round);
-                assert_eq!(goresan[0].join, LineJoin::Round);
+                assert_eq!(strokes[0].cap, LineCap::Round);
+                assert_eq!(strokes[0].join, LineJoin::Round);
             }
         }
     }
 
     #[test]
-    fn keadaan_kosong_benar_benar_gratis() {
+    fn empty_state_is_truly_free() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        let mut tree = pohon(checkbox_in(&f, &t, "Aktif").checked(false));
-        selesaikan(&mut tree);
+        let t = theme();
+        let mut tree = sample_tree(checkbox_in(&f, &t, "Active").checked(false));
+        finish(&mut tree);
         let mut scene = Scene::new(t.color.background);
         tree.paint_into(&mut scene);
 
-        let kotak = scene
+        let bounds = scene
             .commands()
             .iter()
             .filter(|c| matches!(c, Command::Quad(_)))
             .count();
-        assert_eq!(kotak, 1, "kotak kosong = satu quad");
+        assert_eq!(bounds, 1, "empty box = one quad");
         assert!(
             !scene
                 .commands()
                 .iter()
                 .any(|c| matches!(c, Command::Stroke(_))),
-            "tanpa goresan sama sekali"
+            "no stroke at all"
         );
     }
 
     #[test]
-    fn indeterminate_menggambar_garis_bukan_centang() {
+    fn indeterminate_draws_a_line_not_a_check() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        let mut tree = pohon(checkbox_in(&f, &t, "Semua").state(CheckState::Mixed));
-        selesaikan(&mut tree);
+        let t = theme();
+        let mut tree = sample_tree(checkbox_in(&f, &t, "All").state(CheckState::Mixed));
+        finish(&mut tree);
         let mut scene = Scene::new(t.color.background);
         tree.paint_into(&mut scene);
 
-        let kotak: Vec<_> = scene
+        let bounds: Vec<_> = scene
             .commands()
             .iter()
             .filter_map(|c| match c {
@@ -2165,7 +2176,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        let goresan: Vec<_> = scene
+        let strokes: Vec<_> = scene
             .commands()
             .iter()
             .filter_map(|c| match c {
@@ -2173,23 +2184,23 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(kotak.len(), 1, "hanya kotaknya yang berupa quad");
-        assert_eq!(goresan.len(), 1, "satu garis, bukan centang dua ruas");
-        assert_eq!(goresan[0].segment_count(), 1);
-        assert_eq!(goresan[0].color, t.color.on_accent);
+        assert_eq!(bounds.len(), 1, "only the box is a quad");
+        assert_eq!(strokes.len(), 1, "one line, not a two-segment check");
+        assert_eq!(strokes[0].segment_count(), 1);
+        assert_eq!(strokes[0].color, t.color.on_accent);
         // Horizontal: the dash grows sideways out of the centre.
-        let (a, b) = goresan[0].segments().next().unwrap();
+        let (a, b) = strokes[0].segments().next().unwrap();
         assert!((a.y - b.y).abs() < 1e-3);
         assert!(b.x >= a.x);
         // Its background stays filled, just like the checked state.
-        assert_eq!(kotak[0].background, t.color.accent);
+        assert_eq!(bounds[0].background, t.color.accent);
     }
 
     #[test]
-    fn cincin_fokus_digambar_di_luar_kotak_agar_centang_tetap_terbaca() {
+    fn focus_ring_is_drawn_outside_the_box_so_the_check_stays_readable() {
         let f = Fonts::bundled_only();
-        let t = tema();
-        let mut tree = pohon(checkbox_in(&f, &t, "Aktif").checked(true));
+        let t = theme();
+        let mut tree = sample_tree(checkbox_in(&f, &t, "Active").checked(true));
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
@@ -2198,20 +2209,20 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        selesaikan(&mut tree);
-        let kotak_node = node(&tree).box_rect();
+        finish(&mut tree);
+        let node_box = node(&tree).box_rect();
 
         let mut scene = Scene::new(t.color.background);
         tree.paint_into(&mut scene);
-        let cincin = scene
+        let ring = scene
             .commands()
             .iter()
             .find_map(|c| match c {
                 Command::Quad(q) if q.border_color == t.color.focus_ring => Some(q.clone()),
                 _ => None,
             })
-            .expect("cincin fokus");
-        assert!(cincin.rect.size.width > kotak_node.size.width);
-        assert!(cincin.border_width > 0.0);
+            .expect("focus ring");
+        assert!(ring.rect.size.width > node_box.size.width);
+        assert!(ring.border_width > 0.0);
     }
 }

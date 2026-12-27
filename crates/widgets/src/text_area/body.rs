@@ -222,7 +222,7 @@ impl TextAreaBody {
     /// The 1-based source line the caret sits on — what a screen reader and a
     /// status bar both want.
     pub fn caret_line(&self) -> usize {
-        self.caret_teks().line + 1
+        self.text_caret().line + 1
     }
 
     /// True while this body holds keyboard focus.
@@ -238,77 +238,77 @@ impl TextAreaBody {
     // -- geometry -----------------------------------------------------------
 
     /// Editable at all?
-    fn bisa_sunting(&self) -> bool {
+    fn editable(&self) -> bool {
         !self.disabled && !self.read_only
     }
 
     /// The top-left corner of the text block, in node-local coordinates.
-    fn asal_teks(&self) -> Point {
+    fn text_origin(&self) -> Point {
         Point::new(self.padding.left + self.gutter_width, self.padding.top)
     }
 
     /// The width the text may occupy — what soft wrapping breaks against.
-    fn lebar_teks(&self) -> f32 {
+    fn text_width(&self) -> f32 {
         (self.size.width - self.padding.horizontal() - self.gutter_width).max(1.0)
     }
 
     /// How wide the gutter has to be for the **largest** line number it will
     /// ever show at this length.
-    fn hitung_gutter(&mut self) -> f32 {
+    fn compute_gutter(&mut self) -> f32 {
         if !self.line_numbers {
             return 0.0;
         }
-        let baris = self.edit.display_text().matches('\n').count() + 1;
-        let digit = baris.to_string().len().max(2);
-        let contoh = "0".repeat(digit);
-        let gaya = self.style.clone();
-        let lebar = self.fonts.with(|m| m.measure_line(&contoh, &gaya).width);
-        lebar + self.gutter_gap * 2.0
+        let row = self.edit.display_text().matches('\n').count() + 1;
+        let digit = row.to_string().len().max(2);
+        let example = "0".repeat(digit);
+        let style = self.style.clone();
+        let width = self.fonts.with(|m| m.measure_line(&example, &style).width);
+        width + self.gutter_gap * 2.0
     }
 
     /// Re-shape when the visible text, the wrap width, or the screen resolution
     /// changes — and never otherwise.
-    fn pastikan_bentuk(&mut self) {
-        let tampil = self.edit.display_text().into_owned();
-        let kosong = tampil.is_empty();
-        let yang_dishape = if kosong {
+    fn ensure_shape(&mut self) {
+        let shown = self.edit.display_text().into_owned();
+        let empty = shown.is_empty();
+        let shaped_one = if empty {
             self.placeholder.clone()
         } else {
-            tampil
+            shown
         };
-        let lebar = self.lebar_teks();
+        let width = self.text_width();
         let scale = self.fonts.scale_factor();
         if self.layout.is_some()
-            && self.shaped == yang_dishape
+            && self.shaped == shaped_one
             && self.shaped_scale == scale
-            && self.showing_placeholder == kosong
+            && self.showing_placeholder == empty
             // A width that changed is only a reason to reshape when the lines
             // would actually break differently at it — otherwise every frame of
             // a window resize would re-shape the whole document.
             && self
                 .layout
                 .as_ref()
-                .is_some_and(|l| self.shaped_width == lebar || l.valid_for_width(lebar))
+                .is_some_and(|l| self.shaped_width == width || l.valid_for_width(width))
         {
-            self.shaped_width = lebar;
+            self.shaped_width = width;
             return;
         }
-        let gaya = &self.style;
-        let hasil = self
+        let style = &self.style;
+        let result = self
             .fonts
-            .with(|m| m.layout(&yang_dishape, gaya, TextConstraints::width(lebar)));
-        self.lines = hasil.lines();
-        self.layout = Some(hasil);
-        self.shaped = yang_dishape;
+            .with(|m| m.layout(&shaped_one, style, TextConstraints::width(width)));
+        self.lines = result.lines();
+        self.layout = Some(result);
+        self.shaped = shaped_one;
         self.shaped_scale = scale;
-        self.shaped_width = lebar;
-        self.showing_placeholder = kosong;
+        self.shaped_width = width;
+        self.showing_placeholder = empty;
     }
 
     /// The caret according to the shaping result — zeroed while the placeholder
     /// is showing.
-    fn caret_teks(&self) -> Caret {
-        let kosong = Caret {
+    fn text_caret(&self) -> Caret {
+        let empty = Caret {
             x: 0.0,
             top: 0.0,
             height: self.style.line_height_px(),
@@ -316,17 +316,17 @@ impl TextAreaBody {
             rtl: false,
         };
         if self.showing_placeholder {
-            return kosong;
+            return empty;
         }
         match &self.layout {
             Some(l) => l.caret(self.edit.display_selection().focus),
-            None => kosong,
+            None => empty,
         }
     }
 
     /// The visual line the caret currently sits on.
-    fn baris_caret(&self) -> usize {
-        let c = self.caret_teks();
+    fn caret_row(&self) -> usize {
+        let c = self.text_caret();
         self.lines
             .iter()
             .position(|l| c.top < l.top + l.height * 0.5)
@@ -338,20 +338,20 @@ impl TextAreaBody {
     /// The one place coordinates are born; `paint` only draws what was computed
     /// here, because rasterizing needs `&mut` on the text engine and the paint
     /// pass does not have it.
-    fn perbarui_geometri(&mut self) {
-        let asal = self.asal_teks();
-        let caret = self.caret_teks();
+    fn update_geometry(&mut self) {
+        let origin = self.text_origin();
+        let caret = self.text_caret();
         self.caret = Rect::new(
-            asal.x + caret.x,
-            asal.y + caret.top,
+            origin.x + caret.x,
+            origin.y + caret.top,
             self.caret_width,
             caret.height,
         );
 
-        let geser = |r: Rect| {
+        let drag = |r: Rect| {
             Rect::new(
-                r.origin.x + asal.x,
-                r.origin.y + asal.y,
+                r.origin.x + origin.x,
+                r.origin.y + origin.y,
                 r.size.width,
                 r.size.height,
             )
@@ -364,7 +364,7 @@ impl TextAreaBody {
             (Some(l), false) => l
                 .selection_rects(self.edit.display_selection().range())
                 .into_iter()
-                .map(geser)
+                .map(drag)
                 .collect(),
             _ => Vec::new(),
         };
@@ -376,7 +376,7 @@ impl TextAreaBody {
                 .selection_rects(r)
                 .into_iter()
                 .map(|k| {
-                    let g = geser(k);
+                    let g = drag(k);
                     Rect::new(
                         g.origin.x,
                         g.max_y() - self.caret_width,
@@ -388,7 +388,7 @@ impl TextAreaBody {
             _ => Vec::new(),
         };
 
-        let warna = if self.showing_placeholder {
+        let color = if self.showing_placeholder {
             self.colors.placeholder
         } else if self.disabled {
             // The `disabled_label` token, not the text colour dimmed by hand:
@@ -398,76 +398,76 @@ impl TextAreaBody {
             self.colors.text
         };
         self.run = match &self.layout {
-            Some(l) => self.fonts.with(|m| m.rasterize(l, asal, warna)),
-            None => GlyphRun::new(warna),
+            Some(l) => self.fonts.with(|m| m.rasterize(l, origin, color)),
+            None => GlyphRun::new(color),
         };
 
-        self.perbarui_gutter();
+        self.update_gutter();
     }
 
     /// Rasterize the line numbers: one number per **source** line, on the first
     /// visual line of that paragraph — a wrapped continuation stays blank,
     /// exactly as in every editor.
-    fn perbarui_gutter(&mut self) {
+    fn update_gutter(&mut self) {
         self.gutter_runs.clear();
         if !self.line_numbers || self.gutter_width <= 0.0 {
             return;
         }
-        let gaya = self.style.clone().single_line();
-        let warna = if self.disabled {
+        let style = self.style.clone().single_line();
+        let color = if self.disabled {
             self.colors.disabled
         } else {
             self.colors.gutter
         };
-        let kanan = self.padding.left + self.gutter_width - self.gutter_gap;
-        let atas = self.padding.top;
+        let right = self.padding.left + self.gutter_width - self.gutter_gap;
+        let upper = self.padding.top;
 
         // One number per **source** line: a soft-wrapped continuation shares
         // its paragraph's index and gets no number of its own.
-        let mut daftar: Vec<(usize, f32)> = Vec::new();
-        let mut sebelumnya: Option<usize> = None;
+        let mut list: Vec<(usize, f32)> = Vec::new();
+        let mut previous: Option<usize> = None;
         for l in &self.lines {
-            if sebelumnya != Some(l.line) {
-                daftar.push((l.line, l.top));
-                sebelumnya = Some(l.line);
+            if previous != Some(l.line) {
+                list.push((l.line, l.top));
+                previous = Some(l.line);
             }
         }
         // An empty area still shows the number 1: the gutter counts lines that
         // exist, and an empty document has one.
-        if daftar.is_empty() {
-            daftar.push((0, 0.0));
+        if list.is_empty() {
+            list.push((0, 0.0));
         }
 
-        for (indeks, top) in daftar {
-            let teks = (indeks + 1).to_string();
-            let (lebar, tata) = self.fonts.with(|m| {
-                let l = m.layout(&teks, &gaya, TextConstraints::UNBOUNDED);
+        for (index, top) in list {
+            let body_text = (index + 1).to_string();
+            let (width, lay_out) = self.fonts.with(|m| {
+                let l = m.layout(&body_text, &style, TextConstraints::UNBOUNDED);
                 (l.measure().content_size.width, l)
             });
-            let asal = Point::new(kanan - lebar, atas + top);
-            let run = self.fonts.with(|m| m.rasterize(&tata, asal, warna));
-            let kotak = Rect::new(asal.x, asal.y, lebar, self.style.line_height_px());
-            self.gutter_runs.push((kotak, run));
+            let origin = Point::new(right - width, upper + top);
+            let run = self.fonts.with(|m| m.rasterize(&lay_out, origin, color));
+            let bounds = Rect::new(origin.x, origin.y, width, self.style.line_height_px());
+            self.gutter_runs.push((bounds, run));
         }
     }
 
     /// The byte index under the point `local` (node-local coordinates).
-    fn indeks_di(&self, local: Point) -> usize {
+    fn index_at(&self, local: Point) -> usize {
         if self.showing_placeholder {
             return 0;
         }
-        let asal = self.asal_teks();
-        let titik = Point::new(local.x - asal.x, local.y - asal.y);
-        self.layout.as_ref().map_or(0, |l| l.hit(titik))
+        let origin = self.text_origin();
+        let point = Point::new(local.x - origin.x, local.y - origin.y);
+        self.layout.as_ref().map_or(0, |l| l.hit(point))
     }
 
     // -- reacting to changes -------------------------------------------------
 
     /// After the text changed: re-shape, recompute geometry, tell the app.
-    fn setelah_teks_berubah(&mut self, ctx: &mut EventCtx<'_>) {
+    fn after_text_changed(&mut self, ctx: &mut EventCtx<'_>) {
         self.goal_x = None;
-        self.pastikan_bentuk();
-        self.perbarui_geometri();
+        self.ensure_shape();
+        self.update_geometry();
         // `props_value` is deliberately **not** touched: it records what the
         // app last handed us, not what the user typed. That is what keeps an
         // uncontrolled area typable while a controlled one still accepts new
@@ -482,21 +482,21 @@ impl TextAreaBody {
         // own (see `AreaLink::request_relayout`).
         self.link.request_relayout();
         ctx.request_layout();
-        self.minta_reveal();
-        self.perbarui_ime(ctx);
+        self.request_reveal();
+        self.update_ime(ctx);
     }
 
     /// After the caret/selection changed but the text did not.
-    fn setelah_caret_berubah(&mut self, ctx: &mut EventCtx<'_>) {
-        self.perbarui_geometri();
+    fn after_caret_changed(&mut self, ctx: &mut EventCtx<'_>) {
+        self.update_geometry();
         ctx.request_paint();
-        self.minta_reveal();
-        self.perbarui_ime(ctx);
+        self.request_reveal();
+        self.update_ime(ctx);
     }
 
     /// Ask the scroll view (through [`super::sync`]) to bring the caret back
     /// into view.
-    fn minta_reveal(&self) {
+    fn request_reveal(&self) {
         if !self.focused {
             return;
         }
@@ -504,7 +504,7 @@ impl TextAreaBody {
     }
 
     /// Tell the shell where the IME candidate window should stand.
-    fn perbarui_ime(&self, ctx: &mut EventCtx<'_>) {
+    fn update_ime(&self, ctx: &mut EventCtx<'_>) {
         if !self.focused || self.disabled {
             return;
         }
@@ -520,13 +520,13 @@ impl TextAreaBody {
 
     /// Replace the contents at the request of **assistive technology** (voice
     /// dictation, autofill).
-    pub(super) fn setel_nilai_bantu(&mut self, nilai: &str) -> bool {
-        if !self.bisa_sunting() || self.edit.text() == nilai {
+    pub(super) fn set_assistive_value(&mut self, value: &str) -> bool {
+        if !self.editable() || self.edit.text() == value {
             return false;
         }
-        self.edit.set_text(nilai.to_string());
-        self.pastikan_bentuk();
-        self.perbarui_geometri();
+        self.edit.set_text(value.to_string());
+        self.ensure_shape();
+        self.update_geometry();
         self.link.request_relayout();
         if let Some(cb) = self.on_change.clone() {
             cb.call(self.edit.text());
@@ -536,59 +536,59 @@ impl TextAreaBody {
 
     // -- vertical movement ---------------------------------------------------
 
-    /// Move the caret `arah` visual lines, keeping the **goal column**.
+    /// Move the caret `direction` visual lines, keeping the **goal column**.
     ///
     /// The goal column is what makes a real editor feel right: walking down
     /// through a short line and out the other side puts the caret back where
     /// the eye expects it, instead of clinging to the short line's end.
-    fn pindah_baris(&mut self, arah: i32, extend: bool) -> bool {
+    fn move_row(&mut self, direction: i32, extend: bool) -> bool {
         let Some(l) = &self.layout else { return false };
         if self.lines.is_empty() {
             return false;
         }
-        let caret = self.caret_teks();
+        let caret = self.text_caret();
         let x = *self.goal_x.get_or_insert(caret.x);
-        let sekarang = self.baris_caret() as i32;
-        let tujuan = sekarang + arah;
-        let indeks = if tujuan < 0 {
+        let now = self.caret_row() as i32;
+        let destination = now + direction;
+        let index = if destination < 0 {
             // Above the first line: the start of the document, the AppKit rule.
             0
-        } else if tujuan as usize >= self.lines.len() {
+        } else if destination as usize >= self.lines.len() {
             self.edit.text().len()
         } else {
-            let baris = self.lines[tujuan as usize];
-            l.hit(Point::new(x, baris.top + baris.height * 0.5))
+            let row = self.lines[destination as usize];
+            l.hit(Point::new(x, row.top + row.height * 0.5))
         };
-        let berubah = self.edit.place_caret(indeks, extend);
+        let changed = self.edit.place_caret(index, extend);
         // `place_caret` clears nothing of ours: the goal column survives the
         // whole run of ↑/↓ presses, and only a horizontal move resets it.
-        berubah
+        changed
     }
 
     /// Move the caret one viewport up or down (PageUp/PageDown).
-    fn pindah_halaman(&mut self, arah: f32, extend: bool) -> bool {
+    fn move_page(&mut self, direction: f32, extend: bool) -> bool {
         let Some(l) = &self.layout else { return false };
-        let caret = self.caret_teks();
+        let caret = self.text_caret();
         let x = *self.goal_x.get_or_insert(caret.x);
-        let tinggi = self.link.viewport().height.max(caret.height * 3.0);
-        let y = caret.top + caret.height * 0.5 + arah * tinggi;
-        let indeks = l.hit(Point::new(x, y));
-        self.edit.place_caret(indeks, extend)
+        let height = self.link.viewport().height.max(caret.height * 3.0);
+        let y = caret.top + caret.height * 0.5 + direction * height;
+        let index = l.hit(Point::new(x, y));
+        self.edit.place_caret(index, extend)
     }
 
     /// The start/end of the **visual** line the caret is on — what Home and End
     /// mean once soft wrapping is in play.
-    fn ujung_baris_visual(&self, akhir: bool) -> usize {
-        match self.lines.get(self.baris_caret()) {
+    fn visual_row_end(&self, end: bool) -> usize {
+        match self.lines.get(self.caret_row()) {
             Some(l) => {
-                if akhir {
+                if end {
                     l.end
                 } else {
                     l.start
                 }
             }
             None => {
-                if akhir {
+                if end {
                     self.edit.text().len()
                 } else {
                     0
@@ -599,7 +599,7 @@ impl TextAreaBody {
 
     // -- keyboard ------------------------------------------------------------
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         // **While an IME is composing, the normal key path is held back**
         // (§3.8): the letters being picked in the candidate window must not
         // also land as ordinary keystrokes.
@@ -612,67 +612,67 @@ impl TextAreaBody {
         let shift = m.contains(Modifiers::SHIFT);
         let cmd = m.contains(Modifiers::COMMAND);
         let ctrl = m.contains(Modifiers::CONTROL);
-        let dokumen = cmd || ctrl;
-        let sebelum = self.edit.text().to_string();
-        let seleksi_sebelum = self.edit.selection();
-        let mut tertangani = true;
+        let document = cmd || ctrl;
+        let before = self.edit.text().to_string();
+        let selection_before = self.edit.selection();
+        let mut handled = true;
         // Only a vertical move keeps the goal column; everything else drops it.
-        let mut jaga_goal = false;
+        let mut keep_goal = false;
 
         match &k.code {
-            KeyCode::Named(NamedKey::ArrowUp) if dokumen => {
+            KeyCode::Named(NamedKey::ArrowUp) if document => {
                 self.edit.place_caret(0, shift);
             }
-            KeyCode::Named(NamedKey::ArrowDown) if dokumen => {
-                let akhir = self.edit.text().len();
-                self.edit.place_caret(akhir, shift);
+            KeyCode::Named(NamedKey::ArrowDown) if document => {
+                let end = self.edit.text().len();
+                self.edit.place_caret(end, shift);
             }
             KeyCode::Named(NamedKey::ArrowUp) => {
-                self.pindah_baris(-1, shift);
-                jaga_goal = true;
+                self.move_row(-1, shift);
+                keep_goal = true;
             }
             KeyCode::Named(NamedKey::ArrowDown) => {
-                self.pindah_baris(1, shift);
-                jaga_goal = true;
+                self.move_row(1, shift);
+                keep_goal = true;
             }
             KeyCode::Named(NamedKey::PageUp) => {
-                self.pindah_halaman(-1.0, shift);
-                jaga_goal = true;
+                self.move_page(-1.0, shift);
+                keep_goal = true;
             }
             KeyCode::Named(NamedKey::PageDown) => {
-                self.pindah_halaman(1.0, shift);
-                jaga_goal = true;
+                self.move_page(1.0, shift);
+                keep_goal = true;
             }
             // ⌘/Ctrl+Home/End cross the whole document; bare Home/End stay on
             // the **visual** line, which is what soft wrapping makes them mean.
-            KeyCode::Named(NamedKey::Home) if dokumen => {
+            KeyCode::Named(NamedKey::Home) if document => {
                 self.edit.place_caret(0, shift);
             }
-            KeyCode::Named(NamedKey::End) if dokumen => {
-                let akhir = self.edit.text().len();
-                self.edit.place_caret(akhir, shift);
+            KeyCode::Named(NamedKey::End) if document => {
+                let end = self.edit.text().len();
+                self.edit.place_caret(end, shift);
             }
             KeyCode::Named(NamedKey::Home) => {
-                let tujuan = self.ujung_baris_visual(false);
-                self.edit.place_caret(tujuan, shift);
+                let destination = self.visual_row_end(false);
+                self.edit.place_caret(destination, shift);
             }
             KeyCode::Named(NamedKey::End) => {
-                let tujuan = self.ujung_baris_visual(true);
-                self.edit.place_caret(tujuan, shift);
+                let destination = self.visual_row_end(true);
+                self.edit.place_caret(destination, shift);
             }
             KeyCode::Named(NamedKey::Enter) => {
-                if dokumen {
+                if document {
                     // ⌘Enter submits — the habit of every chat box and comment
                     // field, and the only way `on_submit` can exist at all when
                     // plain Enter has to insert a line.
                     match self.on_submit.clone() {
                         Some(cb) => cb.call(self.edit.text()),
-                        None => tertangani = false,
+                        None => handled = false,
                     }
-                } else if self.bisa_sunting() {
+                } else if self.editable() {
                     self.edit.insert("\n");
                 } else {
-                    tertangani = false;
+                    handled = false;
                 }
             }
             KeyCode::Named(NamedKey::Tab) => {
@@ -681,70 +681,71 @@ impl TextAreaBody {
                 // in it can never get out again (`KOMPONEN.md` DoD, §3.8).
                 // Indentation is opt-in, and ⇧Tab always walks focus backwards
                 // so there is an escape hatch even then.
-                if self.tab == TabBehavior::InsertTab && self.bisa_sunting() && !shift {
+                if self.tab == TabBehavior::InsertTab && self.editable() && !shift {
                     self.edit.insert("\t");
                 } else {
-                    tertangani = false;
+                    handled = false;
                 }
             }
             _ => {
                 // Everything else is the **shared** keymap: the very same
                 // function `text_field` runs (`crate::editing`).
-                let caps = EditCaps::new(self.bisa_sunting());
-                tertangani = editing::handle_key(&mut self.edit, k, caps);
+                let caps = EditCaps::new(self.editable());
+                handled = editing::handle_key(&mut self.edit, k, caps);
             }
         }
 
-        if !tertangani {
+        if !handled {
             return;
         }
-        if !jaga_goal {
+        if !keep_goal {
             self.goal_x = None;
         }
         ctx.handled();
-        if self.edit.text() != sebelum {
-            self.setelah_teks_berubah(ctx);
+        if self.edit.text() != before {
+            self.after_text_changed(ctx);
             // A vertical move never changes the text, so this cannot undo the
             // goal column we just kept.
-        } else if self.edit.selection() != seleksi_sebelum || matches!(&k.code, KeyCode::Named(_)) {
-            self.setelah_caret_berubah(ctx);
+        } else if self.edit.selection() != selection_before || matches!(&k.code, KeyCode::Named(_))
+        {
+            self.after_caret_changed(ctx);
         }
     }
 
     // -- IME -----------------------------------------------------------------
 
     fn ime(&mut self, ctx: &mut EventCtx<'_>, e: &ImeEvent) {
-        if !self.bisa_sunting() {
+        if !self.editable() {
             return;
         }
-        let sebelum = self.edit.text().to_string();
-        let berubah = match e {
+        let before = self.edit.text().to_string();
+        let changed = match e {
             ImeEvent::Enabled => false,
             ImeEvent::Preedit { text, cursor } => self.edit.set_preedit(text, *cursor),
-            ImeEvent::Commit(teks) => self.edit.commit(teks),
+            ImeEvent::Commit(body_text) => self.edit.commit(body_text),
             ImeEvent::Disabled => self.edit.clear_preedit(),
         };
-        if !berubah {
+        if !changed {
             return;
         }
         ctx.handled();
-        if self.edit.text() != sebelum {
-            self.setelah_teks_berubah(ctx);
+        if self.edit.text() != before {
+            self.after_text_changed(ctx);
         } else {
             // A changed preedit means the **visible** text changed, so
             // re-shaping is still needed — but the app is told nothing.
-            self.pastikan_bentuk();
-            self.perbarui_geometri();
+            self.ensure_shape();
+            self.update_geometry();
             self.link.request_relayout();
             ctx.request_layout();
-            self.minta_reveal();
-            self.perbarui_ime(ctx);
+            self.request_reveal();
+            self.update_ime(ctx);
         }
     }
 
     // -- pointer -------------------------------------------------------------
 
-    fn penunjuk(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
+    fn pointer(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
         match p.phase {
             PointerPhase::Enter => {
                 if !self.link.hovered() {
@@ -765,40 +766,40 @@ impl TextAreaBody {
                 ctx.capture_pointer();
                 self.dragging = true;
                 self.goal_x = None;
-                let indeks = self.indeks_di(ctx.local());
+                let index = self.index_at(ctx.local());
                 match p.click_count {
                     // Double-click = one word. Triple-click = the **paragraph**,
                     // not the whole document: in a multi-line editor "select
                     // everything" is ⌘A, and a triple click that swallowed a
                     // long note would be a trap.
                     2 => {
-                        self.edit.select_word_at(indeks);
+                        self.edit.select_word_at(index);
                     }
                     n if n >= 3 => {
-                        let teks = self.edit.text();
-                        let mulai = teks[..indeks.min(teks.len())]
+                        let body_text = self.edit.text();
+                        let start = body_text[..index.min(body_text.len())]
                             .rfind('\n')
                             .map_or(0, |i| i + 1);
-                        let akhir = teks[indeks.min(teks.len())..]
+                        let end = body_text[index.min(body_text.len())..]
                             .find('\n')
-                            .map_or(teks.len(), |i| indeks + i);
-                        self.edit.set_selection(Selection::new(mulai, akhir));
+                            .map_or(body_text.len(), |i| index + i);
+                        self.edit.set_selection(Selection::new(start, end));
                     }
                     _ => {
                         self.edit
-                            .place_caret(indeks, p.modifiers.contains(Modifiers::SHIFT));
+                            .place_caret(index, p.modifiers.contains(Modifiers::SHIFT));
                     }
                 }
-                self.setelah_caret_berubah(ctx);
+                self.after_caret_changed(ctx);
                 ctx.handled();
             }
             PointerPhase::Move if self.dragging => {
                 // Drag-select: the pointer is already captured, so dragging
                 // outside the area still extends the selection — across lines
                 // included.
-                let indeks = self.indeks_di(ctx.local());
-                if self.edit.place_caret(indeks, true) {
-                    self.setelah_caret_berubah(ctx);
+                let index = self.index_at(ctx.local());
+                if self.edit.place_caret(index, true) {
+                    self.after_caret_changed(ctx);
                 }
                 ctx.handled();
             }
@@ -822,48 +823,48 @@ impl RenderNode for TextAreaBody {
         // The scroll view above hands down a **tight width and an unbounded
         // height**: the width is what soft wrapping breaks against, the height
         // is ours to decide.
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
             constraints.min_width.max(1.0)
         };
-        self.size = Size::new(lebar, self.size.height);
-        self.gutter_width = self.hitung_gutter();
-        self.pastikan_bentuk();
+        self.size = Size::new(width, self.size.height);
+        self.gutter_width = self.compute_gutter();
+        self.ensure_shape();
 
-        let isi = self
+        let content = self
             .layout
             .as_ref()
             .map_or(self.style.line_height_px(), |l| {
                 l.measure().content_size.height
             });
-        let alami = isi + self.padding.vertical();
+        let natural = content + self.padding.vertical();
         // The frame needs the **natural** height for auto-grow, so publish that
         // one — not the stretched height below.
-        self.link.set_content(alami);
+        self.link.set_content(natural);
 
         // Fill the viewport when the text is shorter than it: a click in the
         // empty space below the last line has to land in the document, the way
         // it does in every text editor.
-        let tinggi = alami.max(self.link.viewport().height);
-        self.size = constraints.constrain(Size::new(lebar, tinggi));
-        self.perbarui_geometri();
+        let height = natural.max(self.link.viewport().height);
+        self.size = constraints.constrain(Size::new(width, height));
+        self.update_geometry();
         self.size
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         // The gutter first: it is the background of its own column.
         if self.line_numbers && self.gutter_width > 0.0 {
-            let lebar = self.padding.left + self.gutter_width;
+            let width = self.padding.left + self.gutter_width;
             if self.colors.gutter_background.a > 0.0 {
                 ctx.quad(
-                    Quad::new(Rect::new(0.0, 0.0, lebar, self.size.height))
+                    Quad::new(Rect::new(0.0, 0.0, width, self.size.height))
                         .background(self.colors.gutter_background),
                 );
             }
             if self.colors.gutter_separator.a > 0.0 {
                 ctx.quad(
-                    Quad::new(Rect::new(lebar - 1.0, 0.0, 1.0, self.size.height))
+                    Quad::new(Rect::new(width - 1.0, 0.0, 1.0, self.size.height))
                         .background(self.colors.gutter_separator),
                 );
             }
@@ -872,13 +873,13 @@ impl RenderNode for TextAreaBody {
         // The selection highlight goes **under** the text; its alpha follows
         // focus so an unfocused area does not still look "live".
         if !self.selection.is_empty() && !self.disabled {
-            let hidup = if self.focused { 1.0 } else { 0.35 };
-            let warna = self
+            let alive = if self.focused { 1.0 } else { 0.35 };
+            let color = self
                 .colors
                 .selection
-                .with_alpha(self.colors.selection.a * hidup);
+                .with_alpha(self.colors.selection.a * alive);
             for r in &self.selection {
-                ctx.quad(Quad::new(*r).background(warna));
+                ctx.quad(Quad::new(*r).background(color));
             }
         }
 
@@ -888,8 +889,8 @@ impl RenderNode for TextAreaBody {
 
         // Line numbers are drawn only where they are actually visible: the
         // document may be thousands of lines long, the window is not.
-        for (kotak, run) in &self.gutter_runs {
-            if !run.is_empty() && ctx.is_visible(*kotak) {
+        for (bounds, run) in &self.gutter_runs {
+            if !run.is_empty() && ctx.is_visible(*bounds) {
                 ctx.glyph_run(run.clone());
             }
         }
@@ -964,8 +965,8 @@ impl RenderNode for TextAreaBody {
         }
 
         match event {
-            Event::Pointer(p) => self.penunjuk(ctx, p),
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Pointer(p) => self.pointer(ctx, p),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Ime(e) => self.ime(ctx, e),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
@@ -975,15 +976,15 @@ impl RenderNode for TextAreaBody {
                     // A composition left dangling when focus leaves is thrown
                     // away: the IME will never send its commit now.
                     self.edit.clear_preedit();
-                    self.pastikan_bentuk();
+                    self.ensure_shape();
                 } else {
-                    self.minta_reveal();
+                    self.request_reveal();
                 }
-                self.perbarui_geometri();
+                self.update_geometry();
                 ctx.request_paint();
                 ctx.request_animation();
                 if self.focused {
-                    self.perbarui_ime(ctx);
+                    self.update_ime(ctx);
                 } else {
                     ctx.disable_ime();
                 }

@@ -304,7 +304,7 @@ fn samples_that_carry_no_news_wake_nothing() {
 
 #[test]
 fn a_gigabyte_scale_spring_settles_and_the_window_sleeps() {
-    // The bug this is written against, recorded in `catatan/STATUS.md`: a
+    // The bug this is written against, recorded in `notes/STATUS.md`: a
     // spring that decides it has arrived by an **absolute** tolerance of 1/512
     // never arrives when the value is 1.5 × 10⁹, because `f32` has no
     // neighbours that close at that magnitude. The spring keeps saying "still

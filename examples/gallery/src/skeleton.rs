@@ -21,54 +21,54 @@ use silka_widgets::{
     button, card_padded, skeleton, skeleton_circle, skeleton_text, text, CardVariant,
 };
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Skeleton";
+pub const TITLE: &str = "Skeleton";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "A spinner says \"something is happening\"; a \
+pub const CAPTION: &str = "A spinner says \"something is happening\"; a \
     skeleton says \"THIS is happening, and this is the shape it will take\". \
     That is what keeps the page from jumping when the data lands — the room \
     was booked from the start.";
 
 /// The button that swaps the placeholder for the real thing.
-pub const TOMBOL_MUAT: &str = "Load";
+pub const LOAD_BUTTON: &str = "Load";
 /// The button that puts the placeholder back.
-pub const TOMBOL_ULANG: &str = "Clear again";
+pub const REPEAT_BUTTON: &str = "Clear again";
 /// The a11y name of the one skeleton that is deliberately announced.
-pub const NAMA_SIBUK: &str = "Loading the summary";
+pub const BUSY_NAME: &str = "Loading the summary";
 /// The heading of the card that arrives once loaded.
-pub const JUDUL_KARTU: &str = "August summary";
+pub const CARD_TITLE: &str = "August summary";
 /// The body of the card that arrives once loaded.
-pub const ISI_KARTU: &str = "Rp 128.400.000 from 42 transactions.";
+pub const CARD_CONTENT: &str = "Rp 128.400.000 from 42 transactions.";
 
 /// The diameter of the round placeholder, in points.
-pub const GARIS_TENGAH: f32 = 40.0;
+pub const MIDLINE: f32 = 40.0;
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
-    let dimuat = use_signal(|| false);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
+    let loaded = use_signal(|| false);
 
-    kepala::halaman(
+    header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
-        [bentuk(&t), tukar(dimuat), kendali(&t, dimuat)],
+        TITLE,
+        CAPTION,
+        [shape(&t), swap(loaded), control_panel(&t, loaded)],
     )
 }
 
 /// The three shapes a skeleton comes in.
-fn bentuk(t: &Theme) -> View {
-    kepala::spesimen(
+fn shape(t: &Theme) -> View {
+    header::specimen(
         t,
         "Lines, circles, blocks",
         [
             View::from(
                 row([
-                    View::from(skeleton_circle(GARIS_TENGAH)),
+                    View::from(skeleton_circle(MIDLINE)),
                     // A paragraph is a share of the width it is offered, so in
                     // a row that hugs its content the width has to be said.
                     View::from(constrained(
@@ -87,26 +87,26 @@ fn bentuk(t: &Theme) -> View {
                     // The one placeholder with a name: it is the page's own
                     // "still working" announcement, and the others stay silent
                     // so a screen reader does not read four empty boxes.
-                    .label(NAMA_SIBUK),
+                    .label(BUSY_NAME),
             ),
         ],
     )
 }
 
 /// The same box, before and after — the point of the component.
-fn tukar(dimuat: Signal<bool>) -> View {
-    component("tukar-skeleton", move |cx| {
-        let t = kepala::mulai(cx);
-        let isi: Vec<View> = if dimuat.get() {
+fn swap(loaded: Signal<bool>) -> View {
+    component("skeleton-swap", move |cx| {
+        let t = header::start(cx);
+        let content: Vec<View> = if loaded.get() {
             vec![
                 View::from(
-                    text(JUDUL_KARTU)
+                    text(CARD_TITLE)
                         .size(t.typography.headline.size)
                         .color(t.color.label)
                         .single_line(),
                 ),
                 View::from(
-                    text(ISI_KARTU)
+                    text(CARD_CONTENT)
                         .size(t.typography.body.size)
                         .color(t.color.secondary_label),
                 ),
@@ -122,23 +122,23 @@ fn tukar(dimuat: Signal<bool>) -> View {
             ]
         };
 
-        kepala::spesimen(
+        header::specimen(
             &t,
             "Before and after",
             [View::from(
-                card_padded(isi)
+                card_padded(content)
                     .variant(CardVariant::Outlined)
-                    .label(JUDUL_KARTU),
+                    .label(CARD_TITLE),
             )],
         )
     })
 }
 
 /// The two buttons that flip it.
-fn kendali(t: &Theme, dimuat: Signal<bool>) -> View {
+fn control_panel(t: &Theme, loaded: Signal<bool>) -> View {
     row([
-        View::from(button(TOMBOL_MUAT).on_press(move || dimuat.set(true))),
-        View::from(button(TOMBOL_ULANG).on_press(move || dimuat.set(false))),
+        View::from(button(LOAD_BUTTON).on_press(move || loaded.set(true))),
+        View::from(button(REPEAT_BUTTON).on_press(move || loaded.set(false))),
     ])
     .spacing(t.space(3.0))
     .cross(CrossAlign::Center)
@@ -159,23 +159,22 @@ mod tests {
     const VIEWPORT: Size = Size::new(820.0, 720.0);
 
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
@@ -183,59 +182,59 @@ mod tests {
     }
 
     #[test]
-    fn hanya_satu_placeholder_yang_dibacakan() {
+    fn only_one_placeholder_is_announced() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
+        let tree = ui.access_tree();
         assert!(
-            pohon.find_label(NAMA_SIBUK).is_some(),
-            "placeholder bernama harus terbaca:\n{}",
-            pohon.dump()
+            tree.find_label(BUSY_NAME).is_some(),
+            "a named placeholder must be readable:\n{}",
+            tree.dump()
         );
         // The unnamed ones are hidden: a wall of empty boxes is noise, not
         // information.
-        let jumlah = pohon
+        let count = tree
             .dump()
             .lines()
             .filter(|l| l.trim_start().starts_with("progress "))
             .count();
         assert_eq!(
-            jumlah,
+            count,
             1,
-            "placeholder tanpa nama ikut dibacakan:\n{}",
-            pohon.dump()
+            "an unnamed placeholder is announced too:\n{}",
+            tree.dump()
         );
     }
 
     #[test]
-    fn kartu_menggantikan_placeholder_tanpa_menghilang() {
+    fn the_card_replaces_the_placeholder_without_disappearing() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
         assert!(
-            ui.access_tree().find_label(JUDUL_KARTU).is_some(),
-            "kartu kosong pun tetap sebuah landmark bernama"
+            ui.access_tree().find_label(CARD_TITLE).is_some(),
+            "even an empty card is still a named landmark"
         );
 
-        let p = kotak(&ui, TOMBOL_MUAT).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, LOAD_BUTTON).center();
+        click(&mut ui, p);
         ui.frame();
 
-        let pohon = ui.access_tree();
+        let tree = ui.access_tree();
         assert!(
-            pohon.dump().contains(ISI_KARTU),
-            "isi sungguhan tidak pernah tiba:\n{}",
-            pohon.dump()
+            tree.dump().contains(CARD_CONTENT),
+            "the real content never arrived:\n{}",
+            tree.dump()
         );
     }
 
     #[test]
-    fn kilaunya_berhenti_saat_gerak_dikurangi() {
+    fn the_shimmer_stops_when_motion_is_reduced() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
         assert!(
             silka_widgets::skeleton::is_animating(ui.tree()),
-            "tanpa pengaturan apa pun, placeholder berkilau"
+            "without any setting, the placeholder shimmers"
         );
 
         let _ = ui.set_motion(Motion::Reduced);
@@ -245,19 +244,19 @@ mod tests {
         ui.frame();
         assert!(
             !silka_widgets::skeleton::is_animating(ui.tree()),
-            "kilau adalah gerak dekoratif yang berulang selamanya: harus berhenti"
+            "the shimmer is decorative motion that repeats forever: it must stop"
         );
     }
 
     #[test]
-    fn halaman_terbangun_di_kedua_preset() {
+    fn the_page_builds_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let mut ui = ui(t);
                 ui.frame();
                 assert_eq!(ui.scene().clear_color(), t.color.background);
-                assert!(!ui.scene().is_empty(), "{preset:?}/{appearance:?}: kosong");
+                assert!(!ui.scene().is_empty(), "{preset:?}/{appearance:?}: empty");
             }
         }
     }

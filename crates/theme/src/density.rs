@@ -52,7 +52,7 @@ pub enum Density {
     ///
     /// The factor is not arbitrary: at both presets' 4pt unit it lands
     /// `ControlTokens` back on whole multiples of a 3pt unit (24pt → 18pt,
-    /// 32pt → 24pt, and so on) — see `tinggi_kontrol_mengikuti_ritme_spasi` in
+    /// 32pt → 24pt, and so on) — see `control_heights_follow_the_spacing_rhythm` in
     /// `control.rs`, which this module's own tests also hold `Compact` to.
     Compact,
 }
@@ -121,25 +121,28 @@ mod tests {
     use crate::{Appearance, ControlToken, Preset, SpaceToken, Theme, MIN_HIT_TARGET};
 
     #[test]
-    fn nyaman_tidak_mengubah_apa_apa() {
+    fn comfortable_changes_nothing() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light);
-            let sama = t.with_density(Density::Comfortable);
-            assert_eq!(t.spacing, sama.spacing, "{preset:?}");
-            assert_eq!(t.control, sama.control, "{preset:?}");
+            let same = t.with_density(Density::Comfortable);
+            assert_eq!(t.spacing, same.spacing, "{preset:?}");
+            assert_eq!(t.control, same.control, "{preset:?}");
         }
     }
 
     #[test]
-    fn padat_mengecilkan_ritme_dan_kontrol() {
+    fn compact_shrinks_the_rhythm_and_controls() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
-            let nyaman = Theme::new(preset, Appearance::Light);
-            let padat = nyaman.with_density(Density::Compact);
-            assert!(padat.spacing.unit < nyaman.spacing.unit, "{preset:?}");
+            let comfortable = Theme::new(preset, Appearance::Light);
+            let compact = comfortable.with_density(Density::Compact);
+            assert!(
+                compact.spacing.unit < comfortable.spacing.unit,
+                "{preset:?}"
+            );
             for token in ControlToken::ALL {
                 assert!(
-                    padat.control_of(token) < nyaman.control_of(token),
-                    "{preset:?}: {} tidak mengecil",
+                    compact.control_of(token) < comfortable.control_of(token),
+                    "{preset:?}: {} does not shrink",
                     token.name()
                 );
             }
@@ -150,26 +153,26 @@ mod tests {
     /// [`SpacingTokens::get`]: without that, `Compact`'s 0.75 unit would make
     /// every hairline 0.75pt and start vanishing on non-retina displays.
     #[test]
-    fn hairline_tidak_ikut_menyusut() {
+    fn hairline_does_not_shrink() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
-            let padat = Theme::new(preset, Appearance::Light).with_density(Density::Compact);
-            assert_eq!(padat.space_of(SpaceToken::Px), 1.0, "{preset:?}");
+            let compact = Theme::new(preset, Appearance::Light).with_density(Density::Compact);
+            assert_eq!(compact.space_of(SpaceToken::Px), 1.0, "{preset:?}");
         }
     }
 
     /// The other floor `Compact` must not cross: a finger is the same size
     /// regardless of how the app chose to draw its controls.
     #[test]
-    fn target_44pt_tidak_ikut_menyusut() {
+    fn the_44pt_target_does_not_shrink() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
-            let padat = Theme::new(preset, Appearance::Light).with_density(Density::Compact);
+            let compact = Theme::new(preset, Appearance::Light).with_density(Density::Compact);
             for token in ControlToken::ALL {
                 if token.is_row() {
                     continue;
                 }
                 assert!(
-                    padat.hit_target_of(token) >= MIN_HIT_TARGET,
-                    "{preset:?}: {} melanggar batas 44pt HIG di bawah Compact",
+                    compact.hit_target_of(token) >= MIN_HIT_TARGET,
+                    "{preset:?}: {} violates the 44pt HIG floor under Compact",
                     token.name()
                 );
             }
@@ -180,16 +183,16 @@ mod tests {
     /// not just "smaller" — the same property `control.rs` holds `Comfortable`
     /// to, now held for the density that motivated this module.
     #[test]
-    fn tinggi_padat_tetap_kelipatan_unit_padat() {
+    fn compact_heights_stay_multiples_of_the_compact_unit() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
-            let padat = Theme::new(preset, Appearance::Light).with_density(Density::Compact);
-            let unit = padat.spacing.unit;
+            let compact = Theme::new(preset, Appearance::Light).with_density(Density::Compact);
+            let unit = compact.spacing.unit;
             for token in ControlToken::ALL {
-                let h = padat.control_of(token);
+                let h = compact.control_of(token);
                 let steps = h / unit;
                 assert!(
                     (steps - steps.round()).abs() < 1e-3,
-                    "{preset:?}: {} = {h} bukan kelipatan {unit} pada Compact",
+                    "{preset:?}: {} = {h} is not a multiple of {unit} in Compact",
                     token.name()
                 );
             }
@@ -197,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_tinggi_kontrol_bertahan_di_kedua_kerapatan() {
+    fn control_height_order_holds_in_both_densities() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for density in Density::ALL {
                 let t = Theme::new(preset, Appearance::Light).with_density(density);
@@ -209,36 +212,36 @@ mod tests {
     }
 
     #[test]
-    fn geometri_tidak_ikut_kerapatan() {
+    fn geometry_does_not_follow_density() {
         // Density is about space and control height, not shape: radius,
         // typography, and colour stay exactly what the preset chose.
-        let nyaman = Theme::cupertino(Appearance::Dark);
-        let padat = nyaman.with_density(Density::Compact);
-        assert_eq!(nyaman.radius, padat.radius);
-        assert_eq!(nyaman.typography, padat.typography);
-        assert_eq!(nyaman.color, padat.color);
+        let comfortable = Theme::cupertino(Appearance::Dark);
+        let compact = comfortable.with_density(Density::Compact);
+        assert_eq!(comfortable.radius, compact.radius);
+        assert_eq!(comfortable.typography, compact.typography);
+        assert_eq!(comfortable.color, compact.color);
     }
 
     #[test]
-    fn dua_kali_padat_bukan_kumulatif() {
+    fn compact_twice_is_not_cumulative() {
         // `Theme::with_density` rebuilds from `(preset, appearance)` — the same
         // "rebuilt, not patched" contract as `with_appearance` — so calling it
         // twice with the same value is idempotent rather than compounding the
         // factor. A naive `self.spacing.unit * factor` at the `Theme` level
         // would instead yield 0.5625× on the second call.
         let t = Theme::cupertino(Appearance::Light);
-        let sekali = t.with_density(Density::Compact);
-        let dua_kali = sekali.with_density(Density::Compact);
-        assert_eq!(sekali.spacing, dua_kali.spacing);
-        assert_eq!(sekali.control, dua_kali.control);
+        let once = t.with_density(Density::Compact);
+        let twice = once.with_density(Density::Compact);
+        assert_eq!(once.spacing, twice.spacing);
+        assert_eq!(once.control, twice.control);
     }
 
     #[test]
-    fn nama_token_unik() {
-        let mut nama: Vec<&str> = Density::ALL.iter().map(|d| d.name()).collect();
-        nama.sort_unstable();
-        let sebelum = nama.len();
-        nama.dedup();
-        assert_eq!(nama.len(), sebelum);
+    fn token_names_are_unique() {
+        let mut name: Vec<&str> = Density::ALL.iter().map(|d| d.name()).collect();
+        name.sort_unstable();
+        let before = name.len();
+        name.dedup();
+        assert_eq!(name.len(), before);
     }
 }

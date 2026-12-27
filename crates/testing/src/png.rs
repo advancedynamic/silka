@@ -414,10 +414,13 @@ fn deflate_fixed(raw: &[u8]) -> Vec<u8> {
             let (code, bits) = fixed_literal_code(257 + li as u16);
             w.write_code(code, bits);
             w.write((best_len - LENGTH_BASE[li]) as u32, LENGTH_EXTRA[li]);
-            let di = distance_code(best_dist);
+            let at_point = distance_code(best_dist);
             // Distance codes are five fixed bits, still most significant first.
-            w.write_code(di as u16, 5);
-            w.write((best_dist - DIST_BASE[di]) as u32, DIST_EXTRA[di]);
+            w.write_code(at_point as u16, 5);
+            w.write(
+                (best_dist - DIST_BASE[at_point]) as u32,
+                DIST_EXTRA[at_point],
+            );
             best_len
         } else {
             let (code, bits) = fixed_literal_code(raw[at] as u16);
@@ -526,7 +529,7 @@ fn inflate(stream: &[u8]) -> Result<Vec<u8>, PngError> {
     let cmf = stream[0];
     if cmf & 0x0F != 8 {
         return Err(PngError::Unsupported {
-            detail: format!("metode kompresi zlib {}", cmf & 0x0F),
+            detail: format!("zlib compression method {}", cmf & 0x0F),
         });
     }
     let body = &stream[2..stream.len() - 4];
@@ -587,13 +590,13 @@ fn inflate_fixed_block(r: &mut BitReader<'_>, out: &mut Vec<u8>) -> Result<(), P
                     });
                 }
                 let length = LENGTH_BASE[li] + r.read(LENGTH_EXTRA[li])? as usize;
-                let di = r.read_code(5)? as usize;
-                if di >= DIST_BASE.len() {
+                let at_point = r.read_code(5)? as usize;
+                if at_point >= DIST_BASE.len() {
                     return Err(PngError::Unsupported {
-                        detail: format!("distance code {di}"),
+                        detail: format!("distance code {at_point}"),
                     });
                 }
-                let distance = DIST_BASE[di] + r.read(DIST_EXTRA[di])? as usize;
+                let distance = DIST_BASE[at_point] + r.read(DIST_EXTRA[at_point])? as usize;
                 if distance == 0 || distance > out.len() {
                     return Err(PngError::Truncated);
                 }
@@ -740,7 +743,7 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 mod tests {
     use super::*;
 
-    fn contoh(width: u32, height: u32) -> Image {
+    fn example(width: u32, height: u32) -> Image {
         let mut img = Image::filled(width, height, [0, 0, 0, 255]);
         for y in 0..height {
             for x in 0..width {
@@ -760,39 +763,39 @@ mod tests {
     }
 
     #[test]
-    fn bolak_balik_menghasilkan_gambar_yang_sama() {
-        let asli = contoh(23, 17);
-        let bytes = encode(&asli);
-        let kembali = decode(&bytes).expect("dekode PNG");
-        assert_eq!(asli, kembali);
+    fn a_round_trip_produces_the_same_image() {
+        let original = example(23, 17);
+        let bytes = encode(&original);
+        let returned = decode(&bytes).expect("decode PNG");
+        assert_eq!(original, returned);
     }
 
     #[test]
-    fn bolak_balik_gambar_besar() {
+    fn a_large_image_round_trips() {
         // Big enough that matches reach back past a few thousand bytes, which
         // is where the larger distance codes start being used.
-        let asli = contoh(200, 100);
-        let bytes = encode(&asli);
-        assert_eq!(decode(&bytes).expect("dekode"), asli);
+        let original = example(200, 100);
+        let bytes = encode(&original);
+        assert_eq!(decode(&bytes).expect("decode"), original);
     }
 
     #[test]
-    fn tanda_tangan_dan_urutan_chunk_benar() {
-        let bytes = encode(&contoh(4, 4));
+    fn the_signature_and_chunk_order_are_correct() {
+        let bytes = encode(&example(4, 4));
         assert_eq!(&bytes[..8], &SIGNATURE);
         assert_eq!(&bytes[12..16], b"IHDR");
         assert!(bytes.ends_with(b"\x00\x00\x00\x00IEND\xAE\x42\x60\x82"));
     }
 
     #[test]
-    fn menolak_berkas_yang_bukan_png() {
-        assert_eq!(decode(b"bukan png sama sekali"), Err(PngError::NotPng));
+    fn rejects_a_file_that_is_not_png() {
+        assert_eq!(decode(b"not a png at all"), Err(PngError::NotPng));
         assert_eq!(decode(&[]), Err(PngError::NotPng));
     }
 
     #[test]
-    fn crc_rusak_ketahuan() {
-        let mut bytes = encode(&contoh(3, 3));
+    fn broken_crc_is_detected() {
+        let mut bytes = encode(&example(3, 3));
         let n = bytes.len();
         // Corrupt a pixel byte but leave the CRC alone.
         bytes[n - 20] ^= 0xFF;
@@ -800,16 +803,16 @@ mod tests {
     }
 
     #[test]
-    fn terpotong_ketahuan() {
-        let bytes = encode(&contoh(6, 6));
+    fn truncation_is_detected() {
+        let bytes = encode(&example(6, 6));
         assert_eq!(decode(&bytes[..bytes.len() - 9]), Err(PngError::Truncated));
     }
 
     #[test]
-    fn blok_dinamis_ditolak_dengan_pesan_yang_menuntun() {
+    fn a_dynamic_block_is_rejected_with_a_helpful_message() {
         // A dynamic-Huffman block (btype = 10, so bits 1|0<<1|1<<2) is what a
         // real compressor emits and what this decoder does not implement.
-        let raw = scanlines(&contoh(2, 2));
+        let raw = scanlines(&example(2, 2));
         let mut zlib = vec![0x78, 0x01, 0b101];
         zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
         let mut bytes = Vec::new();
@@ -826,7 +829,7 @@ mod tests {
     }
 
     #[test]
-    fn semua_filter_baris_didukung() {
+    fn all_row_filters_are_supported() {
         // Hand-build a two-row image that uses filter 4 (Paeth) on its second
         // row, proving the decoder is not limited to what our encoder writes.
         let width = 2u32;
@@ -843,8 +846,8 @@ mod tests {
     }
 
     #[test]
-    fn adler_rusak_ketahuan() {
-        let img = contoh(3, 2);
+    fn broken_adler_is_detected() {
+        let img = example(3, 2);
         let raw = scanlines(&img);
         let mut zlib = zlib_stored(&raw);
         let n = zlib.len();
@@ -853,16 +856,16 @@ mod tests {
     }
 
     #[test]
-    fn blok_stored_dari_encoder_lain_tetap_terbaca() {
+    fn stored_blocks_from_another_encoder_are_still_readable() {
         // Our own files are fixed-Huffman, but stored blocks are legal DEFLATE
         // and the decoder must not have rotted since it stopped being the
         // encoder's output.
-        let raw = scanlines(&contoh(40, 3));
+        let raw = scanlines(&example(40, 3));
         assert_eq!(inflate(&zlib_stored(&raw)).expect("inflate"), raw);
     }
 
     #[test]
-    fn kompresi_benar_benar_mengecilkan_gambar_ui() {
+    fn compression_really_shrinks_ui_images() {
         // The reason the LZ77 pass exists at all. A flat card on a flat
         // background is the shape almost every golden has, and storing it raw
         // would put half a megabyte per snapshot into the repository.
@@ -873,21 +876,21 @@ mod tests {
             }
         }
         let bytes = encode(&img);
-        let mentah = 200 * 200 * 4;
+        let raw = 200 * 200 * 4;
         assert!(
-            bytes.len() * 20 < mentah,
-            "hanya {} byte dari {mentah} — kompresi tidak bekerja",
+            bytes.len() * 20 < raw,
+            "only {} bytes out of {raw} — compression is not working",
             bytes.len()
         );
         assert_eq!(
-            decode(&bytes).expect("dekode"),
+            decode(&bytes).expect("decode"),
             img,
-            "kecil tapi tetap utuh"
+            "small but still intact"
         );
     }
 
     #[test]
-    fn kecocokan_terpanjang_dan_jarak_terjauh_bolak_balik() {
+    fn longest_match_and_farthest_distance_round_trip() {
         // Exercises both ends of the match encoding: runs longer than the
         // 258-byte maximum (which must split into several matches) and a
         // repeat far enough back to need a large distance code.
@@ -900,7 +903,7 @@ mod tests {
     }
 
     #[test]
-    fn data_tak_termampatkan_tetap_bolak_balik() {
+    fn incompressible_data_still_round_trips() {
         // Pseudo-random bytes have no matches at all, so every symbol goes out
         // as a literal — the path where the fixed table's 9-bit codes are used.
         let raw: Vec<u8> = (0..5000u32)
@@ -910,7 +913,7 @@ mod tests {
     }
 
     #[test]
-    fn aliran_kosong_tetap_sah() {
+    fn an_empty_stream_is_still_valid() {
         assert_eq!(inflate(&zlib(&[])).expect("inflate"), Vec::<u8>::new());
     }
 }

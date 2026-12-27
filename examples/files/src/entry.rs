@@ -369,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn jenis_dibaca_dari_ekstensi_tanpa_menyentuh_isi() {
+    fn the_kind_is_read_from_the_extension_without_touching_the_content() {
         assert_eq!(
             FileKind::of(Path::new("/a/photo.JPG"), false),
             FileKind::Image
@@ -400,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn pratinjau_hanya_ditawarkan_untuk_format_yang_bisa_dibaca() {
+    fn a_preview_is_offered_only_for_readable_formats() {
         // The kind is broad; the offer is narrow. A preview that always fails
         // is a worse promise than no preview at all.
         assert_eq!(FileKind::of(Path::new("/a/x.heic"), false), FileKind::Image);
@@ -411,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn setiap_jenis_punya_ikon_dan_nama_bacaan() {
+    fn every_kind_has_an_icon_and_a_readable_name() {
         for kind in FileKind::ALL {
             assert!(!kind.describe().is_empty(), "{kind:?}");
             assert!(!kind.icon().path().is_empty(), "{kind:?}");
@@ -419,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn ukuran_ditulis_seperti_manusia_membacanya() {
+    fn sizes_are_written_the_way_people_read_them() {
         assert_eq!(bytes(0), "0 B");
         assert_eq!(bytes(999), "999 B");
         assert_eq!(bytes(1_000), "1.00 kB");
@@ -429,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn folder_tidak_mengaku_berukuran_nol() {
+    fn a_folder_does_not_claim_to_be_zero_bytes() {
         let dir = entry("src", true);
         assert_eq!(dir.size_text(), "—");
         let file = Entry::new(PathBuf::from("/tmp/a.txt"), false, 42, None);
@@ -437,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn waktu_diformat_dan_yang_tidak_ada_tidak_dikarang() {
+    fn times_are_formatted_and_missing_ones_are_not_invented() {
         assert_eq!(timestamp(None), "—");
         assert_eq!(timestamp(Some(SystemTime::UNIX_EPOCH)), "1970-01-01 00:00");
         // A leap day, the case a hand-rolled calendar gets wrong.
@@ -456,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_alami_menaruh_file2_sebelum_file10() {
+    fn natural_order_puts_file2_before_file10() {
         // The whole reason `natural` exists: byte order says otherwise.
         assert_eq!(natural("file2", "file10"), Ordering::Less);
         assert_eq!(natural("file10", "file2"), Ordering::Greater);
@@ -469,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn deretan_angka_panjang_tidak_meluap() {
+    fn a_long_run_of_digits_does_not_overflow() {
         let long = "9".repeat(40);
         // Saturating, not wrapping: the comparison stays sane instead of
         // sorting a 40-digit name somewhere arbitrary.
@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn folder_selalu_di_atas_berkas() {
+    fn folders_always_come_above_files() {
         let mut rows = [
             entry("zebra", true),
             entry("apple.txt", false),
@@ -494,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_adalah_urutan_total() {
+    fn the_ordering_is_a_total_order() {
         // Two rows that agree on everything but the path still have an order,
         // which is what `sort_unstable_by` requires to be correct at all.
         let a = Entry::new(PathBuf::from("/x/a.txt"), false, 1, None);
@@ -505,7 +505,7 @@ mod tests {
     }
 
     #[test]
-    fn berkas_tersembunyi_dikenali_dari_titik_di_depan() {
+    fn hidden_files_are_recognised_by_the_leading_dot() {
         assert!(entry(".bashrc", false).is_hidden());
         assert!(!entry("bashrc", false).is_hidden());
     }

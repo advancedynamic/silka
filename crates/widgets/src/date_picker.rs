@@ -396,7 +396,7 @@ impl DateFieldBox {
         }
     }
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         if !k.modifiers.is_empty() || self.disabled {
             return;
         }
@@ -448,14 +448,14 @@ impl RenderNode for DateFieldBox {
             f32::INFINITY,
         )
         .normalized();
-        let isi = ctx.layout_child(child, inner);
+        let content = ctx.layout_child(child, inner);
         let size = constraints.constrain(Size::new(
-            isi.width + p.horizontal(),
-            (isi.height + p.vertical()).max(self.style.min_height),
+            content.width + p.horizontal(),
+            (content.height + p.vertical()).max(self.style.min_height),
         ));
         ctx.place_child(
             child,
-            Point::new(p.left, ((size.height - isi.height) * 0.5).max(p.top)),
+            Point::new(p.left, ((size.height - content.height) * 0.5).max(p.top)),
         );
         size
     }
@@ -470,9 +470,9 @@ impl RenderNode for DateFieldBox {
 
         let ring = self.ring.position().clamp(0.0, 1.0) * self.style.focus_ring_width;
         if ring > 0.01 && self.style.focus_ring.a > 0.0 && !self.disabled {
-            let kotak = bounds.deflate(Insets::all(-ring));
+            let area_box = bounds.deflate(Insets::all(-ring));
             ctx.quad(
-                Quad::new(kotak)
+                Quad::new(area_box)
                     .corners(Corners::new(
                         CornerRadii::all(d.corners.radii.max() + ring),
                         d.corners.style,
@@ -552,7 +552,7 @@ impl RenderNode for DateFieldBox {
                     ctx.handled();
                 }
                 PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                    let jadi = self.pressed
+                    let became = self.pressed
                         && self
                             .style
                             .decoration
@@ -562,14 +562,14 @@ impl RenderNode for DateFieldBox {
                     ctx.release_pointer();
                     ctx.request_animation();
                     ctx.handled();
-                    if jadi {
+                    if became {
                         self.emit(DateIntent::Toggle);
                     }
                 }
                 PointerPhase::Cancel if self.pressed => self.pressed = false,
                 _ => {}
             },
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
                 if !self.focused {
@@ -583,11 +583,11 @@ impl RenderNode for DateFieldBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        let sebelum = (self.bg.position(), self.ring.position());
+        let before = (self.bg.position(), self.ring.position());
         tick.advance(&mut self.bg);
         tick.advance(&mut self.ring);
         let mut dirty = Dirty::NONE;
-        if sebelum != (self.bg.position(), self.ring.position()) {
+        if before != (self.bg.position(), self.ring.position()) {
             dirty |= Dirty::PAINT;
         }
         if self.is_animating() {
@@ -896,7 +896,7 @@ impl DatePicker {
     /// an inline month view without going through the popover at all.
     pub fn calendar(&self) -> Calendar {
         let handler = self.on_intent.clone();
-        let bulan = handler.clone();
+        let month = handler.clone();
         let mut c = calendar_in(
             &self.fonts,
             &self.images,
@@ -911,7 +911,7 @@ impl DatePicker {
             }
         })
         .on_month(move |m| {
-            if let Some(h) = &bulan {
+            if let Some(h) = &month {
                 h.emit(DateIntent::Month(m));
             }
         });
@@ -933,21 +933,21 @@ impl DatePicker {
     pub fn field(&self) -> View {
         let t = &self.theme;
         let style = self.field_style();
-        let punya = self.state.value.is_some();
-        let warna = if self.disabled {
+        let has = self.state.value.is_some();
+        let color = if self.disabled {
             style.disabled_label
-        } else if punya {
+        } else if has {
             style.label
         } else {
             style.placeholder
         };
 
-        let isi = row([
+        let content = row([
             View::from(
                 text_in(&self.fonts, self.display_text())
                     .type_style(t.typography.body)
                     .weight(FontWeight::MEDIUM)
-                    .color(warna)
+                    .color(color)
                     .single_line()
                     // The field carries both the name and the value, so its own
                     // text must not be announced a third time.
@@ -972,11 +972,11 @@ impl DatePicker {
             open: self.state.open,
             anchored: self.state.anchor.is_some(),
             disabled: self.disabled,
-            clearable: punya,
+            clearable: has,
             spring: self.spring,
             on_intent: self.on_intent.clone(),
         })
-        .child(isi);
+        .child(content);
         if let Some(key) = self.key.clone() {
             b = b.key(key);
         }
@@ -1119,7 +1119,7 @@ mod tests {
     use std::time::Duration;
 
     const BOX: Size = Size::new(480.0, 640.0);
-    const HARI_INI: Date = Date::new(2026, 8, 18);
+    const TODAY: Date = Date::new(2026, 8, 18);
 
     fn theme() -> Theme {
         Theme::cupertino(Appearance::Dark)
@@ -1132,8 +1132,8 @@ mod tests {
     fn picker(state: DatePickerState) -> DatePicker {
         date_picker_in(&crate::active_fonts(), &active_images(), &theme(), state)
             .locale(Locale::ID_ID)
-            .today(HARI_INI)
-            .label("Jatuh tempo")
+            .today(TODAY)
+            .label("Due date")
     }
 
     fn laid_out(view: impl Into<View>) -> RenderTree {
@@ -1181,7 +1181,7 @@ mod tests {
         let tree = laid_out(picker(DatePickerState::with_value(Date::new(2026, 8, 3))).field());
         let a11y = tree.access_tree(None);
         let e = a11y
-            .find_label("Jatuh tempo")
+            .find_label("Due date")
             .unwrap_or_else(|| panic!("{}", a11y.dump()));
         assert_eq!(e.node.role, AccessRole::Button);
         assert_eq!(e.node.value.as_deref(), Some("3 Agustus 2026"));
@@ -1190,8 +1190,8 @@ mod tests {
 
     #[test]
     fn an_empty_field_shows_its_placeholder_and_has_no_value() {
-        let p = picker(DatePickerState::default()).placeholder("Pilih tanggal");
-        assert_eq!(p.display_text(), "Pilih tanggal");
+        let p = picker(DatePickerState::default()).placeholder("Choose a date");
+        assert_eq!(p.display_text(), "Choose a date");
         assert!(p.spoken_value().is_none());
     }
 
@@ -1204,8 +1204,8 @@ mod tests {
 
     #[test]
     fn space_opens_escape_closes_and_delete_clears() {
-        let niat: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = niat.clone();
+        let intent: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = intent.clone();
         let mut tree = laid_out(
             picker(DatePickerState::with_value(Date::new(2026, 8, 3)))
                 .on_intent(move |i| sink.borrow_mut().push(i))
@@ -1223,15 +1223,15 @@ mod tests {
         // Escape is ignored while the panel is shut, which is right: it belongs
         // to whatever is open above.
         assert_eq!(
-            niat.borrow().as_slice(),
+            intent.borrow().as_slice(),
             [DateIntent::Toggle, DateIntent::Clear]
         );
     }
 
     #[test]
     fn an_empty_field_has_nothing_to_clear() {
-        let niat: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = niat.clone();
+        let intent: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = intent.clone();
         let mut tree = laid_out(
             picker(DatePickerState::default())
                 .on_intent(move |i| sink.borrow_mut().push(i))
@@ -1247,13 +1247,13 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert!(niat.borrow().is_empty());
+        assert!(intent.borrow().is_empty());
     }
 
     #[test]
     fn arrow_down_opens_but_never_closes() {
-        let niat: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = niat.clone();
+        let intent: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = intent.clone();
         let state = DatePickerState {
             open: true,
             ..Default::default()
@@ -1274,7 +1274,7 @@ mod tests {
             )),
         );
         assert!(
-            niat.borrow().is_empty(),
+            intent.borrow().is_empty(),
             "↓ on an open picker must not close the panel the reader is \
              about to arrow into"
         );
@@ -1301,7 +1301,7 @@ mod tests {
             let state: Signal<DatePickerState> = cx.expect_env();
             let p = picker(state.get()).on_intent(move |i| {
                 state.update(|s| {
-                    s.apply(i, HARI_INI);
+                    s.apply(i, TODAY);
                 });
             });
             crate::overlay_layer(column([p.field()]))
@@ -1380,8 +1380,8 @@ mod tests {
 
     #[test]
     fn a_disabled_field_asks_for_nothing_and_takes_no_focus() {
-        let niat: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = niat.clone();
+        let intent: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = intent.clone();
         let mut tree = laid_out(
             picker(DatePickerState::default())
                 .disabled(true)
@@ -1391,11 +1391,11 @@ mod tests {
         let id = find::<DateFieldBox>(&tree, tree.root()).unwrap();
         assert!(!tree.render(id).unwrap().focus_policy().focusable);
         let mut router = InputRouter::new();
-        let tengah = tree.bounds(id).center();
+        let center = tree.bounds(id).center();
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                silka_core::input::PointerEvent::new(PointerPhase::Down, tengah, Duration::ZERO)
+                silka_core::input::PointerEvent::new(PointerPhase::Down, center, Duration::ZERO)
                     .button(PointerButton::Primary),
             ),
         );
@@ -1404,13 +1404,13 @@ mod tests {
             &Event::Pointer(
                 silka_core::input::PointerEvent::new(
                     PointerPhase::Up,
-                    tengah,
+                    center,
                     Duration::from_millis(30),
                 )
                 .button(PointerButton::Primary),
             ),
         );
-        assert!(niat.borrow().is_empty());
+        assert!(intent.borrow().is_empty());
     }
 
     #[test]
@@ -1455,8 +1455,8 @@ mod tests {
 
     #[test]
     fn sync_answers_the_anchor_request_after_layout() {
-        let niat: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = niat.clone();
+        let intent: Rc<RefCell<Vec<DateIntent>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = intent.clone();
         let state = DatePickerState {
             open: true,
             ..Default::default()
@@ -1471,34 +1471,34 @@ mod tests {
         tree.layout(BoxConstraints::tight(BOX));
         sync(&mut tree);
         assert!(
-            matches!(niat.borrow().first(), Some(DateIntent::Open(a)) if a.is_some()),
+            matches!(intent.borrow().first(), Some(DateIntent::Open(a)) if a.is_some()),
             "{:?}",
-            niat.borrow()
+            intent.borrow()
         );
     }
 
     #[test]
     fn the_state_machine_answers_every_intent() {
         let mut s = DatePickerState::default();
-        assert_eq!(s.month(HARI_INI), Date::new(2026, 8, 1));
+        assert_eq!(s.month(TODAY), Date::new(2026, 8, 1));
 
-        assert!(s.apply(DateIntent::Toggle, HARI_INI));
+        assert!(s.apply(DateIntent::Toggle, TODAY));
         assert!(s.open);
         // Opening twice changes nothing, which is what makes a rebuild free.
-        assert!(!s.apply(DateIntent::Open(Anchor::None), HARI_INI));
+        assert!(!s.apply(DateIntent::Open(Anchor::None), TODAY));
 
-        assert!(s.apply(DateIntent::Month(Date::new(2026, 11, 20)), HARI_INI));
-        assert_eq!(s.month(HARI_INI), Date::new(2026, 11, 1));
+        assert!(s.apply(DateIntent::Month(Date::new(2026, 11, 20)), TODAY));
+        assert_eq!(s.month(TODAY), Date::new(2026, 11, 1));
 
-        assert!(s.apply(DateIntent::Pick(Date::new(2026, 11, 5)), HARI_INI));
+        assert!(s.apply(DateIntent::Pick(Date::new(2026, 11, 5)), TODAY));
         assert_eq!(s.value, Some(Date::new(2026, 11, 5)));
         assert!(!s.open, "picking a day closes the panel");
         assert_eq!(s.anchor, Anchor::None, "…and drops the anchor with it");
 
-        assert!(s.apply(DateIntent::Clear, HARI_INI));
+        assert!(s.apply(DateIntent::Clear, TODAY));
         assert_eq!(s.value, None);
         // Cleared, the panel goes back to showing today's month.
-        assert_eq!(s.month(HARI_INI), Date::new(2026, 8, 1));
+        assert_eq!(s.month(TODAY), Date::new(2026, 8, 1));
     }
 
     #[test]
@@ -1508,10 +1508,10 @@ mod tests {
         let mut s = DatePickerState::default();
         s.apply(
             DateIntent::Open(Anchor::Rect(silka_paint::Rect::new(0.0, 0.0, 10.0, 10.0))),
-            HARI_INI,
+            TODAY,
         );
         assert!(s.anchor.is_some());
-        s.apply(DateIntent::Close, HARI_INI);
+        s.apply(DateIntent::Close, TODAY);
         assert_eq!(s.anchor, Anchor::None);
     }
 

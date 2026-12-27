@@ -175,24 +175,24 @@ pub fn weeks_in_month(month: Date, first_weekday: u32) -> usize {
 ///
 /// // August 2026 begins on a Saturday. In a Monday-first grid the first cell
 /// // is therefore 27 July, five days earlier…
-/// let senin = month_grid(Date::new(2026, 8, 1), 0, 6);
-/// assert_eq!(senin.len(), 42);
-/// assert_eq!(senin[0], Date::new(2026, 7, 27));
+/// let monday = month_grid(Date::new(2026, 8, 1), 0, 6);
+/// assert_eq!(monday.len(), 42);
+/// assert_eq!(monday[0], Date::new(2026, 7, 27));
 ///
 /// // …and in a Sunday-first one it is the 26th. The same month, one column
 /// // apart — which is the whole reason this is a function and not a loop at
 /// // the call site.
-/// let minggu = month_grid(Date::new(2026, 8, 1), 6, 6);
-/// assert_eq!(minggu[0], Date::new(2026, 7, 26));
+/// let sunday = month_grid(Date::new(2026, 8, 1), 6, 6);
+/// assert_eq!(sunday[0], Date::new(2026, 7, 26));
 ///
 /// // Consecutive, always: no gaps at a month boundary, leap year or not.
-/// assert!(senin.windows(2).all(|w| w[0].add_days(1) == w[1]));
+/// assert!(monday.windows(2).all(|w| w[0].add_days(1) == w[1]));
 /// ```
 pub fn month_grid(month: Date, first_weekday: u32, rows: usize) -> Vec<Date> {
     let first = month.start_of_month();
     let lead = i64::from(first.column_from(first_weekday));
-    let mulai = first.add_days(-lead);
-    (0..(rows * 7) as i64).map(|i| mulai.add_days(i)).collect()
+    let start = first.add_days(-lead);
+    (0..(rows * 7) as i64).map(|i| start.add_days(i)).collect()
 }
 
 /// `date` pulled back inside `[min, max]`.
@@ -376,18 +376,18 @@ impl CalendarDayBox {
     }
 
     fn retarget(&mut self) {
-        let warna = if self.selected {
+        let color = if self.selected {
             self.style.selected
         } else if self.hovered && !self.disabled {
             self.style.hover
         } else {
             Color::TRANSPARENT
         };
-        self.bg.set_target(warna);
+        self.bg.set_target(color);
     }
 
     /// Ask the application to select this day.
-    fn pilih(&mut self) {
+    fn select(&mut self) {
         if self.disabled {
             return;
         }
@@ -409,12 +409,12 @@ impl RenderNode for CalendarDayBox {
             return size;
         }
         let child = ctx.child(0);
-        let isi = ctx.layout_child(child, BoxConstraints::loose(size));
+        let content = ctx.layout_child(child, BoxConstraints::loose(size));
         ctx.place_child(
             child,
             Point::new(
-                (size.width - isi.width) * 0.5,
-                (size.height - isi.height) * 0.5,
+                (size.width - content.width) * 0.5,
+                (size.height - content.height) * 0.5,
             ),
         );
         size
@@ -501,12 +501,12 @@ impl RenderNode for CalendarDayBox {
                 // is how the ring ends up in the right place.
             }
             PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                let jadi = self.pressed && self.style.corners.contains(ctx.size(), ctx.local());
+                let became = self.pressed && self.style.corners.contains(ctx.size(), ctx.local());
                 self.pressed = false;
                 ctx.release_pointer();
                 ctx.handled();
-                if jadi {
-                    self.pilih();
+                if became {
+                    self.select();
                 }
             }
             PointerPhase::Cancel if self.pressed => {
@@ -517,10 +517,10 @@ impl RenderNode for CalendarDayBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        let sebelum = self.bg.position();
+        let before = self.bg.position();
         tick.advance(&mut self.bg);
         let mut dirty = Dirty::NONE;
-        if sebelum != self.bg.position() {
+        if before != self.bg.position() {
             dirty |= Dirty::PAINT;
         }
         if self.bg.is_animating() {
@@ -660,7 +660,7 @@ pub struct CalendarBox {
 impl CalendarBox {
     fn new(props: &CalendarProps) -> Self {
         let cursor = props.cursor_seed();
-        let (col, baris) = cell_of(cursor, props.first);
+        let (col, row) = cell_of(cursor, props.first);
         Self {
             style: props.style,
             first: props.first,
@@ -675,9 +675,7 @@ impl CalendarBox {
             // Decorative: what carries the information is *which* day is
             // selected, not the ring's journey there (§3.5).
             ring_col: SpringValue::new(col).with_spring(props.spring).decorative(),
-            ring_row: SpringValue::new(baris)
-                .with_spring(props.spring)
-                .decorative(),
+            ring_row: SpringValue::new(row).with_spring(props.spring).decorative(),
             ring: SpringValue::new(0.0)
                 .with_spring(Spring::smooth())
                 .decorative(),
@@ -708,7 +706,7 @@ impl CalendarBox {
     }
 
     /// True when `date` may be picked at all.
-    fn boleh(&self, date: Date) -> bool {
+    fn allowed(&self, date: Date) -> bool {
         // `map_or` rather than `is_none_or`: the workspace MSRV is 1.80 and
         // the shorter spelling only landed in 1.82.
         self.min.map_or(true, |lo| date >= lo) && self.max.map_or(true, |hi| date <= hi)
@@ -716,28 +714,28 @@ impl CalendarBox {
 
     /// Move the cursor to `date`, asking for another month when it leaves this
     /// one.
-    fn ke(&mut self, ctx: &mut EventCtx<'_>, date: Date) {
-        let tujuan = clamp_date(date, self.min, self.max);
-        if tujuan == self.cursor {
+    fn to(&mut self, ctx: &mut EventCtx<'_>, date: Date) {
+        let destination = clamp_date(date, self.min, self.max);
+        if destination == self.cursor {
             ctx.handled();
             return;
         }
-        self.cursor = tujuan;
-        let (col, baris) = cell_of(tujuan, self.first);
+        self.cursor = destination;
+        let (col, row) = cell_of(destination, self.first);
         // Outside the grid on display: the application has to page, and the
         // ring jumps rather than gliding across a month it never showed.
-        let keluar = !(0.0..7.0).contains(&col) || baris < 0.0 || baris >= self.rows as f32;
-        if keluar {
+        let leaving = !(0.0..7.0).contains(&col) || row < 0.0 || row >= self.rows as f32;
+        if leaving {
             self.ring_col.jump_to(col.clamp(0.0, 6.0));
             self.ring_row
-                .jump_to(baris.clamp(0.0, (self.rows - 1) as f32));
+                .jump_to(row.clamp(0.0, (self.rows - 1) as f32));
             let cb = self.on_month.clone();
             if let Some(cb) = cb {
-                cb.call(tujuan.start_of_month());
+                cb.call(destination.start_of_month());
             }
         } else {
             self.ring_col.set_target(col);
-            self.ring_row.set_target(baris);
+            self.ring_row.set_target(row);
         }
         ctx.request_animation();
         ctx.request_paint();
@@ -745,7 +743,7 @@ impl CalendarBox {
     }
 
     /// The arrow that moves forward in reading order.
-    fn maju(&self) -> NamedKey {
+    fn forward(&self) -> NamedKey {
         if self.rtl {
             NamedKey::ArrowLeft
         } else {
@@ -753,20 +751,20 @@ impl CalendarBox {
         }
     }
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         let m = k.modifiers;
         if !m.is_empty() {
             return;
         }
         let c = self.cursor;
-        let mundur = if self.rtl {
+        let backward = if self.rtl {
             NamedKey::ArrowRight
         } else {
             NamedKey::ArrowLeft
         };
-        let tujuan = match &k.code {
-            code if code.is(self.maju()) => Some(c.add_days(1)),
-            code if code.is(mundur) => Some(c.add_days(-1)),
+        let destination = match &k.code {
+            code if code.is(self.forward()) => Some(c.add_days(1)),
+            code if code.is(backward) => Some(c.add_days(-1)),
             code if code.is(NamedKey::ArrowDown) => Some(c.add_days(7)),
             code if code.is(NamedKey::ArrowUp) => Some(c.add_days(-7)),
             // Home and End are the **week**, not the month: that is what they
@@ -781,7 +779,7 @@ impl CalendarBox {
             code if code.is(NamedKey::PageUp) => Some(c.add_months(-1)),
             code if code.is(NamedKey::Enter) || code.is(NamedKey::Space) => {
                 ctx.handled();
-                if self.boleh(c) {
+                if self.allowed(c) {
                     let cb = self.on_select.clone();
                     if let Some(cb) = cb {
                         cb.call(c);
@@ -791,8 +789,8 @@ impl CalendarBox {
             }
             _ => None,
         };
-        if let Some(t) = tujuan {
-            self.ke(ctx, t);
+        if let Some(t) = destination {
+            self.to(ctx, t);
         }
     }
 
@@ -828,12 +826,12 @@ impl RenderNode for CalendarBox {
             self.style.grid_width(7),
             self.style.grid_height(self.rows),
         ));
-        let sel = BoxConstraints::tight(Size::new(self.style.cell, self.style.cell));
+        let cell = BoxConstraints::tight(Size::new(self.style.cell, self.style.cell));
         for i in 0..ctx.child_count() {
             let id = ctx.child(i);
-            ctx.layout_child_boundary(id, sel);
-            let kotak = self.cell_rect((i % 7) as f32, (i / 7) as f32);
-            ctx.place_child(id, kotak.origin);
+            ctx.layout_child_boundary(id, cell);
+            let bounds = self.cell_rect((i % 7) as f32, (i / 7) as f32);
+            ctx.place_child(id, bounds.origin);
         }
         size
     }
@@ -845,11 +843,11 @@ impl RenderNode for CalendarBox {
         let t = self.ring.position().clamp(0.0, 1.0);
         let w = t * self.style.focus_ring_width;
         if w > 0.01 && self.style.focus_ring.a > 0.0 {
-            let kotak = self
+            let bounds = self
                 .cell_rect(self.ring_col.position(), self.ring_row.position())
                 .deflate(Insets::all(-w));
             ctx.quad(
-                Quad::new(kotak)
+                Quad::new(bounds)
                     .corners(Corners::new(
                         CornerRadii::all(self.style.corners.radii.max() + w),
                         self.style.corners.style,
@@ -881,7 +879,7 @@ impl RenderNode for CalendarBox {
                 ctx.request_focus();
                 ctx.handled();
             }
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
                 self.ring.set_target(if self.focused { 1.0 } else { 0.0 });
@@ -893,7 +891,7 @@ impl RenderNode for CalendarBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        let sebelum = (
+        let before = (
             self.ring_col.position(),
             self.ring_row.position(),
             self.ring.position(),
@@ -902,7 +900,7 @@ impl RenderNode for CalendarBox {
         tick.advance(&mut self.ring_row);
         tick.advance(&mut self.ring);
         let mut dirty = Dirty::NONE;
-        if sebelum
+        if before
             != (
                 self.ring_col.position(),
                 self.ring_row.position(),
@@ -1001,18 +999,18 @@ impl ViewNode for CalendarProps {
             if !(n.cursor >= self.first && n.cursor < self.first.add_days((self.rows * 7) as i64)) {
                 n.cursor = self.cursor_seed();
             }
-            let (col, baris) = cell_of(n.cursor, self.first);
+            let (col, row) = cell_of(n.cursor, self.first);
             n.ring_col.jump_to(col);
-            n.ring_row.jump_to(baris);
+            n.ring_row.jump_to(row);
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         } else if let Some(s) = self.selected {
             // A day picked with the mouse takes the ring with it, so the next
             // arrow press continues from where the reader last was.
             if s != n.cursor && s >= self.first && s < self.first.add_days((self.rows * 7) as i64) {
                 n.cursor = s;
-                let (col, baris) = cell_of(s, self.first);
+                let (col, row) = cell_of(s, self.first);
                 n.ring_col.set_target(col);
-                n.ring_row.set_target(baris);
+                n.ring_row.set_target(row);
                 dirty |= Dirty::PAINT | Dirty::ANIMATION;
             }
         }
@@ -1282,15 +1280,15 @@ impl Calendar {
     fn headings(&self) -> View {
         let style = self.style();
         let t = &self.theme;
-        let sel: Vec<View> = self
+        let cell: Vec<View> = self
             .locale
             .weekday_names()
             .into_iter()
-            .map(|nama| {
+            .map(|name| {
                 View::from(constrained(
                     BoxConstraints::new(style.cell, style.cell, 0.0, f32::INFINITY),
                     center(
-                        text_in(&self.fonts, nama.to_string())
+                        text_in(&self.fonts, name.to_string())
                             .type_style(t.typography.caption1)
                             .weight(FontWeight::SEMIBOLD)
                             .color(style.heading)
@@ -1300,15 +1298,15 @@ impl Calendar {
                 ))
             })
             .collect();
-        row(sel).spacing(style.gap).into()
+        row(cell).spacing(style.gap).into()
     }
 
     /// The month heading and its two arrows.
     fn head(&self) -> View {
         let t = &self.theme;
-        let judul = self.locale.month_year(self.month);
-        let sebelum = self.month.add_months(-1).start_of_month();
-        let sesudah = self.month.add_months(1).start_of_month();
+        let title = self.locale.month_year(self.month);
+        let before = self.month.add_months(-1).start_of_month();
+        let after = self.month.add_months(1).start_of_month();
         let cb_prev = self.on_month.clone();
         let cb_next = self.on_month.clone();
 
@@ -1322,12 +1320,12 @@ impl Calendar {
                 icon_button_with_in(
                     t,
                     chevron_back_in(&self.images, t).md(),
-                    format!("Previous month, {}", self.locale.month_year(sebelum)),
+                    format!("Previous month, {}", self.locale.month_year(before)),
                 )
                 .sm()
                 .on_press(move || {
                     if let Some(cb) = &cb_prev {
-                        cb.call(sebelum);
+                        cb.call(before);
                     }
                 }),
             ),
@@ -1335,7 +1333,7 @@ impl Calendar {
             // whatever the two arrows leave, so a long month name in a narrow
             // popover shrinks rather than pushing an arrow off the edge.
             View::from(expanded(center(
-                text_in(&self.fonts, judul)
+                text_in(&self.fonts, title)
                     .type_style(t.typography.headline)
                     .weight(FontWeight::SEMIBOLD)
                     .color(t.color_of(ColorToken::Label))
@@ -1346,12 +1344,12 @@ impl Calendar {
                 icon_button_with_in(
                     t,
                     chevron_forward_in(&self.images, t).md(),
-                    format!("Next month, {}", self.locale.month_year(sesudah)),
+                    format!("Next month, {}", self.locale.month_year(after)),
                 )
                 .sm()
                 .on_press(move || {
                     if let Some(cb) = &cb_next {
-                        cb.call(sesudah);
+                        cb.call(after);
                     }
                 }),
             ),
@@ -1434,7 +1432,7 @@ impl From<Calendar> for View {
         })
         .children(c.days());
 
-        let mut anak: Vec<View> = Vec::with_capacity(3);
+        let mut child: Vec<View> = Vec::with_capacity(3);
         if c.header {
             // The column is centred, so a bare header row would shrink to its
             // two arrows and leave its `expanded` heading no width at all —
@@ -1443,15 +1441,15 @@ impl From<Calendar> for View {
             // the heading take whatever the arrows leave.
             let style = c.style();
             let width = 7.0 * style.cell + 6.0 * style.gap;
-            anak.push(View::from(constrained(
+            child.push(View::from(constrained(
                 BoxConstraints::new(width, width, 0.0, f32::INFINITY),
                 c.head(),
             )));
         }
-        anak.push(c.headings());
-        anak.push(grid.into());
+        child.push(c.headings());
+        child.push(grid.into());
 
-        let mut builder = column(anak)
+        let mut builder = column(child)
             .spacing(c.theme.space(1.0))
             .cross(CrossAlign::Center);
         if let Some(key) = c.key {
@@ -1485,7 +1483,7 @@ mod tests {
     use std::time::Duration;
 
     const BOX: Size = Size::new(520.0, 640.0);
-    const AGU: Date = Date::new(2026, 8, 1);
+    const AUG: Date = Date::new(2026, 8, 1);
 
     fn theme() -> Theme {
         Theme::cupertino(Appearance::Dark)
@@ -1525,7 +1523,7 @@ mod tests {
         // The column is centred, so an unpinned header row shrank to its two
         // arrows, leaving the `expanded` title no width — and the title was
         // then painted straight across the next-month arrow.
-        let tree = laid_out(build(AGU));
+        let tree = laid_out(build(AUG));
         let a11y = tree.access_tree(None);
         let rect = |label: &str| {
             a11y.find_label(label)
@@ -1552,8 +1550,8 @@ mod tests {
     fn the_first_cell_moves_with_the_locale_and_nothing_else_does() {
         // The bug this component exists to prevent: the same month, one column
         // out, invisible to whoever shares the author's habit.
-        let id = month_grid(AGU, Locale::ID_ID.first_weekday, 6);
-        let us = month_grid(AGU, Locale::EN_US.first_weekday, 6);
+        let id = month_grid(AUG, Locale::ID_ID.first_weekday, 6);
+        let us = month_grid(AUG, Locale::EN_US.first_weekday, 6);
         assert_eq!(id[0], Date::new(2026, 7, 27));
         assert_eq!(us[0], Date::new(2026, 7, 26));
         assert_eq!(id.len(), 42);
@@ -1565,11 +1563,11 @@ mod tests {
         // Both halves read `first_weekday`, so the column a Monday lands in and
         // the column labelled "Monday" cannot come apart.
         for l in Locale::ALL {
-            let grid = month_grid(AGU, l.first_weekday, 6);
-            let nama = l.weekday_names();
+            let grid = month_grid(AUG, l.first_weekday, 6);
+            let name = l.weekday_names();
             for (i, d) in grid.iter().enumerate() {
                 assert_eq!(
-                    nama[i % 7],
+                    name[i % 7],
                     l.weekday_short(d.weekday()),
                     "{} column {}: {d:?}",
                     l.tag,
@@ -1590,16 +1588,16 @@ mod tests {
 
     #[test]
     fn six_rows_by_default_so_a_popover_never_changes_height() {
-        let mut tinggi = Vec::new();
+        let mut height = Vec::new();
         for m in 1..=12u32 {
             let c = build(Date::new(2026, m, 1));
             assert_eq!(c.rows(), FIXED_WEEKS);
-            tinggi.push(c.style().grid_height(c.rows()));
+            height.push(c.style().grid_height(c.rows()));
         }
         assert!(
-            tinggi.windows(2).all(|w| w[0] == w[1]),
+            height.windows(2).all(|w| w[0] == w[1]),
             "a calendar that changes height moves its own buttons away from \
-             the pointer: {tinggi:?}"
+             the pointer: {height:?}"
         );
     }
 
@@ -1609,13 +1607,13 @@ mod tests {
         let c = build(Date::new(2027, 2, 1)).fit_weeks(true);
         assert_eq!(c.rows(), 4);
         assert_eq!(weeks_in_month(Date::new(2027, 2, 1), 0), 4);
-        assert_eq!(weeks_in_month(AGU, 0), 6);
+        assert_eq!(weeks_in_month(AUG, 0), 6);
         assert_eq!(weeks_in_month(Date::new(2026, 2, 1), 0), 5);
     }
 
     #[test]
     fn a_day_announces_its_whole_date_and_never_just_its_number() {
-        let tree = laid_out(build(AGU).selected(Some(Date::new(2026, 8, 10))));
+        let tree = laid_out(build(AUG).selected(Some(Date::new(2026, 8, 10))));
         let a11y = tree.access_tree(None);
         let e = a11y
             .find_label("10 Agustus 2026")
@@ -1628,7 +1626,7 @@ mod tests {
 
     #[test]
     fn the_grid_is_the_single_tab_stop_and_the_days_are_not() {
-        let tree = laid_out(build(AGU));
+        let tree = laid_out(build(AUG));
         let grid = find::<CalendarBox>(&tree, tree.root()).expect("a grid node");
         assert!(tree.render(grid).unwrap().focus_policy().focusable);
         for c in tree.children(grid) {
@@ -1641,29 +1639,29 @@ mod tests {
 
     #[test]
     fn arrows_move_the_cursor_by_a_day_and_a_week() {
-        let mut tree = laid_out(build(AGU).selected(Some(Date::new(2026, 8, 10))));
+        let mut tree = laid_out(build(AUG).selected(Some(Date::new(2026, 8, 10))));
         let grid = find::<CalendarBox>(&tree, tree.root()).unwrap();
         let mut router = InputRouter::new();
         router.focus_node(&mut tree, Some(grid));
-        let tekan = |tree: &mut RenderTree, router: &mut InputRouter, k: NamedKey| {
+        let press = |tree: &mut RenderTree, router: &mut InputRouter, k: NamedKey| {
             router.dispatch(
                 tree,
                 &Event::Key(KeyEvent::pressed(KeyCode::Named(k), Duration::ZERO)),
             );
         };
 
-        tekan(&mut tree, &mut router, NamedKey::ArrowRight);
+        press(&mut tree, &mut router, NamedKey::ArrowRight);
         assert_eq!(
             tree.node_ref::<CalendarBox>(grid).unwrap().cursor(),
             Date::new(2026, 8, 11)
         );
-        tekan(&mut tree, &mut router, NamedKey::ArrowDown);
+        press(&mut tree, &mut router, NamedKey::ArrowDown);
         assert_eq!(
             tree.node_ref::<CalendarBox>(grid).unwrap().cursor(),
             Date::new(2026, 8, 18)
         );
-        tekan(&mut tree, &mut router, NamedKey::ArrowUp);
-        tekan(&mut tree, &mut router, NamedKey::ArrowLeft);
+        press(&mut tree, &mut router, NamedKey::ArrowUp);
+        press(&mut tree, &mut router, NamedKey::ArrowLeft);
         assert_eq!(
             tree.node_ref::<CalendarBox>(grid).unwrap().cursor(),
             Date::new(2026, 8, 10)
@@ -1672,7 +1670,7 @@ mod tests {
 
     #[test]
     fn home_and_end_are_the_week_because_a_grid_is_a_spreadsheet() {
-        let mut tree = laid_out(build(AGU).selected(Some(Date::new(2026, 8, 12))));
+        let mut tree = laid_out(build(AUG).selected(Some(Date::new(2026, 8, 12))));
         let grid = find::<CalendarBox>(&tree, tree.root()).unwrap();
         let mut router = InputRouter::new();
         router.focus_node(&mut tree, Some(grid));
@@ -1704,10 +1702,10 @@ mod tests {
     #[test]
     fn walking_off_the_grid_asks_for_the_next_month() {
         // The only way a keyboard user reaches next March without a mouse.
-        let diminta: Rc<RefCell<Vec<Date>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = diminta.clone();
+        let requested: Rc<RefCell<Vec<Date>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = requested.clone();
         let mut tree = laid_out(
-            build(AGU)
+            build(AUG)
                 .selected(Some(Date::new(2026, 8, 31)))
                 .on_month(move |m| sink.borrow_mut().push(m)),
         );
@@ -1726,17 +1724,17 @@ mod tests {
             );
         }
         assert_eq!(
-            diminta.borrow().first().copied(),
+            requested.borrow().first().copied(),
             Some(Date::new(2026, 9, 1))
         );
     }
 
     #[test]
     fn page_up_and_down_are_a_whole_month() {
-        let diminta: Rc<RefCell<Vec<Date>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = diminta.clone();
+        let requested: Rc<RefCell<Vec<Date>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = requested.clone();
         let mut tree = laid_out(
-            build(AGU)
+            build(AUG)
                 .selected(Some(Date::new(2026, 8, 10)))
                 .on_month(move |m| sink.borrow_mut().push(m)),
         );
@@ -1755,17 +1753,17 @@ mod tests {
             Date::new(2026, 9, 10)
         );
         assert_eq!(
-            diminta.borrow().first().copied(),
+            requested.borrow().first().copied(),
             Some(Date::new(2026, 9, 1))
         );
     }
 
     #[test]
     fn enter_picks_the_cursor_without_the_node_deciding_anything() {
-        let dipilih: Rc<RefCell<Vec<Date>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = dipilih.clone();
+        let picked: Rc<RefCell<Vec<Date>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = picked.clone();
         let mut tree = laid_out(
-            build(AGU)
+            build(AUG)
                 .selected(Some(Date::new(2026, 8, 10)))
                 .on_select(move |d| sink.borrow_mut().push(d)),
         );
@@ -1779,15 +1777,15 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(dipilih.borrow().as_slice(), [Date::new(2026, 8, 10)]);
+        assert_eq!(picked.borrow().as_slice(), [Date::new(2026, 8, 10)]);
     }
 
     #[test]
     fn a_day_outside_the_range_is_announced_as_dimmed_and_refuses_the_pointer() {
-        let dipilih: Rc<RefCell<Vec<Date>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = dipilih.clone();
+        let picked: Rc<RefCell<Vec<Date>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = picked.clone();
         let mut tree = laid_out(
-            build(AGU)
+            build(AUG)
                 .min(Date::new(2026, 8, 10))
                 .on_select(move |d| sink.borrow_mut().push(d)),
         );
@@ -1799,29 +1797,29 @@ mod tests {
         // …and clicking it does nothing at all.
         let grid = find::<CalendarBox>(&tree, tree.root()).unwrap();
         let cell = tree.children(grid)[9]; // 5 August in a Monday-first grid
-        let tengah = tree.bounds(cell).center();
+        let center = tree.bounds(cell).center();
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Down, tengah, Duration::ZERO)
+                PointerEvent::new(PointerPhase::Down, center, Duration::ZERO)
                     .button(PointerButton::Primary),
             ),
         );
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Up, tengah, Duration::from_millis(30))
+                PointerEvent::new(PointerPhase::Up, center, Duration::from_millis(30))
                     .button(PointerButton::Primary),
             ),
         );
-        assert!(dipilih.borrow().is_empty());
+        assert!(picked.borrow().is_empty());
     }
 
     #[test]
     fn the_cursor_never_leaves_the_allowed_range() {
         let mut tree = laid_out(
-            build(AGU)
+            build(AUG)
                 .min(Date::new(2026, 8, 10))
                 .max(Date::new(2026, 8, 20))
                 .selected(Some(Date::new(2026, 8, 10))),
@@ -1846,36 +1844,36 @@ mod tests {
 
     #[test]
     fn today_is_marked_even_when_it_is_not_the_selection() {
-        let tree = laid_out(build(AGU).selected(Some(Date::new(2026, 8, 10))));
+        let tree = laid_out(build(AUG).selected(Some(Date::new(2026, 8, 10))));
         let grid = find::<CalendarBox>(&tree, tree.root()).unwrap();
-        let hari_ini = tree
+        let today = tree
             .children(grid)
             .iter()
             .filter_map(|c| tree.node_ref::<CalendarDayBox>(*c))
             .find(|d| d.today)
             .expect("today is in this month");
-        assert_eq!(hari_ini.date, Date::new(2026, 8, 18));
-        assert!(!hari_ini.selected);
-        assert!(hari_ini.style.today_ring > 0.0);
+        assert_eq!(today.date, Date::new(2026, 8, 18));
+        assert!(!today.selected);
+        assert!(today.style.today_ring > 0.0);
     }
 
     #[test]
     fn the_grid_mirrors_in_an_rtl_document() {
         let mut ltr = RenderTree::new();
-        reconcile(&mut ltr, build(AGU));
+        reconcile(&mut ltr, build(AUG));
         ltr.layout(BoxConstraints::loose(BOX));
         let mut rtl = RenderTree::new();
-        reconcile(&mut rtl, build(AGU));
+        reconcile(&mut rtl, build(AUG));
         rtl.set_direction(TextDirection::Rtl);
         rtl.layout(BoxConstraints::loose(BOX));
 
-        let ambil = |tree: &RenderTree| -> (f32, f32) {
+        let take = |tree: &RenderTree| -> (f32, f32) {
             let g = find::<CalendarBox>(tree, tree.root()).unwrap();
-            let anak = tree.children(g);
-            (tree.offset(anak[0]).x, tree.offset(anak[6]).x)
+            let child = tree.children(g);
+            (tree.offset(child[0]).x, tree.offset(child[6]).x)
         };
-        let (a0, a6) = ambil(&ltr);
-        let (b0, b6) = ambil(&rtl);
+        let (a0, a6) = take(&ltr);
+        let (b0, b6) = take(&rtl);
         assert!(
             a0 < a6,
             "the first column leads in a left-to-right document"
@@ -1891,11 +1889,11 @@ mod tests {
         // Now it is `chevron_back`, and the icon node picks the artwork.
         let masks = |direction: TextDirection| -> Vec<ImageId> {
             let mut tree = RenderTree::new();
-            reconcile(&mut tree, build(AGU));
+            reconcile(&mut tree, build(AUG));
             tree.set_direction(direction);
             tree.layout(BoxConstraints::loose(BOX));
             let mut out = Vec::new();
-            kumpulkan_ikon(&tree, tree.root(), &mut out);
+            collect_icons(&tree, tree.root(), &mut out);
             out
         };
         let ltr = masks(TextDirection::Ltr);
@@ -1910,14 +1908,14 @@ mod tests {
     }
 
     /// Every icon bitmap in a subtree, in tree order.
-    fn kumpulkan_ikon(tree: &RenderTree, id: NodeId, out: &mut Vec<ImageId>) {
+    fn collect_icons(tree: &RenderTree, id: NodeId, out: &mut Vec<ImageId>) {
         if let Some(i) = tree.node_ref::<crate::IconBox>(id) {
             if let Some(image) = i.image_id() {
                 out.push(image);
             }
         }
-        for anak in tree.children(id) {
-            kumpulkan_ikon(tree, *anak, out);
+        for child in tree.children(id) {
+            collect_icons(tree, *child, out);
         }
     }
 
@@ -1949,7 +1947,7 @@ mod tests {
         // Without a key per date, paging hands every cell its neighbour's
         // spring and the whole grid cross-fades into nonsense.
         let mut tree = RenderTree::new();
-        reconcile(&mut tree, build(AGU));
+        reconcile(&mut tree, build(AUG));
         tree.layout(BoxConstraints::loose(BOX));
         let stat = reconcile(&mut tree, build(Date::new(2026, 9, 1)));
         assert_eq!(
@@ -1965,9 +1963,9 @@ mod tests {
     #[test]
     fn rebuilding_an_identical_month_does_nothing_at_all() {
         let mut tree = RenderTree::new();
-        reconcile(&mut tree, build(AGU));
+        reconcile(&mut tree, build(AUG));
         tree.layout(BoxConstraints::loose(BOX));
-        let again = reconcile(&mut tree, build(AGU));
+        let again = reconcile(&mut tree, build(AUG));
         assert_eq!(again.created, 0);
         assert!(again.is_noop(), "identical props must be free");
     }

@@ -14,7 +14,7 @@ use silka_renderer::{Gpu, OffscreenTarget, Rgba8Image, SurfaceGeometry};
 
 /// A 256×256 logical-point canvas (scale 1.0) — large enough that the corner
 /// geometry difference is measurable in whole pixels.
-const SISI: u32 = 256;
+const SIDE: u32 = 256;
 /// A 224×224 card centered on the canvas, leaving 16 points of shadow margin.
 const MARGIN: f32 = 16.0;
 /// The nominal radius used by every shape test.
@@ -24,100 +24,100 @@ fn gpu() -> Option<Gpu> {
     match Gpu::headless() {
         Ok(gpu) => Some(gpu),
         Err(e) => {
-            eprintln!("dilewati: tidak ada GPU untuk render headless ({e})");
+            eprintln!("skipped: no GPU for headless rendering ({e})");
             None
         }
     }
 }
 
-fn kanvas(gpu: &Gpu) -> OffscreenTarget {
-    OffscreenTarget::new(gpu, SurfaceGeometry::new(SISI, SISI, 1.0))
-        .expect("target headless gagal dibuat")
+fn canvas(gpu: &Gpu) -> OffscreenTarget {
+    OffscreenTarget::new(gpu, SurfaceGeometry::new(SIDE, SIDE, 1.0))
+        .expect("failed to create the headless target")
 }
 
-fn kartu(style: CornerStyle) -> Quad {
+fn card(style: CornerStyle) -> Quad {
     Quad::new(Rect::new(
         MARGIN,
         MARGIN,
-        SISI as f32 - MARGIN * 2.0,
-        SISI as f32 - MARGIN * 2.0,
+        SIDE as f32 - MARGIN * 2.0,
+        SIDE as f32 - MARGIN * 2.0,
     ))
     .background(Color::WHITE)
     .corners(Corners::uniform(RADIUS, style))
 }
 
-fn scene_kartu(style: CornerStyle) -> Scene {
+fn card_scene(style: CornerStyle) -> Scene {
     let mut s = Scene::new(Color::BLACK);
-    s.push(kartu(style));
+    s.push(card(style));
     s
 }
 
 /// The number of pixels genuinely filled by the card (solid white).
-fn piksel_terisi(img: &Rgba8Image) -> usize {
+fn filled_pixels(img: &Rgba8Image) -> usize {
     img.pixels()
         .chunks(4)
         .filter(|p| p[0] > 250 && p[1] > 250 && p[2] > 250)
         .count()
 }
 
-fn terang(p: [u8; 4]) -> u32 {
+fn light(p: [u8; 4]) -> u32 {
     p[0] as u32 + p[1] as u32 + p[2] as u32
 }
 
 #[test]
-fn kotak_digambar_dan_latar_tetap_latar() {
+fn the_box_is_drawn_and_the_background_stays_background() {
     let Some(gpu) = gpu() else { return };
-    let mut target = kanvas(&gpu);
+    let mut target = canvas(&gpu);
     let img = target
-        .render(&gpu, &scene_kartu(CornerStyle::Arc))
-        .expect("render gagal");
+        .render(&gpu, &card_scene(CornerStyle::Arc))
+        .expect("render failed");
 
-    assert_eq!(img.width(), SISI);
-    assert_eq!(img.height(), SISI);
+    assert_eq!(img.width(), SIDE);
+    assert_eq!(img.height(), SIDE);
     // The card's center = the fill color.
-    assert_eq!(img.pixel(SISI / 2, SISI / 2), [255, 255, 255, 255]);
+    assert_eq!(img.pixel(SIDE / 2, SIDE / 2), [255, 255, 255, 255]);
     // A canvas corner far outside the card = the background color.
-    assert_eq!(terang(img.pixel(1, 1)), 0);
+    assert_eq!(light(img.pixel(1, 1)), 0);
 }
 
 #[test]
-fn squircle_dan_arc_menghasilkan_bentuk_yang_berbeda() {
+fn squircle_and_arc_produce_different_shapes() {
     let Some(gpu) = gpu() else { return };
-    let mut target = kanvas(&gpu);
+    let mut target = canvas(&gpu);
     let squircle = target
-        .render(&gpu, &scene_kartu(CornerStyle::squircle()))
-        .expect("render squircle gagal");
+        .render(&gpu, &card_scene(CornerStyle::squircle()))
+        .expect("squircle render failed");
     let arc = target
-        .render(&gpu, &scene_kartu(CornerStyle::Arc))
-        .expect("render arc gagal");
+        .render(&gpu, &card_scene(CornerStyle::Arc))
+        .expect("arc render failed");
 
-    assert_ne!(squircle.pixels(), arc.pixels(), "kedua mode harus berbeda");
+    assert_ne!(squircle.pixels(), arc.pixels(), "the two modes must differ");
 
     // A superellipse cuts less area off the corner than a circular arc
     // (0.073·R² vs 0.215·R²), even though it starts curving earlier — that is
     // the "Apple corner": fuller at the tip, smoother in transition.
-    let luas_squircle = piksel_terisi(&squircle);
-    let luas_arc = piksel_terisi(&arc);
+    let squircle_area = filled_pixels(&squircle);
+    let arc_area = filled_pixels(&arc);
     assert!(
-        luas_squircle > luas_arc,
-        "squircle {luas_squircle} px, arc {luas_arc} px",
+        squircle_area > arc_area,
+        "squircle {squircle_area} px, arc {arc_area} px",
     );
 
     // Both are still rounded boxes, not full rectangles.
-    let luas_penuh = (SISI as f32 - MARGIN * 2.0).powi(2) as usize;
-    assert!(luas_squircle < luas_penuh, "sudut squircle tidak terpotong");
+    let full_area = (SIDE as f32 - MARGIN * 2.0).powi(2) as usize;
+    assert!(squircle_area < full_area, "the squircle corner is not cut");
 }
 
 #[test]
-fn ujung_diagonal_sudut_squircle_lebih_penuh_daripada_arc() {
+fn the_squircle_corner_diagonal_is_fuller_than_the_arc() {
     let Some(gpu) = gpu() else { return };
-    let mut target = kanvas(&gpu);
+    let mut target = canvas(&gpu);
     let squircle = target
-        .render(&gpu, &scene_kartu(CornerStyle::squircle()))
-        .expect("render squircle gagal");
+        .render(&gpu, &card_scene(CornerStyle::squircle()))
+        .expect("squircle render failed");
     let arc = target
-        .render(&gpu, &scene_kartu(CornerStyle::Arc))
-        .expect("render arc gagal");
+        .render(&gpu, &card_scene(CornerStyle::Arc))
+        .expect("arc render failed");
 
     // A probe point on the top-left corner's diagonal. Analytically the shape
     // boundary sits at:
@@ -128,19 +128,19 @@ fn ujung_diagonal_sudut_squircle_lebih_penuh_daripada_arc() {
     assert_eq!(
         squircle.pixel(x, x),
         [255, 255, 255, 255],
-        "squircle harus terisi"
+        "the squircle must be filled"
     );
     assert_eq!(
-        terang(arc.pixel(x, x)),
+        light(arc.pixel(x, x)),
         0,
-        "arc harus masih kosong di titik itu"
+        "the arc must still be empty at that point"
     );
 }
 
 #[test]
-fn border_berada_di_dalam_tepi_dan_tidak_menutupi_isi() {
+fn the_border_is_inside_the_edge_and_does_not_cover_content() {
     let Some(gpu) = gpu() else { return };
-    let mut target = kanvas(&gpu);
+    let mut target = canvas(&gpu);
 
     let mut scene = Scene::new(Color::BLACK);
     scene.push(
@@ -150,107 +150,110 @@ fn border_berada_di_dalam_tepi_dan_tidak_menutupi_isi() {
             .border(8.0, Color::hex(0xFF0000))
             .corners(Corners::uniform(16.0, CornerStyle::squircle())),
     );
-    let img = target.render(&gpu, &scene).expect("render gagal");
+    let img = target.render(&gpu, &scene).expect("render failed");
 
     // Just inside the left edge = border.
-    let tepi = img.pixel(68, 128);
+    let edge = img.pixel(68, 128);
     assert!(
-        tepi[0] > 200 && tepi[1] < 60 && tepi[2] < 60,
-        "tepi = {tepi:?}"
+        edge[0] > 200 && edge[1] < 60 && edge[2] < 60,
+        "edge = {edge:?}"
     );
     // A few points further in = fill.
     assert_eq!(img.pixel(80, 128), [255, 255, 255, 255]);
     // Outside the box = background.
-    assert_eq!(terang(img.pixel(60, 128)), 0);
+    assert_eq!(light(img.pixel(60, 128)), 0);
 }
 
 #[test]
-fn shadow_ganda_menggelapkan_latar_di_bawah_kartu() {
+fn a_double_shadow_darkens_the_background_below_the_card() {
     let Some(gpu) = gpu() else { return };
-    let mut target = kanvas(&gpu);
+    let mut target = canvas(&gpu);
 
     let quad = Quad::new(Rect::new(64.0, 48.0, 128.0, 128.0))
         .background(Color::WHITE)
         .corners(Corners::uniform(24.0, CornerStyle::squircle()));
 
-    let mut tanpa = Scene::new(Color::hex(0x808080));
-    tanpa.push(quad.clone());
-    let polos = target.render(&gpu, &tanpa).expect("render gagal");
+    let mut without = Scene::new(Color::hex(0x808080));
+    without.push(quad.clone());
+    let plain = target.render(&gpu, &without).expect("render failed");
 
-    let mut dengan = Scene::new(Color::hex(0x808080));
-    dengan.push_shadowed(
+    let mut with = Scene::new(Color::hex(0x808080));
+    with.push_shadowed(
         quad,
         ShadowPair::new(
             Shadow::new(Color::BLACK.with_alpha(0.30), 40.0).offset(0.0, 12.0),
             Shadow::new(Color::BLACK.with_alpha(0.40), 12.0).offset(0.0, 4.0),
         ),
     );
-    let berbayang = target.render(&gpu, &dengan).expect("render gagal");
+    let shadowed = target.render(&gpu, &with).expect("render failed");
 
     // Just below the card (its bottom edge is at y 176): the shadow must be
     // clearly visible.
-    let bawah = (128, 180);
+    let bottom = (128, 180);
     assert!(
-        terang(berbayang.pixel(bawah.0, bawah.1)) + 45 < terang(polos.pixel(bawah.0, bawah.1)),
-        "bayangan tidak terlihat: {:?} vs {:?}",
-        berbayang.pixel(bawah.0, bawah.1),
-        polos.pixel(bawah.0, bawah.1),
+        light(shadowed.pixel(bottom.0, bottom.1)) + 45 < light(plain.pixel(bottom.0, bottom.1)),
+        "the shadow is not visible: {:?} vs {:?}",
+        shadowed.pixel(bottom.0, bottom.1),
+        plain.pixel(bottom.0, bottom.1),
     );
 
     // The shadow decays smoothly: brighter the further out, with never a step
     // that reverses direction (banding would show up as a reversal).
-    let profil: Vec<u32> = (0..8)
-        .map(|i| terang(berbayang.pixel(128, 180 + i * 5)))
+    let profile_values: Vec<u32> = (0..8)
+        .map(|i| light(shadowed.pixel(128, 180 + i * 5)))
         .collect();
     assert!(
-        profil.windows(2).all(|w| w[1] >= w[0]),
-        "gaussian tidak meluruh monoton: {profil:?}",
+        profile_values.windows(2).all(|w| w[1] >= w[0]),
+        "the gaussian does not decay monotonically: {profile_values:?}",
     );
-    assert!(profil[0] < profil[profil.len() - 1], "{profil:?}");
+    assert!(
+        profile_values[0] < profile_values[profile_values.len() - 1],
+        "{profile_values:?}"
+    );
     assert_eq!(
-        berbayang.pixel(2, 2),
-        polos.pixel(2, 2),
-        "latar jauh dari kartu tidak boleh ikut gelap",
+        shadowed.pixel(2, 2),
+        plain.pixel(2, 2),
+        "the background far from the card must not darken too",
     );
 
     // The card itself stays opaque: the shadow is drawn behind it.
-    assert_eq!(berbayang.pixel(128, 112), [255, 255, 255, 255]);
+    assert_eq!(shadowed.pixel(128, 112), [255, 255, 255, 255]);
 }
 
 #[test]
-fn scene_kosong_hanya_menghasilkan_warna_latar() {
+fn an_empty_scene_produces_only_the_background_color() {
     let Some(gpu) = gpu() else { return };
-    let mut target = kanvas(&gpu);
+    let mut target = canvas(&gpu);
     let img = target
         .render(&gpu, &Scene::new(Color::hex(0x1C1C1E)))
-        .expect("render gagal");
+        .expect("render failed");
     // A sRGB↔linear round trip must return the very same bytes.
-    for (x, y) in [(0, 0), (SISI / 2, SISI / 2), (SISI - 1, SISI - 1)] {
-        assert_eq!(img.pixel(x, y), [0x1C, 0x1C, 0x1E, 255], "di ({x},{y})");
+    for (x, y) in [(0, 0), (SIDE / 2, SIDE / 2), (SIDE - 1, SIDE - 1)] {
+        assert_eq!(img.pixel(x, y), [0x1C, 0x1C, 0x1E, 255], "at ({x},{y})");
     }
 }
 
 #[test]
-fn ukuran_logis_ikut_scale_factor() {
+fn the_logical_size_follows_the_scale_factor() {
     let Some(gpu) = gpu() else { return };
     // 512 physical pixels @2× = 256 logical points: the same card must cover
     // the same proportion of the canvas, just with twice as many pixels.
-    let mut retina = OffscreenTarget::new(&gpu, SurfaceGeometry::new(SISI * 2, SISI * 2, 2.0))
-        .expect("target retina gagal dibuat");
-    assert_eq!(retina.logical_size(), Size::new(SISI as f32, SISI as f32));
+    let mut retina = OffscreenTarget::new(&gpu, SurfaceGeometry::new(SIDE * 2, SIDE * 2, 2.0))
+        .expect("failed to create the retina target");
+    assert_eq!(retina.logical_size(), Size::new(SIDE as f32, SIDE as f32));
 
     let img = retina
-        .render(&gpu, &scene_kartu(CornerStyle::squircle()))
-        .expect("render gagal");
-    assert_eq!(img.width(), SISI * 2);
-    assert_eq!(img.pixel(SISI, SISI), [255, 255, 255, 255]);
+        .render(&gpu, &card_scene(CornerStyle::squircle()))
+        .expect("render failed");
+    assert_eq!(img.width(), SIDE * 2);
+    assert_eq!(img.pixel(SIDE, SIDE), [255, 255, 255, 255]);
     // A 16-point margin = 32 physical pixels: pixel (8,8) is still background.
-    assert_eq!(terang(img.pixel(8, 8)), 0);
+    assert_eq!(light(img.pixel(8, 8)), 0);
 
-    let mut satu_x = kanvas(&gpu);
-    let img_1x = satu_x
-        .render(&gpu, &scene_kartu(CornerStyle::squircle()))
-        .expect("render gagal");
-    let rasio = piksel_terisi(&img) as f32 / piksel_terisi(&img_1x) as f32;
-    assert!((rasio - 4.0).abs() < 0.05, "rasio luas = {rasio}");
+    let mut one_x = canvas(&gpu);
+    let img_1x = one_x
+        .render(&gpu, &card_scene(CornerStyle::squircle()))
+        .expect("render failed");
+    let ratio = filled_pixels(&img) as f32 / filled_pixels(&img_1x) as f32;
+    assert!((ratio - 4.0).abs() < 0.05, "area ratio = {ratio}");
 }

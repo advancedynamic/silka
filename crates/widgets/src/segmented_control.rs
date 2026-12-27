@@ -130,28 +130,28 @@ impl SegmentedStyle {
     /// Not one colour originates here: both presets and dark mode are therefore
     /// automatically correct, without a single `if`.
     pub fn from_theme(theme: &Theme) -> Self {
-        let rambut = theme.space_of(SpaceToken::Px);
-        let sumur = theme.space(0.5);
+        let hairline = theme.space_of(SpaceToken::Px);
+        let well = theme.space(0.5);
         // The thumb's radius is the well's radius minus the padding, which is
         // what makes two concentric rounded rectangles look concentric instead
         // of merely nested (the "inner radius" rule).
-        let dalam = (theme.radius.md - sumur).max(0.0);
+        let inner = (theme.radius.md - well).max(0.0);
         Self {
             track: Decoration::fill(theme.color.surface_sunken)
                 .corners(theme.corners(theme.radius.md))
-                .border(rambut, theme.color.separator),
+                .border(hairline, theme.color.separator),
             thumb: Decoration::fill(theme.color.surface_elevated)
-                .corners(theme.corners(dalam))
-                .border(rambut, theme.color.separator)
+                .corners(theme.corners(inner))
+                .border(hairline, theme.color.separator)
                 .shadows(theme.shadow.sm),
             thumb_inset: Insets::ZERO,
             divider: theme.color.separator,
-            divider_thickness: rambut,
+            divider_thickness: hairline,
             focus_ring: FocusRing::new(theme.space(0.5), theme.color.focus_ring),
-            padding: Insets::all(sumur),
+            padding: Insets::all(well),
             min_height: MIN_HIT_TARGET,
             drawn_height: theme.drawn_height_of(ControlToken::Md),
-            segment_corners: theme.corners(dalam),
+            segment_corners: theme.corners(inner),
             segment_padding: Insets::symmetric(theme.space(2.5), theme.space(1.0)),
             icon_gap: theme.space(1.5),
             hover: theme.color.surface_hover,
@@ -373,7 +373,7 @@ impl SegmentBox {
         }
     }
 
-    fn arahkan(&mut self) {
+    fn point_at(&mut self) {
         let target = self.target_tint();
         if self.driven {
             self.tint.set_target(target);
@@ -403,9 +403,9 @@ impl SegmentBox {
         if !self.tint.is_animating() {
             return false;
         }
-        let sebelum = self.tint.position();
+        let before = self.tint.position();
         tick.advance(&mut self.tint);
-        self.tint.position() != sebelum
+        self.tint.position() != before
     }
 
     /// Finish the transition instantly (tests and snapshots).
@@ -430,15 +430,15 @@ impl RenderNode for SegmentBox {
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        let sorot = self.tint.position();
-        if sorot.a > 0.0 {
+        let highlight = self.tint.position();
+        if highlight.a > 0.0 {
             let spare = self
                 .drawn_height
                 .map_or(0.0, |drawn| ctx.size().height - drawn);
             let slack = Insets::symmetric(0.0, spare.max(0.0) * 0.5);
             ctx.quad(
                 Quad::new(ctx.local_bounds().deflate(slack))
-                    .background(sorot)
+                    .background(highlight)
                     .corners(self.corners),
             );
         }
@@ -483,13 +483,13 @@ impl RenderNode for SegmentBox {
         match p.phase {
             PointerPhase::Enter if !self.hovered => {
                 self.hovered = true;
-                self.arahkan();
+                self.point_at();
                 ctx.request_paint();
                 ctx.request_animation();
             }
             PointerPhase::Leave if self.hovered => {
                 self.hovered = false;
-                self.arahkan();
+                self.point_at();
                 ctx.request_paint();
                 ctx.request_animation();
             }
@@ -567,7 +567,7 @@ impl ViewNode for SegmentProps {
         n.count = self.count;
         if n.selected != self.selected {
             n.selected = self.selected;
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::PAINT;
         }
         if n.corners != self.corners {
@@ -576,7 +576,7 @@ impl ViewNode for SegmentProps {
         }
         if n.hover != self.hover {
             n.hover = self.hover;
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::PAINT;
         }
         if n.disabled != self.disabled {
@@ -585,7 +585,7 @@ impl ViewNode for SegmentProps {
                 // A segment disabled mid-hover would never receive its Leave.
                 n.hovered = false;
             }
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::PAINT;
         }
         if n.tint.spring() != self.spring {
@@ -719,28 +719,28 @@ impl SegmentedBox {
             return Some(i);
         }
         // Past one of the ends: the nearest band wins.
-        let mut terbaik = 0usize;
-        let mut jarak = f32::INFINITY;
+        let mut best = 0usize;
+        let mut distance = f32::INFINITY;
         for (i, r) in self.placed.iter().enumerate() {
             let d = if local.x < r.min_x() {
                 r.min_x() - local.x
             } else {
                 local.x - r.max_x()
             };
-            if d < jarak {
-                jarak = d;
-                terbaik = i;
+            if d < distance {
+                distance = d;
+                best = i;
             }
         }
-        Some(terbaik)
+        Some(best)
     }
 
-    /// Aim the thumb at `kotak`.
-    fn arahkan(&mut self, kotak: Rect) {
+    /// Aim the thumb at `bounds`.
+    fn point_at(&mut self, bounds: Rect) {
         if self.driven {
-            self.thumb.set_target(kotak);
+            self.thumb.set_target(bounds);
         } else {
-            self.thumb.jump_to(kotak);
+            self.thumb.jump_to(bounds);
         }
     }
 
@@ -752,8 +752,8 @@ impl SegmentedBox {
             return;
         }
         self.selected = index;
-        if let Some(kotak) = self.placed.get(index).copied() {
-            self.arahkan(kotak);
+        if let Some(bounds) = self.placed.get(index).copied() {
+            self.point_at(bounds);
         }
     }
 
@@ -763,9 +763,9 @@ impl SegmentedBox {
         if !self.thumb.is_animating() {
             return false;
         }
-        let sebelum = self.thumb.position();
+        let before = self.thumb.position();
         tick.advance(&mut self.thumb);
-        self.thumb.position() != sebelum
+        self.thumb.position() != before
     }
 
     /// Finish the transition instantly (tests and snapshots).
@@ -773,19 +773,19 @@ impl SegmentedBox {
         self.thumb.settle();
     }
 
-    /// The next enabled segment from `dari` in the direction of `langkah`.
+    /// The next enabled segment from `from` in the direction of `step`.
     ///
     /// No wrapping: a right arrow on the last segment does not jump back to the
     /// first, which is the `NSSegmentedControl` habit and the reason a keyboard
     /// user never loses track of where they are.
-    pub fn tetangga(&self, dari: usize, langkah: i32) -> Option<usize> {
+    pub fn neighbour(&self, from: usize, step: i32) -> Option<usize> {
         let n = self.enabled.len();
         if n == 0 {
             return None;
         }
-        let mut i = dari as i32;
+        let mut i = from as i32;
         loop {
-            i += langkah;
+            i += step;
             if i < 0 || i >= n as i32 {
                 return None;
             }
@@ -795,13 +795,13 @@ impl SegmentedBox {
         }
     }
 
-    /// The first enabled segment (positive `langkah`) or the last (negative).
-    pub fn ujung(&self, langkah: i32) -> Option<usize> {
+    /// The first enabled segment (positive `step`) or the last (negative).
+    pub fn end_from(&self, step: i32) -> Option<usize> {
         let n = self.enabled.len();
         if n == 0 {
             return None;
         }
-        if langkah >= 0 {
+        if step >= 0 {
             (0..n).find(|i| self.enabled[*i])
         } else {
             (0..n).rev().find(|i| self.enabled[*i])
@@ -839,69 +839,72 @@ impl RenderNode for SegmentedBox {
         }
 
         let pad = self.style.padding;
-        let dalam = constraints.deflate(pad).loosen();
+        let inner = constraints.deflate(pad).loosen();
 
         // Pass 1 — "how big would you like to be?". The minimum height is
         // forced here so the HIG hit target never depends on what a label
         // happens to contain.
-        let ukur = BoxConstraints::new(
+        let measure = BoxConstraints::new(
             0.0,
-            dalam.max_width,
+            inner.max_width,
             self.style.min_height,
-            dalam.max_height,
+            inner.max_height,
         );
-        let mut terlebar = 0.0f32;
-        let mut tinggi = self.style.min_height;
+        let mut widest = 0.0f32;
+        let mut height = self.style.min_height;
         for i in 0..n {
-            let anak = ctx.child(i);
-            let s = ctx.layout_child_measured(anak, ukur);
-            terlebar = terlebar.max(s.width);
-            tinggi = tinggi.max(s.height);
+            let child = ctx.child(i);
+            let s = ctx.layout_child_measured(child, measure);
+            widest = widest.max(s.width);
+            height = height.max(s.height);
         }
 
         // Equal widths, always: that is what makes a segmented control a
         // *control* rather than a row of buttons, and it is what lets the thumb
         // travel a constant distance per step.
         let size = constraints.constrain(Size::new(
-            terlebar * n as f32 + pad.horizontal(),
-            tinggi + pad.vertical(),
+            widest * n as f32 + pad.horizontal(),
+            height + pad.vertical(),
         ));
-        let isi_lebar = (size.width - pad.horizontal()).max(0.0);
-        let lebar = isi_lebar / n as f32;
-        let tinggi_isi = (size.height - pad.vertical()).max(0.0);
+        let wide_content = (size.width - pad.horizontal()).max(0.0);
+        let width = wide_content / n as f32;
+        let content_height = (size.height - pad.vertical()).max(0.0);
 
         // Pass 2 — every segment receives its rect. These tight constraints
         // were derived from measuring the very same children, so they must not
         // turn those children into relayout boundaries (the `TaffyBox` rule).
         self.placed.clear();
         for i in 0..n {
-            let anak = ctx.child(i);
-            ctx.layout_child_measured(anak, BoxConstraints::tight(Size::new(lebar, tinggi_isi)));
-            let x = pad.left + lebar * i as f32;
+            let child = ctx.child(i);
+            ctx.layout_child_measured(
+                child,
+                BoxConstraints::tight(Size::new(width, content_height)),
+            );
+            let x = pad.left + width * i as f32;
             // Following the reading direction: in RTL the first segment sits on
             // the right (§9.8).
-            let kiri = if self.rtl { size.width - x - lebar } else { x };
-            let kotak = Rect::new(kiri, pad.top, lebar, tinggi_isi);
-            ctx.place_child(anak, kotak.origin);
-            self.placed.push(kotak);
+            let left = if self.rtl { size.width - x - width } else { x };
+            let bounds = Rect::new(left, pad.top, width, content_height);
+            ctx.place_child(child, bounds.origin);
+            self.placed.push(bounds);
         }
 
-        let aktif = self
+        let active = self
             .placed
             .get(self.selected.min(self.placed.len().saturating_sub(1)))
             .copied();
-        if let Some(kotak) = aktif {
+        if let Some(bounds) = active {
             if !self.ready {
                 // A freshly built control does not glide in from the corner:
                 // the picked segment is already where it belongs.
-                self.thumb.jump_to(kotak);
+                self.thumb.jump_to(bounds);
                 self.ready = true;
             } else if self.thumb.is_animating() {
-                self.thumb.set_target(kotak);
+                self.thumb.set_target(bounds);
             } else {
                 // The window was resized: the rect moved, the selection did
                 // not — so this is a move, not an animation.
-                self.thumb.jump_to(kotak);
+                self.thumb.jump_to(bounds);
             }
         }
         size
@@ -919,22 +922,22 @@ impl RenderNode for SegmentedBox {
             let t = self.style.divider_thickness;
             let thumb = self.thumb_rect();
             for pair in self.placed.windows(2) {
-                let (kiri, kanan) = (pair[0].deflate(slack), pair[1]);
-                let x = (kiri.max_x() + kanan.min_x()) * 0.5 - t * 0.5;
-                let dekat_thumb = self.ready
+                let (left, right) = (pair[0].deflate(slack), pair[1]);
+                let x = (left.max_x() + right.min_x()) * 0.5 - t * 0.5;
+                let near_thumb = self.ready
                     && self.style.thumb_is_visible()
                     && x + t > thumb.min_x() - t
                     && x < thumb.max_x() + t;
-                if dekat_thumb {
+                if near_thumb {
                     continue;
                 }
-                let inset = kiri.size.height * 0.2;
+                let inset = left.size.height * 0.2;
                 ctx.quad(
                     Quad::new(Rect::new(
                         x,
-                        kiri.min_y() + inset,
+                        left.min_y() + inset,
                         t,
-                        (kiri.size.height - inset * 2.0).max(0.0),
+                        (left.size.height - inset * 2.0).max(0.0),
                     ))
                     .background(self.style.divider),
                 );
@@ -959,7 +962,7 @@ impl RenderNode for SegmentedBox {
         if self.focused && self.ready && !self.placed.is_empty() {
             let ring = self.style.focus_ring;
             if ring.is_visible() {
-                let kotak = self
+                let bounds = self
                     .active_rect()
                     .deflate(slack)
                     .deflate(Insets::all(-ring.width));
@@ -968,7 +971,7 @@ impl RenderNode for SegmentedBox {
                     self.style.segment_corners.style,
                 );
                 ctx.quad(
-                    Quad::new(kotak)
+                    Quad::new(bounds)
                         .corners(corners)
                         .border(ring.width, ring.color),
                 );
@@ -980,7 +983,7 @@ impl RenderNode for SegmentedBox {
         // A group of radio buttons, not a tab list: this control picks a value.
         node.role = AccessRole::Group;
         node.label.clone_from(&self.label);
-        if self.ujung(1).is_some() {
+        if self.end_from(1).is_some() {
             node.actions |= AccessActions::FOCUS;
         }
     }
@@ -993,7 +996,7 @@ impl RenderNode for SegmentedBox {
 
     /// One control = **one** Tab stop; the arrows work inside it.
     fn focus_policy(&self) -> FocusPolicy {
-        if self.ujung(1).is_some() {
+        if self.end_from(1).is_some() {
             FocusPolicy::FOCUSABLE
         } else {
             FocusPolicy::NONE
@@ -1004,7 +1007,7 @@ impl RenderNode for SegmentedBox {
         match event {
             Event::Pointer(p) => match p.phase {
                 PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
-                    if self.ujung(1).is_some() {
+                    if self.end_from(1).is_some() {
                         ctx.request_focus();
                     }
                     ctx.handled();
@@ -1056,15 +1059,15 @@ impl RenderNode for SegmentedBox {
             Event::Key(k) if k.is_pressed() && k.modifiers.is_empty() => {
                 // The reading direction decides what the arrows mean: in RTL,
                 // "right" is the previous segment (§9.8).
-                let maju = if self.rtl { -1 } else { 1 };
-                let tujuan = match k.code {
-                    KeyCode::Named(NamedKey::ArrowRight) => self.tetangga(self.selected, maju),
-                    KeyCode::Named(NamedKey::ArrowLeft) => self.tetangga(self.selected, -maju),
+                let forward = if self.rtl { -1 } else { 1 };
+                let destination = match k.code {
+                    KeyCode::Named(NamedKey::ArrowRight) => self.neighbour(self.selected, forward),
+                    KeyCode::Named(NamedKey::ArrowLeft) => self.neighbour(self.selected, -forward),
                     // Up/down are left alone on purpose: this control is
                     // horizontal, and swallowing them would steal scrolling
                     // from the page behind.
-                    KeyCode::Named(NamedKey::Home) => self.ujung(1),
-                    KeyCode::Named(NamedKey::End) => self.ujung(-1),
+                    KeyCode::Named(NamedKey::Home) => self.end_from(1),
+                    KeyCode::Named(NamedKey::End) => self.end_from(-1),
                     _ => return,
                 };
                 // Even an arrow that hits the end stays handled: without that,
@@ -1072,7 +1075,7 @@ impl RenderNode for SegmentedBox {
                 // out from under the user.
                 ctx.handled();
                 ctx.request_paint();
-                if let Some(i) = tujuan {
+                if let Some(i) = destination {
                     self.request_select(i);
                 }
             }
@@ -1330,11 +1333,11 @@ impl SegmentedControl {
 impl From<SegmentedControl> for View {
     fn from(c: SegmentedControl) -> View {
         let style = c.resolved_style();
-        let aktif = c.active_index();
+        let active = c.active_index();
         let n = c.items.len();
         let props = SegmentedProps {
             style,
-            selected: aktif,
+            selected: active,
             label: c.label.clone(),
             on_select: c.on_select.clone(),
             enabled: c.items.iter().map(|i| !i.disabled).collect(),
@@ -1343,7 +1346,7 @@ impl From<SegmentedControl> for View {
 
         let mut builder = Builder::new(props);
         for (i, item) in c.items.iter().enumerate() {
-            builder = builder.child(segment_view(&c, &style, i, n, item, i == aktif));
+            builder = builder.child(segment_view(&c, &style, i, n, item, i == active));
         }
         if let Some(key) = c.key {
             builder = builder.key(key);
@@ -1361,7 +1364,7 @@ fn segment_view(
     item: &Segment,
     selected: bool,
 ) -> View {
-    let warna = if item.disabled {
+    let color = if item.disabled {
         style.disabled_label
     } else if selected {
         style.selected_label
@@ -1369,12 +1372,12 @@ fn segment_view(
         style.label
     };
 
-    let mut isi: Vec<View> = Vec::with_capacity(2);
+    let mut content: Vec<View> = Vec::with_capacity(2);
     if let Some(name) = item.icon {
-        isi.push(View::from(
+        content.push(View::from(
             icon_in(&c.images, &c.theme, name)
                 .size_raw(style.label_size)
-                .color_raw(warna)
+                .color_raw(color)
                 // The segment node already carries the accessible name; a
                 // second one from the symbol would make a screen reader say it
                 // twice.
@@ -1382,7 +1385,7 @@ fn segment_view(
         ));
     }
     if !item.is_icon_only() {
-        isi.push(View::from(
+        content.push(View::from(
             text_in(&c.fonts, &item.label)
                 .size(style.label_size)
                 .weight(if selected {
@@ -1390,7 +1393,7 @@ fn segment_view(
                 } else {
                     FontWeight::MEDIUM
                 })
-                .color(warna)
+                .color(color)
                 .single_line()
                 // Same reason as the icon: the name lives on the segment.
                 .role(AccessRole::Container),
@@ -1398,7 +1401,7 @@ fn segment_view(
     }
 
     // The content is centred by the layout engine — no arithmetic here (§3.4).
-    let baris = row(isi)
+    let row_view = row(content)
         .main(MainAlign::Center)
         .cross(CrossAlign::Center)
         .spacing(style.icon_gap)
@@ -1415,7 +1418,7 @@ fn segment_view(
         drawn_height: style.drawn_height.map(|h| h - style.padding.vertical()),
         spring: c.spring,
     })
-    .child(baris);
+    .child(row_view);
     if let Some(key) = item.key.clone() {
         b = b.key(key);
     }
@@ -1428,7 +1431,7 @@ fn segment_view(
 
 /// Every segmented-control node in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if let Some(node) = tree.render(id) {
             if node.downcast_ref::<SegmentedBox>().is_some()
                 || node.downcast_ref::<SegmentBox>().is_some()
@@ -1436,12 +1439,12 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
                 out.push(id);
             }
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -1487,18 +1490,18 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in nodes(tree) {
-        let (berubah, bergerak) = if let Some(c) = tree.node_mut_ref::<SegmentedBox>(id) {
+        let (changed, moving) = if let Some(c) = tree.node_mut_ref::<SegmentedBox>(id) {
             (c.advance(tick), c.is_animating())
         } else if let Some(s) = tree.node_mut_ref::<SegmentBox>(id) {
             (s.advance(tick), s.is_animating())
         } else {
             continue;
         };
-        if berubah {
+        if changed {
             tree.mark_needs_paint(id);
             dirty |= Dirty::PAINT;
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }
@@ -1570,7 +1573,7 @@ mod tests {
         nodes(tree)
             .into_iter()
             .find(|id| tree.node_ref::<SegmentedBox>(*id).is_some())
-            .expect("segmented control ada di pohon")
+            .expect("the segmented control is in the tree")
     }
 
     fn three(fonts: &Fonts, t: &Theme) -> SegmentedControl {
@@ -1582,7 +1585,7 @@ mod tests {
     }
 
     #[test]
-    fn semua_segmen_sama_lebar() {
+    fn all_segments_are_equally_wide() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         // "Month" is wider than "Day"; a segmented control is still a grid of
@@ -1590,19 +1593,19 @@ mod tests {
         let tree = built(three(&fonts, &t));
         let c = tree
             .node_ref::<SegmentedBox>(control_id(&tree))
-            .expect("node kontrol");
-        let lebar: Vec<f32> = c.segment_rects().iter().map(|r| r.size.width).collect();
-        assert_eq!(lebar.len(), 3);
-        for w in &lebar {
+            .expect("control node");
+        let width: Vec<f32> = c.segment_rects().iter().map(|r| r.size.width).collect();
+        assert_eq!(width.len(), 3);
+        for w in &width {
             assert!(
-                (w - lebar[0]).abs() < 0.01,
-                "lebar segmen tidak seragam: {lebar:?}"
+                (w - width[0]).abs() < 0.01,
+                "segment widths are not uniform: {width:?}"
             );
         }
     }
 
     #[test]
-    fn tinggi_minimal_memenuhi_hit_target_hig() {
+    fn minimum_height_meets_the_hig_hit_target() {
         let fonts = Fonts::bundled_only();
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Light);
@@ -1610,7 +1613,7 @@ mod tests {
             let id = control_id(&tree);
             assert!(
                 tree.size(id).height >= MIN_HIT_TARGET,
-                "{preset:?}: tinggi {} < {MIN_HIT_TARGET}",
+                "{preset:?}: height {} < {MIN_HIT_TARGET}",
                 tree.size(id).height
             );
         }
@@ -1634,13 +1637,13 @@ mod tests {
     }
 
     #[test]
-    fn thumb_menempel_pada_segmen_terpilih() {
+    fn thumb_sticks_to_the_selected_segment() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(three(&fonts, &t).selected(2));
         let c = tree
             .node_ref::<SegmentedBox>(control_id(&tree))
-            .expect("node kontrol");
+            .expect("control node");
         // No frame driver has run yet, so the thumb is already home rather than
         // gliding in from the corner.
         assert_eq!(c.active_rect(), c.segment_rects()[2]);
@@ -1648,7 +1651,7 @@ mod tests {
     }
 
     #[test]
-    fn indeks_di_luar_jangkauan_dijepit_bukan_panik() {
+    fn out_of_range_index_is_clamped_without_panic() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let picker = three(&fonts, &t).selected(99);
@@ -1656,16 +1659,16 @@ mod tests {
         let tree = built(picker);
         let c = tree
             .node_ref::<SegmentedBox>(control_id(&tree))
-            .expect("node kontrol");
+            .expect("control node");
         assert_eq!(c.selected, 2);
     }
 
     #[test]
-    fn panah_memindahkan_pilihan_dan_melewati_yang_nonaktif() {
+    fn arrows_move_the_choice_and_skip_disabled_ones() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dipilih = Rc::new(RefCell::new(Vec::<usize>::new()));
-        let rekam = dipilih.clone();
+        let picked = Rc::new(RefCell::new(Vec::<usize>::new()));
+        let record = picked.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
@@ -1675,7 +1678,7 @@ mod tests {
                 [segment("A"), segment("B").disabled(true), segment("C")],
             )
             .selected(0)
-            .on_select(move |i| rekam.borrow_mut().push(i)),
+            .on_select(move |i| record.borrow_mut().push(i)),
         );
         tree.layout(BoxConstraints::tight(BOX));
 
@@ -1690,14 +1693,14 @@ mod tests {
             )),
         );
         assert_eq!(
-            *dipilih.borrow(),
+            *picked.borrow(),
             vec![2],
-            "panah kanan harus melompati segmen nonaktif"
+            "the right arrow must skip the disabled segment"
         );
     }
 
     #[test]
-    fn panah_di_ujung_tetap_dianggap_ditangani() {
+    fn arrow_at_the_end_still_counts_as_handled() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let mut tree = RenderTree::new();
@@ -1716,23 +1719,23 @@ mod tests {
         );
         assert!(
             resp.handled,
-            "kalau tidak ditangani, End/panah akan menggulirkan halaman di belakangnya"
+            "if left unhandled, End/arrows would scroll the page behind it"
         );
     }
 
     #[test]
-    fn rtl_membalik_arti_panah() {
+    fn rtl_flips_the_meaning_of_arrows() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dipilih = Rc::new(RefCell::new(Vec::<usize>::new()));
-        let rekam = dipilih.clone();
+        let picked = Rc::new(RefCell::new(Vec::<usize>::new()));
+        let record = picked.clone();
         let mut tree = RenderTree::new();
         tree.set_direction(TextDirection::Rtl);
         reconcile(
             &mut tree,
             three(&fonts, &t)
                 .selected(1)
-                .on_select(move |i| rekam.borrow_mut().push(i)),
+                .on_select(move |i| record.borrow_mut().push(i)),
         );
         tree.layout(BoxConstraints::tight(BOX));
 
@@ -1747,14 +1750,14 @@ mod tests {
             )),
         );
         assert_eq!(
-            *dipilih.borrow(),
+            *picked.borrow(),
             vec![0],
-            "di RTL, panah kanan berarti segmen sebelumnya"
+            "in RTL, the right arrow means the previous segment"
         );
     }
 
     #[test]
-    fn rtl_menempatkan_segmen_pertama_di_kanan() {
+    fn rtl_puts_the_first_segment_on_the_right() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let mut tree = RenderTree::new();
@@ -1763,43 +1766,43 @@ mod tests {
         tree.layout(BoxConstraints::tight(BOX));
         let c = tree
             .node_ref::<SegmentedBox>(control_id(&tree))
-            .expect("node kontrol");
+            .expect("control node");
         let r = c.segment_rects();
         assert!(
             r[0].min_x() > r[2].min_x(),
-            "segmen pertama harus berada di sisi kanan pada dokumen RTL"
+            "the first segment must be on the right side in an RTL document"
         );
     }
 
     #[test]
-    fn menyeret_melintasi_segmen_ikut_memilih() {
+    fn dragging_across_segments_also_selects() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dipilih = Rc::new(RefCell::new(Vec::<usize>::new()));
-        let rekam = dipilih.clone();
+        let picked = Rc::new(RefCell::new(Vec::<usize>::new()));
+        let record = picked.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             three(&fonts, &t)
                 .selected(0)
-                .on_select(move |i| rekam.borrow_mut().push(i)),
+                .on_select(move |i| record.borrow_mut().push(i)),
         );
         tree.layout(BoxConstraints::tight(BOX));
 
         let id = control_id(&tree);
-        let asal = tree.global_offset(id);
-        let kotak: Vec<Rect> = tree
+        let origin = tree.global_offset(id);
+        let bounds: Vec<Rect> = tree
             .node_ref::<SegmentedBox>(id)
-            .expect("node kontrol")
+            .expect("control node")
             .segment_rects()
             .to_vec();
-        let titik = |r: Rect| Point::new(asal.x + r.center().x, asal.y + r.center().y);
+        let point = |r: Rect| Point::new(origin.x + r.center().x, origin.y + r.center().y);
 
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Down, titik(kotak[0]), Duration::ZERO)
+                PointerEvent::new(PointerPhase::Down, point(bounds[0]), Duration::ZERO)
                     .button(PointerButton::Primary),
             ),
         );
@@ -1807,37 +1810,37 @@ mod tests {
             &mut tree,
             &Event::Pointer(PointerEvent::new(
                 PointerPhase::Move,
-                titik(kotak[2]),
+                point(bounds[2]),
                 Duration::from_millis(40),
             )),
         );
         assert_eq!(
-            *dipilih.borrow(),
+            *picked.borrow(),
             vec![2],
-            "jempol harus mengikuti jari melintasi segmen (rasa iOS)"
+            "the thumb must follow the finger across segments (iOS feel)"
         );
     }
 
     #[test]
-    fn setiap_segmen_adalah_radio_yang_menyebut_posisinya() {
+    fn every_segment_is_a_radio_that_states_its_position() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let tree = built(three(&fonts, &t).selected(1).label("Rentang kalender"));
+        let tree = built(three(&fonts, &t).selected(1).label("Calendar range"));
         let a11y = tree.access_tree(None);
 
-        let grup = a11y
+        let cluster = a11y
             .entries()
             .iter()
             .find(|e| e.node.role == AccessRole::Group)
-            .expect("kontrol punya node grup");
-        assert_eq!(grup.node.label.as_deref(), Some("Rentang kalender"));
+            .expect("the control has a group node");
+        assert_eq!(cluster.node.label.as_deref(), Some("Calendar range"));
 
         let radio: Vec<_> = a11y
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::RadioButton)
             .collect();
-        assert_eq!(radio.len(), 3, "setiap pilihan diumumkan sendiri");
+        assert_eq!(radio.len(), 3, "every choice is announced on its own");
         assert_eq!(radio[1].node.toggled, Some(AccessToggled::On));
         assert_eq!(radio[0].node.toggled, Some(AccessToggled::Off));
         assert_eq!(radio[1].node.position_in_set, Some(2));
@@ -1848,13 +1851,13 @@ mod tests {
             a11y.entries()
                 .iter()
                 .all(|e| e.node.role != AccessRole::Tab && e.node.role != AccessRole::TabList),
-            "kontrol segmen bukan tab list:\n{}",
+            "a segmented control is not a tab list:\n{}",
             a11y.dump()
         );
     }
 
     #[test]
-    fn tanpa_segmen_aktif_kontrol_tidak_bisa_difokus() {
+    fn without_enabled_segments_the_control_cannot_be_focused() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(segmented_control_in(
@@ -1864,12 +1867,12 @@ mod tests {
         ));
         let c = tree
             .node_ref::<SegmentedBox>(control_id(&tree))
-            .expect("node kontrol");
+            .expect("control node");
         assert_eq!(c.focus_policy(), FocusPolicy::NONE);
     }
 
     #[test]
-    fn benar_di_kedua_preset_dan_kedua_appearance() {
+    fn correct_in_both_presets_and_both_appearances() {
         // Not one value is hardcoded here: the test only asserts that every
         // cell of the (preset × appearance) matrix answers with something
         // usable, which is what "correct in both presets" means in practice.
@@ -1882,26 +1885,26 @@ mod tests {
                 assert!(s.min_height >= MIN_HIT_TARGET);
                 assert_eq!(
                     s.segment_corners.style, t.radius.style,
-                    "bentuk sudut harus mengikuti preset (squircle vs arc)"
+                    "the corner shape must follow the preset (squircle vs arc)"
                 );
                 assert!(
                     s.thumb.corners.radii.max() <= t.radius.md,
-                    "radius jempol harus lebih kecil dari radius sumur"
+                    "the thumb radius must be smaller than the well radius"
                 );
             }
         }
     }
 
     #[test]
-    fn thumb_rect_adalah_fungsi_murni() {
+    fn thumb_rect_is_a_pure_function() {
         let t = theme();
         let s = SegmentedStyle::from_theme(&t);
-        let segmen = Rect::new(10.0, 4.0, 100.0, 36.0);
-        assert_eq!(s.thumb_rect(segmen), segmen.deflate(s.thumb_inset));
+        let segment = Rect::new(10.0, 4.0, 100.0, 36.0);
+        assert_eq!(s.thumb_rect(segment), segment.deflate(s.thumb_inset));
     }
 
     #[test]
-    fn mengganti_pilihan_saat_bergerak_adalah_retarget() {
+    fn changing_the_choice_while_moving_is_a_retarget() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let mut tree = RenderTree::new();
@@ -1917,21 +1920,21 @@ mod tests {
         let id = control_id(&tree);
         assert!(
             tree.node_ref::<SegmentedBox>(id)
-                .expect("node kontrol")
+                .expect("control node")
                 .is_animating(),
-            "pilihan baru harus meluncur, bukan melompat"
+            "a new choice must glide, not jump"
         );
 
         // …and `settle` gets a snapshot to the final frame rather than a spring
         // caught mid-flight.
         settle(&mut tree);
         assert!(!is_animating(&tree));
-        let c = tree.node_ref::<SegmentedBox>(id).expect("node kontrol");
+        let c = tree.node_ref::<SegmentedBox>(id).expect("control node");
         assert_eq!(c.active_rect(), c.segment_rects()[2]);
     }
 
     #[test]
-    fn segmen_hanya_ikon_tetap_punya_nama() {
+    fn icon_only_segment_still_has_a_name() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(segmented_control_in(
@@ -1945,31 +1948,31 @@ mod tests {
         let a11y = tree.access_tree(None);
         assert!(
             a11y.find_label("List view").is_some(),
-            "segmen hanya-ikon wajib tetap punya nama:\n{}",
+            "an icon-only segment must still have a name:\n{}",
             a11y.dump()
         );
     }
 
     #[test]
-    fn kontrol_kosong_tidak_panik() {
+    fn empty_control_does_not_panic() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let kosong: Vec<Segment> = Vec::new();
-        let tree = built(segmented_control_in(&fonts, &t, kosong));
+        let empty: Vec<Segment> = Vec::new();
+        let tree = built(segmented_control_in(&fonts, &t, empty));
         let c = tree
             .node_ref::<SegmentedBox>(control_id(&tree))
-            .expect("node kontrol");
+            .expect("control node");
         assert!(c.is_empty());
-        assert_eq!(c.tetangga(0, 1), None);
-        assert_eq!(c.ujung(1), None);
+        assert_eq!(c.neighbour(0, 1), None);
+        assert_eq!(c.end_from(1), None);
         assert_eq!(c.segment_at(Point::new(1.0, 1.0)), None);
         assert_eq!(c.segment_near(Point::new(1.0, 1.0)), None);
     }
 
     #[test]
-    fn memilih_ulang_segmen_yang_sama_tidak_memanggil_callback() {
+    fn choosing_the_same_segment_again_does_not_call_the_callback() {
         let rt = Runtime::new();
-        let hitung = rt.signal(0i32);
+        let count_up = rt.signal(0i32);
         let fonts = Fonts::bundled_only();
         let t = theme();
         let mut tree = RenderTree::new();
@@ -1977,12 +1980,12 @@ mod tests {
             &mut tree,
             three(&fonts, &t)
                 .selected(1)
-                .on_select(move |_| hitung.set(hitung.get() + 1)),
+                .on_select(move |_| count_up.set(count_up.get() + 1)),
         );
         tree.layout(BoxConstraints::tight(BOX));
         let id = control_id(&tree);
-        let c = tree.node_mut_ref::<SegmentedBox>(id).expect("node kontrol");
-        assert!(!c.request_select(1), "pilihan yang sama bukan perubahan");
-        assert_eq!(hitung.get(), 0);
+        let c = tree.node_mut_ref::<SegmentedBox>(id).expect("control node");
+        assert!(!c.request_select(1), "the same choice is not a change");
+        assert_eq!(count_up.get(), 0);
     }
 }

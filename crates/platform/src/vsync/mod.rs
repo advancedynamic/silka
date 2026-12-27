@@ -261,7 +261,7 @@ mod tests {
     use silka_core::scheduler::ClockSource;
 
     #[test]
-    fn jam_kosong_tidak_mengarang_interval() {
+    fn an_empty_clock_does_not_invent_an_interval() {
         let c = VsyncClock::new();
         assert_eq!(c.interval(), None);
         assert_eq!(c.ticks(), 0);
@@ -270,7 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn tick_membawa_interval_promotion() {
+    fn a_tick_carries_the_promotion_interval() {
         let c = VsyncClock::new();
         // 120 Hz: 8.333 ms — not 16.6 ms.
         c.tick(Some(Duration::from_nanos(8_333_333)));
@@ -281,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn tick_tanpa_interval_tetap_dihitung() {
+    fn a_tick_without_an_interval_is_still_counted() {
         let c = VsyncClock::new();
         c.tick(None);
         c.tick(None);
@@ -290,7 +290,7 @@ mod tests {
     }
 
     #[test]
-    fn interval_terbaru_menang_saat_laju_layar_berubah() {
+    fn the_latest_interval_wins_when_the_refresh_rate_changes() {
         let c = VsyncClock::new();
         c.tick(Some(Duration::from_nanos(16_666_667))); // 60 Hz
         c.tick(Some(Duration::from_nanos(8_333_333))); // stepped up to 120 Hz
@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn seed_hanya_mengisi_saat_masih_kosong() {
+    fn seed_only_fills_in_while_still_empty() {
         let c = VsyncClock::new();
         c.seed_interval(Duration::from_nanos(16_666_667));
         assert!((c.vsync().hz().unwrap() - 60.0).abs() < 0.1);
@@ -308,11 +308,11 @@ mod tests {
         // A later seed must not drag it back down.
         c.seed_interval(Duration::from_nanos(16_666_667));
         assert!((c.vsync().hz().unwrap() - 120.0).abs() < 0.1);
-        assert_eq!(c.ticks(), 1, "seed bukan tick");
+        assert_eq!(c.ticks(), 1, "a seed is not a tick");
     }
 
     #[test]
-    fn interval_nol_diabaikan() {
+    fn zero_interval_is_ignored() {
         let c = VsyncClock::new();
         c.tick(Some(Duration::ZERO));
         c.seed_interval(Duration::ZERO);
@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn label_sumber_terbaca_di_log() {
+    fn the_source_label_is_readable_in_the_log() {
         assert_eq!(VsyncKind::DisplayLink.label(), "CADisplayLink");
         assert_eq!(VsyncKind::RequestRedraw.label(), "request_redraw");
     }

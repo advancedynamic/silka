@@ -6,15 +6,15 @@
 //! # use silka_theme::{Appearance, Theme};
 //! # use silka_widgets::{text_area_in, Fonts};
 //! # let rt = Runtime::new();
-//! # let catatan = rt.signal(String::new());
+//! # let notes = rt.signal(String::new());
 //! # let fonts = Fonts::bundled_only();
 //! # let t = Theme::cupertino(Appearance::Dark);
-//! text_area_in(&fonts, &t, catatan.get())
-//!     .placeholder("Tulis catatan…")
-//!     .label("Catatan")
+//! text_area_in(&fonts, &t, notes.get())
+//!     .placeholder("Write a note…")
+//!     .label("Notes")
 //!     .auto_grow(3, 12)
 //!     .line_numbers(true)
-//!     .on_change(move |s| catatan.set(s.to_string()));
+//!     .on_change(move |s| notes.set(s.to_string()));
 //! ```
 //!
 //! ## It does not own a second editing engine — that is the whole point
@@ -497,14 +497,14 @@ pub fn text_area_in(fonts: &Fonts, theme: &Theme, value: impl Into<String>) -> T
         scrollbar: Scrollbar::default(),
         key: None,
     };
-    area.hitung_tinggi();
+    area.compute_height();
     area
 }
 
 impl TextArea {
     fn map(mut self, f: impl FnOnce(&mut TextArea)) -> Self {
         f(&mut self);
-        self.hitung_tinggi();
+        self.compute_height();
         self
     }
 
@@ -513,14 +513,14 @@ impl TextArea {
     /// Rows are the unit the caller thinks in ("a four-line box"); the frame
     /// works in points, and the conversion depends on the typography token, so
     /// it belongs here and nowhere else.
-    fn hitung_tinggi(&mut self) {
-        let baris = self.body.style.line_height_px();
-        let sisip = self.body.padding.vertical();
+    fn compute_height(&mut self) {
+        let row = self.body.style.line_height_px();
+        let insert = self.body.padding.vertical();
         // Never below the HIG hit target, even for `rows(1)`: a control you
         // cannot reliably hit is not a control (`KOMPONEN.md` DoD).
-        self.frame.min_height = (baris * self.min_rows.max(1) as f32 + sisip).max(MIN_HIT_TARGET);
+        self.frame.min_height = (row * self.min_rows.max(1) as f32 + insert).max(MIN_HIT_TARGET);
         self.frame.max_height =
-            (baris * self.max_rows.max(self.min_rows) as f32 + sisip).max(self.frame.min_height);
+            (row * self.max_rows.max(self.min_rows) as f32 + insert).max(self.frame.min_height);
     }
 
     /// Identity key among its siblings (§2.5).
@@ -655,20 +655,20 @@ impl TextArea {
 
 impl From<TextArea> for View {
     fn from(a: TextArea) -> View {
-        let baris = a.body.style.line_height_px();
-        let isi: View = Builder::new(a.body).into();
+        let row = a.body.style.line_height_px();
+        let content: View = Builder::new(a.body).into();
         // **Riding `scroll_view`, not reimplementing it**: momentum, rubber
         // banding, the auto-hiding overlay scrollbar, and the working `SCROLL`
         // accessibility action all come from the Tier 1 widget. It is not
         // focusable here because the text body already is — one field, one Tab
         // stop.
-        let gulir = scroll_view_in(&a.theme, isi)
+        let scroll = scroll_view_in(&a.theme, content)
             .vertical()
             .scrollbar(a.scrollbar)
-            .line_height(baris)
+            .line_height(row)
             .focusable(false)
             .no_focus_ring();
-        let mut b = Builder::new(a.frame).child(View::from(gulir));
+        let mut b = Builder::new(a.frame).child(View::from(scroll));
         if let Some(key) = a.key {
             b = b.key(key);
         }
@@ -682,28 +682,28 @@ impl From<TextArea> for View {
 
 /// Every [`TextAreaBody`] in `tree`, in tree order.
 pub fn bodies(tree: &RenderTree) -> Vec<NodeId> {
-    kumpulkan::<TextAreaBody>(tree)
+    collect::<TextAreaBody>(tree)
 }
 
 /// Every [`TextAreaFrame`] in `tree`, in tree order.
 pub fn frames(tree: &RenderTree) -> Vec<NodeId> {
-    kumpulkan::<TextAreaFrame>(tree)
+    collect::<TextAreaFrame>(tree)
 }
 
-fn kumpulkan<N: RenderNode>(tree: &RenderTree) -> Vec<NodeId> {
-    fn jelajah<N: RenderNode>(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+fn collect<N: RenderNode>(tree: &RenderTree) -> Vec<NodeId> {
+    fn explore<N: RenderNode>(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if tree.node_ref::<N>(id).is_some() {
             out.push(id);
         }
-        for anak in tree.children(id) {
-            jelajah::<N>(tree, *anak, out);
+        for child in tree.children(id) {
+            explore::<N>(tree, *child, out);
         }
     }
     let mut out = Vec::new();
     // Depth-first in **child order**: two areas on a page come back in the
     // order they are read and Tabbed through, not in the order a stack happens
     // to pop them.
-    jelajah::<N>(tree, tree.root(), &mut out);
+    explore::<N>(tree, tree.root(), &mut out);
     out
 }
 
@@ -734,11 +734,11 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
         let Some(link) = tree.node_ref::<TextAreaBody>(id).map(|b| b.link().clone()) else {
             continue;
         };
-        let bingkai = frame_of(tree, id);
+        let frame_box = frame_of(tree, id);
 
         if link.take_relayout() {
             tree.mark_needs_layout(id);
-            if let Some(f) = bingkai {
+            if let Some(f) = frame_box {
                 tree.mark_needs_layout(f);
             }
             // The caret reveal waits for the next frame, by which time the
@@ -754,7 +754,7 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
             continue;
         }
         link.clear_reveal();
-        let Some(wadah) = scroll_view::enclosing(tree, id) else {
+        let Some(container) = scroll_view::enclosing(tree, id) else {
             continue;
         };
         // The **current** caret rectangle, not one recorded a keystroke ago:
@@ -762,11 +762,11 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
         let Some(caret) = tree.node_ref::<TextAreaBody>(id).map(|b| b.caret_rect()) else {
             continue;
         };
-        let berubah = tree
-            .node_mut_ref::<ScrollView>(wadah)
+        let changed = tree
+            .node_mut_ref::<ScrollView>(container)
             .is_some_and(|s| s.reveal(caret.origin.y, caret.size.height, REVEAL_PADDING));
-        if berubah {
-            tree.mark_needs_layout(wadah);
+        if changed {
+            tree.mark_needs_layout(container);
             dirty |= Dirty::LAYOUT | Dirty::PAINT | Dirty::ANIMATION;
         }
     }
@@ -794,17 +794,17 @@ fn frame_of(tree: &RenderTree, body: NodeId) -> Option<NodeId> {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = sync(tree);
     for id in frames(tree) {
-        let hasil = tree
+        let result = tree
             .node_mut_ref::<TextAreaFrame>(id)
             .map(|f| (f.advance(tick), f.is_animating()));
-        if let Some((bergeser, bergerak)) = hasil {
-            if bergeser {
+        if let Some((shifted, moving)) = result {
+            if shifted {
                 // Only pixels: the frame's height comes from the content, and
                 // hovering does not change the content.
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
         }
@@ -842,14 +842,14 @@ pub fn apply_access_action(tree: &mut RenderTree, request: &AccessActionRequest)
     if request.action != AccessAction::SetValue {
         return false;
     }
-    let Some(nilai) = request.value.clone() else {
+    let Some(value) = request.value.clone() else {
         return false;
     };
-    let berubah = tree
+    let changed = tree
         .node_mut_ref::<TextAreaBody>(request.target)
-        .is_some_and(|b| b.setel_nilai_bantu(&nilai));
-    if berubah {
+        .is_some_and(|b| b.set_assistive_value(&value));
+    if changed {
         tree.mark_needs_layout(request.target);
     }
-    berubah
+    changed
 }

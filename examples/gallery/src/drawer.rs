@@ -21,76 +21,76 @@ use silka_theme::Theme;
 use silka_widgets::overlay::Side;
 use silka_widgets::{button, button_variant, divider, drawer, overlay_layer, text, ButtonVariant};
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Drawer";
+pub const TITLE: &str = "Drawer";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "A full-height panel that slides in from one edge \
+pub const CAPTION: &str = "A full-height panel that slides in from one edge \
     of the window. What separates it from a sidebar is the third column of its \
     table: a sidebar is part of the page and opening it is a layout animation; \
     a drawer floats above the page and opening it is an overlay transition.";
 
 /// The button that opens the modal navigation drawer.
-pub const BUKA_NAV: &str = "Navigation (modal)";
+pub const OPEN_NAV: &str = "Navigation (modal)";
 /// The button that opens the non-modal inspector.
-pub const BUKA_INSPEKTUR: &str = "Inspector (non-modal)";
+pub const OPEN_INSPECTOR: &str = "Inspector (non-modal)";
 
 /// The navigation drawer's a11y name.
-pub const NAMA_NAV: &str = "Navigation";
+pub const NAV_NAME: &str = "Navigation";
 /// The inspector's a11y name.
-pub const NAMA_INSPEKTUR: &str = "Inspector";
+pub const INSPECTOR_NAME: &str = "Inspector";
 
 /// The rows inside the navigation drawer — also what a test clicks.
-pub const TUJUAN: [&str; 4] = ["Home", "Invoices", "Customers", "Settings"];
+pub const DESTINATION: [&str; 4] = ["Home", "Invoices", "Customers", "Settings"];
 
 /// The summary line's prefix, so a test can find it without matching the value.
-pub const AWALAN_TUJUAN: &str = "Last picked: ";
+pub const DESTINATION_PREFIX: &str = "Last picked: ";
 /// The value before anything is chosen.
-pub const BELUM_DIPILIH: &str = "none yet";
+pub const NOT_CHOSEN: &str = "none yet";
 
 /// Which drawer is out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Buka {
+enum Open {
     /// None.
     #[default]
-    Tidak,
+    No,
     /// The modal navigation drawer, from the reading-start edge.
     Nav,
     /// The non-modal inspector, from the reading-end edge.
-    Inspektur,
+    Inspector,
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
 
-    let buka = use_signal(|| Buka::Tidak);
-    let dipilih = use_signal(|| String::from(BELUM_DIPILIH));
+    let open = use_signal(|| Open::No);
+    let picked = use_signal(|| String::from(NOT_CHOSEN));
 
-    let isi = kepala::halaman(
+    let content = header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
-        [kepala::spesimen(
+        TITLE,
+        CAPTION,
+        [header::specimen(
             &t,
             "Two edges, two contracts",
             [
                 View::from(
                     row([
-                        View::from(button(BUKA_NAV).on_press(move || buka.set(Buka::Nav))),
+                        View::from(button(OPEN_NAV).on_press(move || open.set(Open::Nav))),
                         View::from(
-                            button_variant(BUKA_INSPEKTUR, ButtonVariant::Secondary)
-                                .on_press(move || buka.set(Buka::Inspektur)),
+                            button_variant(OPEN_INSPECTOR, ButtonVariant::Secondary)
+                                .on_press(move || open.set(Open::Inspector)),
                         ),
                     ])
                     .spacing(t.space(3.0))
                     .cross(CrossAlign::Center),
                 ),
-                kepala::catatan(&t, format!("{AWALAN_TUJUAN}{}", dipilih.get())),
-                kepala::catatan(
+                header::notes(&t, format!("{DESTINATION_PREFIX}{}", picked.get())),
+                header::notes(
                     &t,
                     "While the inspector is open the buttons above still \
                      take a press: that is what non-modal means, and that is \
@@ -100,47 +100,47 @@ pub fn halaman(cx: &BuildCtx) -> View {
         )],
     );
 
-    overlay_layer(isi)
+    overlay_layer(content)
         .overlay(
-            drawer(daftar_tujuan(&t, buka, dipilih))
+            drawer(destination_list(&t, open, picked))
                 .key("drawer-nav")
-                .open(buka.get() == Buka::Nav)
+                .open(open.get() == Open::Nav)
                 .side(Side::Start)
-                .label(NAMA_NAV)
-                .on_dismiss(move || buka.set(Buka::Tidak)),
+                .label(NAV_NAME)
+                .on_dismiss(move || open.set(Open::No)),
         )
         .overlay(
-            drawer(panel_inspektur(&t, buka))
-                .key("drawer-inspektur")
-                .open(buka.get() == Buka::Inspektur)
+            drawer(inspector_panel(&t, open))
+                .key("drawer-inspector")
+                .open(open.get() == Open::Inspector)
                 .side(Side::End)
                 .modal(false)
-                .label(NAMA_INSPEKTUR)
-                .on_dismiss(move || buka.set(Buka::Tidak)),
+                .label(INSPECTOR_NAME)
+                .on_dismiss(move || open.set(Open::No)),
         )
         .into()
 }
 
 /// The navigation drawer's contents: a title, a rule, and four destinations.
-fn daftar_tujuan(t: &Theme, buka: Signal<Buka>, dipilih: Signal<String>) -> View {
-    let mut anak = vec![
+fn destination_list(t: &Theme, open: Signal<Open>, picked: Signal<String>) -> View {
+    let mut child = vec![
         View::from(
-            text(NAMA_NAV)
+            text(NAV_NAME)
                 .size(t.typography.headline.size)
                 .color(t.color.label)
                 .single_line(),
         ),
         View::from(divider()),
     ];
-    anak.extend(TUJUAN.map(|nama| {
+    child.extend(DESTINATION.map(|name| {
         View::from(
-            button_variant(nama, ButtonVariant::Ghost).on_press(move || {
-                dipilih.set(nama.to_string());
-                buka.set(Buka::Tidak);
+            button_variant(name, ButtonVariant::Ghost).on_press(move || {
+                picked.set(name.to_string());
+                open.set(Open::No);
             }),
         )
     }));
-    column(anak)
+    column(child)
         .spacing(t.space(2.0))
         .cross(CrossAlign::Stretch)
         .main(MainAlign::Start)
@@ -150,22 +150,21 @@ fn daftar_tujuan(t: &Theme, buka: Signal<Buka>, dipilih: Signal<String>) -> View
 
 /// The inspector's contents — prose and a close button, because a non-modal
 /// panel still needs a way out that is not Esc.
-fn panel_inspektur(t: &Theme, buka: Signal<Buka>) -> View {
+fn inspector_panel(t: &Theme, open: Signal<Open>) -> View {
     column([
         View::from(
-            text(NAMA_INSPEKTUR)
+            text(INSPECTOR_NAME)
                 .size(t.typography.headline.size)
                 .color(t.color.label)
                 .single_line(),
         ),
         View::from(divider()),
-        kepala::catatan(
+        header::notes(
             t,
             "There is no scrim here, and the page behind stays alive.",
         ),
         View::from(
-            button_variant("Close", ButtonVariant::Secondary)
-                .on_press(move || buka.set(Buka::Tidak)),
+            button_variant("Close", ButtonVariant::Secondary).on_press(move || open.set(Open::No)),
         ),
     ])
     .spacing(t.space(3.0))
@@ -189,181 +188,184 @@ mod tests {
     const VIEWPORT: Size = Size::new(1000.0, 720.0);
     const FRAME: Duration = Duration::from_millis(16);
 
-    struct Uji {
+    struct Test {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Uji {
-        fn baru(theme: Theme) -> Self {
-            let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
-            let mut uji = Self {
+    impl Test {
+        fn new(theme: Theme) -> Self {
+            let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
+            let mut test = Self {
                 ui,
-                jam: Instant::now(),
+                clock: Instant::now(),
             };
-            uji.diam();
-            uji
+            test.idle();
+            test
         }
 
         fn frame(&mut self) {
-            self.jam += FRAME;
-            self.ui.animate_at(self.jam, crate::shell::maju);
+            self.clock += FRAME;
+            self.ui.animate_at(self.clock, crate::shell::forward);
             self.ui.frame();
         }
 
-        fn diam(&mut self) {
+        fn idle(&mut self) {
             let mut n = 0;
             while !self.ui.is_idle() {
                 self.frame();
                 n += 1;
-                assert!(n < 600, "halaman tidak pernah diam");
+                assert!(n < 600, "the page never goes idle");
             }
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.ui.access_tree();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.ui.access_tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
-        fn ada(&self, label: &str) -> bool {
+        fn exists(&self, label: &str) -> bool {
             self.ui.access_tree().find_label(label).is_some()
         }
 
-        fn klik(&mut self, titik: Point) {
+        fn click(&mut self, point: Point) {
             for e in [
-                PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-                PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+                PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+                PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                     .button(PointerButton::Primary),
-                PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+                PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                     .button(PointerButton::Primary),
             ] {
                 self.ui.dispatch(&Event::Pointer(e));
             }
-            self.diam();
+            self.idle();
         }
 
-        fn tombol(&mut self, label: &str) {
-            let p = self.kotak(label).center();
-            self.klik(p);
+        fn button(&mut self, label: &str) {
+            let p = self.bounds(label).center();
+            self.click(p);
         }
 
-        fn dipilih(&self) -> String {
-            let pohon = self.ui.access_tree();
-            pohon
-                .entries()
+        fn picked(&self) -> String {
+            let tree = self.ui.access_tree();
+            tree.entries()
                 .iter()
                 .filter_map(|e| e.node.label.clone())
-                .find(|l| l.starts_with(AWALAN_TUJUAN))
-                .unwrap_or_else(|| panic!("baris pilihan hilang:\n{}", pohon.dump()))
+                .find(|l| l.starts_with(DESTINATION_PREFIX))
+                .unwrap_or_else(|| panic!("the selection row is missing:\n{}", tree.dump()))
         }
 
         /// The panel a drawer actually drew, as opposed to the entry that
         /// spans the whole layer.
-        fn panel(&self, nama: &str) -> Rect {
-            let pohon = self.ui.access_tree();
-            let entri = pohon
-                .find_label(nama)
-                .unwrap_or_else(|| panic!("{nama} tidak terbuka:\n{}", pohon.dump()));
-            let dalam = *entri.children.first().expect("panel kosong");
-            pohon.get(dalam).expect("panel tergambar").bounds
+        fn panel(&self, name: &str) -> Rect {
+            let tree = self.ui.access_tree();
+            let entry = tree
+                .find_label(name)
+                .unwrap_or_else(|| panic!("{name} did not open:\n{}", tree.dump()));
+            let inner = *entry.children.first().expect("the panel is empty");
+            tree.get(inner).expect("the panel is drawn").bounds
         }
     }
 
     #[test]
-    fn halaman_dimulai_tertutup() {
-        let uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        assert!(!uji.ada(NAMA_NAV));
-        assert!(uji.ada(BUKA_NAV));
-        assert!(uji.dipilih().ends_with(BELUM_DIPILIH));
+    fn page_starts_closed() {
+        let test = Test::new(Theme::cupertino(Appearance::Dark));
+        assert!(!test.exists(NAV_NAME));
+        assert!(test.exists(OPEN_NAV));
+        assert!(test.picked().ends_with(NOT_CHOSEN));
     }
 
     #[test]
-    fn drawer_modal_menempel_tepi_awal_dan_setinggi_layar() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        uji.tombol(BUKA_NAV);
+    fn the_modal_drawer_sits_on_the_leading_edge_at_full_screen_height() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        test.button(OPEN_NAV);
 
-        let pohon = uji.ui.access_tree();
+        let tree = test.ui.access_tree();
         assert_eq!(
-            pohon.find_label(NAMA_NAV).expect("drawer").node.role,
+            tree.find_label(NAV_NAME).expect("drawer").node.role,
             AccessRole::Dialog,
-            "drawer modal harus mengaku dialog"
+            "a modal drawer must identify itself as a dialog"
         );
         assert!(
-            pohon.find_label(BUKA_NAV).is_none(),
-            "halaman di belakang drawer modal masih dibacakan"
+            tree.find_label(OPEN_NAV).is_none(),
+            "the page behind the modal drawer is still announced"
         );
 
-        let panel = uji.panel(NAMA_NAV);
-        assert!(panel.min_x() <= 0.5, "panel {panel:?} tidak menempel kiri");
+        let panel = test.panel(NAV_NAME);
+        assert!(
+            panel.min_x() <= 0.5,
+            "panel {panel:?} does not touch the left edge"
+        );
         assert!(
             panel.min_y() <= 0.5 && panel.max_y() >= VIEWPORT.height - 0.5,
-            "panel {panel:?} tidak mengambil seluruh sumbu silang — scrim akan \
-             bocor di atas dan di bawahnya"
+            "panel {panel:?} does not take the whole cross axis — the scrim would \
+             leak above and below it"
         );
         assert!(
             panel.size.width < VIEWPORT.width,
-            "panel selebar jendela bukan drawer, itu halaman lain"
+            "a panel as wide as the window is not a drawer, it is another page"
         );
     }
 
     #[test]
-    fn memilih_tujuan_menulis_halaman_lalu_menutup() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        uji.tombol(BUKA_NAV);
-        uji.tombol(TUJUAN[1]);
+    fn choosing_a_destination_writes_the_page_and_then_closes() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        test.button(OPEN_NAV);
+        test.button(DESTINATION[1]);
 
-        assert!(uji.dipilih().ends_with(TUJUAN[1]));
-        assert!(!uji.ada(NAMA_NAV), "drawer tidak menutup setelah dipilih");
-        assert!(uji.ada(BUKA_NAV), "halaman tidak hidup lagi");
+        assert!(test.picked().ends_with(DESTINATION[1]));
+        assert!(
+            !test.exists(NAV_NAME),
+            "the drawer did not close after a choice"
+        );
+        assert!(test.exists(OPEN_NAV), "the page did not come back to life");
     }
 
     #[test]
-    fn inspektur_non_modal_membiarkan_halaman_hidup() {
-        let mut uji = Uji::baru(Theme::tailwind(Appearance::Dark));
-        uji.tombol(BUKA_INSPEKTUR);
+    fn the_non_modal_inspector_leaves_the_page_alive() {
+        let mut test = Test::new(Theme::tailwind(Appearance::Dark));
+        test.button(OPEN_INSPECTOR);
 
-        let pohon = uji.ui.access_tree();
+        let tree = test.ui.access_tree();
         assert_eq!(
-            pohon
-                .find_label(NAMA_INSPEKTUR)
-                .expect("inspektur")
+            tree.find_label(INSPECTOR_NAME)
+                .expect("inspector")
                 .node
                 .role,
             AccessRole::Group,
-            "panel non-modal yang mengaku dialog mengumumkan jebakan yang \
-             tidak ada"
+            "a non-modal panel that claims to be a dialog announces a trap that \
+             does not exist"
         );
         assert!(
-            pohon.find_label(BUKA_NAV).is_some(),
-            "halaman ikut bungkam padahal panelnya non-modal"
+            tree.find_label(OPEN_NAV).is_some(),
+            "the page went silent although its panel is non-modal"
         );
 
         // It hangs off the reading-end edge, which in an LTR document is the
         // right-hand one.
-        let panel = uji.panel(NAMA_INSPEKTUR);
+        let panel = test.panel(INSPECTOR_NAME);
         assert!(
             panel.max_x() >= VIEWPORT.width - 0.5,
-            "panel {panel:?} tidak menempel tepi akhir"
+            "panel {panel:?} does not touch the trailing edge"
         );
 
         // …and the page behind it really is still clickable.
-        uji.tombol("Close");
-        assert!(!uji.ada(NAMA_INSPEKTUR));
+        test.button("Close");
+        assert!(!test.exists(INSPECTOR_NAME));
     }
 
     #[test]
-    fn halaman_terbangun_di_kedua_preset() {
+    fn the_page_builds_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let uji = Uji::baru(t);
-                assert_eq!(uji.ui.scene().clear_color(), t.color.background);
+                let test = Test::new(t);
+                assert_eq!(test.ui.scene().clear_color(), t.color.background);
                 assert!(
-                    !uji.ui.scene().is_empty(),
-                    "{preset:?}/{appearance:?}: kosong"
+                    !test.ui.scene().is_empty(),
+                    "{preset:?}/{appearance:?}: empty"
                 );
             }
         }

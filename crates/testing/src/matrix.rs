@@ -132,7 +132,7 @@ impl Case {
 /// ```should_panic
 /// use silka_testing::for_each_case;
 ///
-/// // Panics with "kasus tailwind-light: …", not with an anonymous assertion.
+/// // Panics with "case tailwind-light: …", not with an anonymous assertion.
 /// for_each_case(|case| {
 ///     assert!(case.slug() != "tailwind-light", "radius token drifted");
 /// });
@@ -146,8 +146,8 @@ pub fn for_each_case(mut f: impl FnMut(Case)) {
                 .downcast_ref::<String>()
                 .cloned()
                 .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()))
-                .unwrap_or_else(|| "panik tanpa pesan".to_string());
-            panic!("kasus {slug}: {message}");
+                .unwrap_or_else(|| "panic without a message".to_string());
+            panic!("case {slug}: {message}");
         }
     }
 }
@@ -157,16 +157,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn matriks_menutup_setiap_preset_kali_appearance() {
+    fn the_matrix_covers_every_preset_times_appearance() {
         assert_eq!(Case::ALL.len(), Preset::ALL.len() * 2);
         let mut slug: Vec<String> = Case::ALL.iter().map(|c| c.slug()).collect();
         slug.sort();
         slug.dedup();
-        assert_eq!(slug.len(), 4, "setiap kasus harus punya nama unik");
+        assert_eq!(slug.len(), 4, "every case must have a unique name");
     }
 
     #[test]
-    fn tema_kasus_membawa_preset_dan_appearance_yang_benar() {
+    fn the_case_theme_carries_the_right_preset_and_appearance() {
         for case in Case::ALL {
             let t = case.theme();
             assert_eq!(t.preset, case.preset);
@@ -175,23 +175,23 @@ mod tests {
     }
 
     #[test]
-    fn nama_golden_mengandung_kasus() {
-        let g = Case::new(Preset::Tailwind, Appearance::Dark).golden("tombol");
-        assert_eq!(g.name(), "tombol-tailwind-dark");
+    fn the_golden_name_contains_the_case() {
+        let g = Case::new(Preset::Tailwind, Appearance::Dark).golden("button");
+        assert_eq!(g.name(), "button-tailwind-dark");
     }
 
     #[test]
-    fn kegagalan_menyebut_kasus_mana_yang_pecah() {
-        let hasil = std::panic::catch_unwind(|| {
+    fn a_failure_names_the_case_that_broke() {
+        let result = std::panic::catch_unwind(|| {
             for_each_case(|case| {
-                assert!(case.appearance != Appearance::Dark, "sengaja gagal");
+                assert!(case.appearance != Appearance::Dark, "fails on purpose");
             });
         });
-        let e = hasil.unwrap_err();
-        let pesan = e
+        let e = result.unwrap_err();
+        let message = e
             .downcast_ref::<String>()
             .cloned()
             .unwrap_or_else(|| "?".into());
-        assert!(pesan.contains("cupertino-dark"), "{pesan}");
+        assert!(message.contains("cupertino-dark"), "{message}");
     }
 }

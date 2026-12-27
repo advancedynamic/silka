@@ -12,7 +12,7 @@
 //!
 //! ```no_run
 //! # use silka_core::app::AppRuntime;
-//! # fn contoh(ui: &mut AppRuntime) {
+//! # fn example(ui: &mut AppRuntime) {
 //! // Once per frame, before `ui.frame()`:
 //! ui.animate(silka_widgets::advance);
 //! ui.frame();
@@ -39,16 +39,16 @@ use crate::switch::SwitchNode;
 use crate::text_field::TextFieldBox;
 
 /// Every node of the tree, in paint order (parent before child).
-fn semua(tree: &RenderTree) -> Vec<NodeId> {
+fn all(tree: &RenderTree) -> Vec<NodeId> {
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
-fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
     out.push(id);
-    for anak in tree.children(id) {
-        kumpulkan(tree, *anak, out);
+    for child in tree.children(id) {
+        collect(tree, *child, out);
     }
 }
 
@@ -158,21 +158,21 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     // by ↓ needs the field's rect, and only this frame's finished layout has
     // one.
     dirty |= crate::date_picker::sync(tree);
-    for id in semua(tree) {
+    for id in all(tree) {
         // Button: only pixels change, so no layout has to run again —
         // deliberately, because hovering a button must never make the page
         // recompute itself.
         // The `&mut` borrow of the node ends inside this `let`, not inside the
         // `if let`: that way `tree` is free to be used again in the body.
-        let tombol = tree
+        let button = tree
             .node_mut_ref::<ButtonBox>(id)
             .map(|b| (b.advance(tick), b.is_animating()));
-        if let Some((bergeser, bergerak)) = tombol {
-            if bergeser {
+        if let Some((shifted, moving)) = button {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
@@ -181,15 +181,15 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
         // Checkbox: background, border, check stroke, indeterminate dash,
         // press shrink, and focus ring. The box shrinks **into** itself, so no
         // neighbour ever moves — pixels only, just like the button.
-        let centang = tree
+        let check = tree
             .node_mut_ref::<CheckboxNode>(id)
             .map(|c| (c.advance(tick), c.is_animating()));
-        if let Some((bergeser, bergerak)) = centang {
-            if bergeser {
+        if let Some((shifted, moving)) = check {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
@@ -201,12 +201,12 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
         let radio = tree
             .node_mut_ref::<RadioNode>(id)
             .map(|r| (r.advance(tick), r.is_animating()));
-        if let Some((bergeser, bergerak)) = radio {
-            if bergeser {
+        if let Some((shifted, moving)) = radio {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
@@ -214,15 +214,15 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
 
         // Radio group: the focus ring **gliding** from option to option. The
         // options do not move, only the ring does, so this too is pixels only.
-        let grup = tree
+        let cluster = tree
             .node_mut_ref::<RadioGroupBox>(id)
             .map(|g| (g.advance(tick), g.is_animating()));
-        if let Some((bergeser, bergerak)) = grup {
-            if bergeser {
+        if let Some((shifted, moving)) = cluster {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
@@ -231,15 +231,15 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
         // Stepper: each half's background and the focus ring. Its width comes
         // from the number's *area*, not from the number, so a value changing
         // never makes the page relayout.
-        let langkah = tree
+        let step = tree
             .node_mut_ref::<StepperNode>(id)
             .map(|s| (s.advance(tick), s.is_animating()));
-        if let Some((bergeser, bergerak)) = langkah {
-            if bergeser {
+        if let Some((shifted, moving)) = step {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
@@ -248,15 +248,15 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
         // Switch: thumb position, track color, press stretch, and focus ring.
         // The thumb moves **inside** its own track and the row width is set by
         // the label, so no neighbour moves — pixels only.
-        let sakelar = tree
+        let toggle = tree
             .node_mut_ref::<SwitchNode>(id)
             .map(|s| (s.advance(tick), s.is_animating()));
-        if let Some((bergeser, bergerak)) = sakelar {
-            if bergeser {
+        if let Some((shifted, moving)) = toggle {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
@@ -264,15 +264,15 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
 
         // Slider: the thumb moves and the fill color rises with it, but its
         // size never depends on the value — pixels only, just like the button.
-        let geser = tree
+        let drag = tree
             .node_mut_ref::<Slider>(id)
             .map(|s| (s.advance(tick), s.is_animating()));
-        if let Some((bergeser, bergerak)) = geser {
-            if bergeser {
+        if let Some((shifted, moving)) = drag {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
@@ -281,15 +281,15 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
         // Text field: hover and focus ring. Its size never depends on its
         // contents (the width comes from the constraints), so typing never
         // triggers a page relayout either.
-        let kolom = tree
+        let column = tree
             .node_mut_ref::<TextFieldBox>(id)
             .map(|k| (k.advance(tick), k.is_animating()));
-        if let Some((berubah, bergerak)) = kolom {
-            if berubah {
+        if let Some((changed, moving)) = column {
+            if changed {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
@@ -297,10 +297,10 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
 
         // Select trigger: background, focus ring, and the pointing triangle
         // that flips as the popup opens and closes. All inside its own box.
-        let pemicu = tree
+        let trigger = tree
             .node_mut_ref::<SelectTrigger>(id)
             .map(|s| (s.advance(tick), s.is_animating()));
-        if let Some((bergeser, bergerak)) = pemicu {
+        if let Some((shifted, moving)) = trigger {
             // A popup asked for since the last frame: only the tree can say
             // where the trigger is inside its overlay layer.
             if tree
@@ -308,31 +308,31 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
                 .is_some_and(SelectTrigger::take_pending_anchor)
             {
                 let anchor =
-                    crate::overlay::drawn_part(tree, id, crate::menu::rect_lokal(tree, id));
+                    crate::overlay::drawn_part(tree, id, crate::menu::local_rect(tree, id));
                 if let Some(s) = tree.node_mut_ref::<SelectTrigger>(id) {
                     s.send_anchor(anchor);
                 }
             }
-            if bergeser {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
         }
 
         // Select option row: only its background moves.
-        let baris = tree
+        let row = tree
             .node_mut_ref::<SelectOption>(id)
             .map(|o| (o.advance(tick), o.is_animating()));
-        if let Some((bergeser, bergerak)) = baris {
-            if bergeser {
+        if let Some((shifted, moving)) = row {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
@@ -343,12 +343,12 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
         let panel = tree
             .node_mut_ref::<OverlayEntry>(id)
             .map(|o| (o.advance(tick), o.is_animating()));
-        if let Some((pindah, bergerak)) = panel {
-            if pindah {
+        if let Some((relocate, moving)) = panel {
+            if relocate {
                 tree.mark_needs_layout(id);
                 dirty |= Dirty::LAYOUT | Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
         }
@@ -405,7 +405,7 @@ pub fn is_animating(tree: &RenderTree) -> bool {
     {
         return true;
     }
-    semua(tree).into_iter().any(|id| {
+    all(tree).into_iter().any(|id| {
         tree.node_ref::<ButtonBox>(id)
             .is_some_and(ButtonBox::is_animating)
             || tree
@@ -487,16 +487,16 @@ pub fn settle(tree: &mut RenderTree) {
     // already settled above — but its sync seam still has to run so a queued
     // toolbar command is served before a snapshot is taken.
     crate::wysiwyg::sync(tree);
-    for id in semua(tree) {
-        let tombol = tree.node_mut_ref::<ButtonBox>(id).map(ButtonBox::settle);
-        if tombol.is_some() {
+    for id in all(tree) {
+        let button = tree.node_mut_ref::<ButtonBox>(id).map(ButtonBox::settle);
+        if button.is_some() {
             tree.mark_needs_paint(id);
             continue;
         }
-        let centang = tree
+        let check = tree
             .node_mut_ref::<CheckboxNode>(id)
             .map(CheckboxNode::settle);
-        if centang.is_some() {
+        if check.is_some() {
             tree.mark_needs_paint(id);
             continue;
         }
@@ -505,48 +505,48 @@ pub fn settle(tree: &mut RenderTree) {
             tree.mark_needs_paint(id);
             continue;
         }
-        let grup = tree
+        let cluster = tree
             .node_mut_ref::<RadioGroupBox>(id)
             .map(RadioGroupBox::settle);
-        if grup.is_some() {
+        if cluster.is_some() {
             tree.mark_needs_paint(id);
             continue;
         }
-        let langkah = tree
+        let step = tree
             .node_mut_ref::<StepperNode>(id)
             .map(StepperNode::settle);
-        if langkah.is_some() {
+        if step.is_some() {
             tree.mark_needs_paint(id);
             continue;
         }
-        let sakelar = tree.node_mut_ref::<SwitchNode>(id).map(SwitchNode::settle);
-        if sakelar.is_some() {
+        let toggle = tree.node_mut_ref::<SwitchNode>(id).map(SwitchNode::settle);
+        if toggle.is_some() {
             tree.mark_needs_paint(id);
             continue;
         }
-        let geser = tree.node_mut_ref::<Slider>(id).map(Slider::settle);
-        if geser.is_some() {
+        let drag = tree.node_mut_ref::<Slider>(id).map(Slider::settle);
+        if drag.is_some() {
             tree.mark_needs_paint(id);
             continue;
         }
-        let kolom = tree
+        let column = tree
             .node_mut_ref::<TextFieldBox>(id)
             .map(TextFieldBox::settle);
-        if kolom.is_some() {
+        if column.is_some() {
             tree.mark_needs_paint(id);
             continue;
         }
-        let pemicu = tree
+        let trigger = tree
             .node_mut_ref::<SelectTrigger>(id)
             .map(SelectTrigger::settle);
-        if pemicu.is_some() {
+        if trigger.is_some() {
             tree.mark_needs_paint(id);
             continue;
         }
-        let baris = tree
+        let row = tree
             .node_mut_ref::<SelectOption>(id)
             .map(SelectOption::settle);
-        if baris.is_some() {
+        if row.is_some() {
             tree.mark_needs_paint(id);
             continue;
         }

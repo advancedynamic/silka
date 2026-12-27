@@ -972,7 +972,7 @@ mod tests {
     }
 
     #[test]
-    fn efek_bawaan_adalah_copy_yang_tidak_merusak() {
+    fn the_default_effect_is_a_nondestructive_copy() {
         // A source that accidentally permitted a move would have its data
         // deleted by a drop it never meant to allow.
         assert_eq!(drag().allowed(), DragEffects::COPY);
@@ -980,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_pilihan_efek_selalu_yang_paling_aman_dulu() {
+    fn effect_choice_always_puts_the_safest_first() {
         assert_eq!(DragEffects::ALL.preferred(), Some(DragEffect::Copy));
         assert_eq!(
             DragEffects::MOVE.union(DragEffects::LINK).preferred(),
@@ -991,14 +991,14 @@ mod tests {
     }
 
     #[test]
-    fn hanya_move_yang_mewajibkan_sumber_menghapus() {
+    fn only_move_requires_the_source_to_delete() {
         assert!(DragEffect::Move.source_must_remove());
         assert!(!DragEffect::Copy.source_must_remove());
         assert!(!DragEffect::Link.source_must_remove());
     }
 
     #[test]
-    fn modifier_macos_dan_windows_memang_berbeda() {
+    fn macos_and_windows_modifiers_really_differ() {
         let all = DragEffects::ALL;
         // ⌥ copies on macOS; the same key means nothing on Windows.
         assert_eq!(
@@ -1034,7 +1034,7 @@ mod tests {
     }
 
     #[test]
-    fn modifier_yang_meminta_efek_terlarang_tidak_membatalkan_drag() {
+    fn a_modifier_asking_for_a_forbidden_effect_keeps_the_drag() {
         // The OS itself falls back rather than cancelling, and a drag that
         // died because a user leaned on Ctrl would be baffling.
         let copy_only = DragEffects::COPY;
@@ -1050,7 +1050,7 @@ mod tests {
     }
 
     #[test]
-    fn setiap_item_punya_nama_di_tiga_platform() {
+    fn every_item_has_a_name_on_three_platforms() {
         let items = [
             DragItem::text("x"),
             DragItem::html("<b>x</b>", "x"),
@@ -1065,7 +1065,7 @@ mod tests {
     }
 
     #[test]
-    fn tipe_kustom_memakai_nama_yang_sama_di_mana_mana() {
+    fn a_custom_type_uses_the_same_name_everywhere() {
         // The whole point of a reverse-DNS name: an application dragging its
         // own document type between its own windows writes the name once.
         let own = DragItem::custom("com.example.card", vec![9]);
@@ -1075,7 +1075,7 @@ mod tests {
     }
 
     #[test]
-    fn url_berkas_menyandikan_spasi_dan_membalik_pemisah_windows() {
+    fn file_url_encodes_spaces_and_flips_windows_separators() {
         assert_eq!(
             file_url("/tmp/my report.pdf").as_deref(),
             Some("file:///tmp/my%20report.pdf")
@@ -1090,14 +1090,14 @@ mod tests {
     }
 
     #[test]
-    fn url_berkas_tidak_menyandikan_karakter_yang_sah() {
+    fn file_url_does_not_encode_legal_characters() {
         let url = file_url("/a-b_c.d~e/f").expect("ascii path");
         assert_eq!(url, "file:///a-b_c.d~e/f");
         assert!(!url.contains('%'));
     }
 
     #[test]
-    fn hotspot_selalu_di_dalam_gambar() {
+    fn the_hotspot_is_always_inside_the_image() {
         let size = Size::new(64.0, 32.0);
         assert_eq!(
             clamp_hotspot(Point::new(-10.0, 900.0), size),
@@ -1110,7 +1110,7 @@ mod tests {
     }
 
     #[test]
-    fn preview_dibagi_scale_supaya_retina_tidak_dobel() {
+    fn preview_is_divided_by_scale_so_retina_is_not_doubled() {
         // 64 physical pixels at 2× is 32 logical points, not 64.
         let img = RgbaImage::solid(64, 32, [1, 2, 3, 4]).expect("valid size");
         let p = DragPreview::centered(img, 2.0);
@@ -1120,14 +1120,14 @@ mod tests {
     }
 
     #[test]
-    fn scale_tidak_masuk_akal_dianggap_satu() {
+    fn a_nonsensical_scale_is_treated_as_one() {
         let img = RgbaImage::solid(4, 4, [0, 0, 0, 255]).expect("valid size");
         assert_eq!(DragPreview::centered(img.clone(), 0.0).scale(), 1);
         assert_eq!(DragPreview::centered(img, f32::NAN).scale(), 1);
     }
 
     #[test]
-    fn bingkai_preview_menggantung_pada_hotspot() {
+    fn the_preview_frame_hangs_from_the_hotspot() {
         let frame = preview_frame(
             Size::new(64.0, 24.0),
             Point::new(8.0, 12.0),
@@ -1140,7 +1140,7 @@ mod tests {
     }
 
     #[test]
-    fn drag_kosong_ditolak_sebelum_menyentuh_os() {
+    fn an_empty_drag_is_rejected_before_touching_the_os() {
         assert_eq!(drag().check(), Err(DragError::NoItems));
         assert_eq!(drag().text("").check(), Err(DragError::EmptyItem));
         assert_eq!(
@@ -1151,7 +1151,7 @@ mod tests {
     }
 
     #[test]
-    fn deskripsi_lengkap_bisa_diperiksa_tanpa_window() {
+    fn a_full_description_can_be_checked_without_a_window() {
         let source = drag()
             .file("/tmp/report.pdf")
             .text("report.pdf")
@@ -1164,21 +1164,21 @@ mod tests {
     }
 
     #[test]
-    fn callback_selesai_diambil_sekali_saja() {
+    fn the_completion_callback_is_taken_only_once() {
         let mut source = drag().text("x").on_finish(|_| {});
         assert!(source.take_on_finish().is_some());
         assert!(source.take_on_finish().is_none());
     }
 
     #[test]
-    fn galat_membawa_penjelasan_yang_bisa_dibaca() {
+    fn errors_carry_a_readable_explanation() {
         assert!(DragError::NoPreview.to_string().contains("invisible"));
         let e = DragError::Unsupported("no serial".into());
         assert!(e.to_string().contains("no serial"));
     }
 
     #[test]
-    fn dukungan_platform_bisa_ditanya_tanpa_window() {
+    fn platform_support_can_be_queried_without_a_window() {
         // An application hides its "drag me" affordance where this is false.
         assert_eq!(is_supported(), cfg!(target_os = "macos"));
     }

@@ -457,23 +457,23 @@ impl ScrollView {
     /// A retarget, not a new animation: calling it mid-scroll bends the motion
     /// while carrying its velocity along (§3.5). True if the target changed.
     pub fn scroll_to(&mut self, offset: f32) -> bool {
-        let tujuan = physics::clamp_scroll(offset, self.max_scroll());
-        if self.offset.target() == tujuan && !self.is_overscrolled() {
+        let destination = physics::clamp_scroll(offset, self.max_scroll());
+        if self.offset.target() == destination && !self.is_overscrolled() {
             return false;
         }
         self.offset.set_spring(self.travel);
-        self.offset.set_target(tujuan);
+        self.offset.set_target(destination);
         self.show_bar();
         true
     }
 
     /// Jump to `offset` instantly (restoring state, switching pages).
     pub fn jump_to(&mut self, offset: f32) -> bool {
-        let tujuan = physics::clamp_scroll(offset, self.max_scroll());
-        if self.offset.position() == tujuan && !self.offset.is_animating() {
+        let destination = physics::clamp_scroll(offset, self.max_scroll());
+        if self.offset.position() == destination && !self.offset.is_animating() {
             return false;
         }
-        self.offset.jump_to(tujuan);
+        self.offset.jump_to(destination);
         true
     }
 
@@ -485,9 +485,9 @@ impl ScrollView {
     /// Scroll until the range `[start, start + extent]` **in content
     /// coordinates** is fully visible.
     pub fn reveal(&mut self, start: f32, extent: f32, padding: f32) -> bool {
-        let tujuan =
+        let destination =
             physics::scroll_to_reveal(self.offset.target(), self.extent(), start, extent, padding);
-        self.scroll_to(tujuan)
+        self.scroll_to(destination)
     }
 
     /// Show the scrollbar and restart the auto-hide countdown.
@@ -511,7 +511,7 @@ impl ScrollView {
     /// has faded out nothing asks for anything anymore — no timer ticking in
     /// the background (§3.5).
     pub fn advance(&mut self, tick: &Tick) -> Advanced {
-        let sebelum = (
+        let before = (
             self.offset.position(),
             self.fade.position(),
             self.expand.position(),
@@ -537,8 +537,8 @@ impl ScrollView {
         }
 
         Advanced {
-            moved: self.offset.position() != sebelum.0,
-            repainted: self.fade.position() != sebelum.1 || self.expand.position() != sebelum.2,
+            moved: self.offset.position() != before.0,
+            repainted: self.fade.position() != before.1 || self.expand.position() != before.2,
         }
     }
 
@@ -554,10 +554,10 @@ impl ScrollView {
     /// The scrollbar's **hit** rect in local coordinates.
     fn bar_region(&self) -> Rect {
         let s = self.viewport;
-        let tebal = self.bar.hit_width();
+        let thickness = self.bar.hit_width();
         match self.axis {
             Axis::Vertical => {
-                let w = tebal.min(s.width);
+                let w = thickness.min(s.width);
                 // The vertical bar changes sides with the reading direction; the
                 // horizontal one keeps its edge, because "bottom" is not
                 // mirrored by RTL.
@@ -569,7 +569,7 @@ impl ScrollView {
                 Rect::new(x, 0.0, w, s.height)
             }
             Axis::Horizontal => {
-                let h = tebal.min(s.height);
+                let h = thickness.min(s.height);
                 Rect::new(0.0, s.height - h, s.width, h)
             }
         }
@@ -578,32 +578,32 @@ impl ScrollView {
     /// The scrollbar track rect, drawn only while the scrollbar is widened.
     fn bar_track_rect(&self) -> Rect {
         let s = self.viewport;
-        let tebal = self.bar.thickness_at(self.expand.position()) + self.bar.margin * 2.0;
+        let thickness = self.bar.thickness_at(self.expand.position()) + self.bar.margin * 2.0;
         match self.axis {
             Axis::Vertical => {
                 let x = if self.direction.is_rtl() {
                     0.0
                 } else {
-                    (s.width - tebal).max(0.0)
+                    (s.width - thickness).max(0.0)
                 };
-                Rect::new(x, 0.0, tebal, s.height)
+                Rect::new(x, 0.0, thickness, s.height)
             }
-            Axis::Horizontal => Rect::new(0.0, (s.height - tebal).max(0.0), s.width, tebal),
+            Axis::Horizontal => Rect::new(0.0, (s.height - thickness).max(0.0), s.width, thickness),
         }
     }
 
     /// The thumb's **paint** rect in local coordinates.
     fn thumb_rect(&self, t: Thumb) -> Rect {
         let s = self.viewport;
-        let tebal = self.bar.thickness_at(self.expand.position());
+        let thickness = self.bar.thickness_at(self.expand.position());
         match self.axis {
             Axis::Vertical => {
                 let x = if self.direction.is_rtl() {
                     self.bar.margin
                 } else {
-                    (s.width - self.bar.margin - tebal).max(0.0)
+                    (s.width - self.bar.margin - thickness).max(0.0)
                 };
-                Rect::new(x, t.offset, tebal, t.length)
+                Rect::new(x, t.offset, thickness, t.length)
             }
             Axis::Horizontal => {
                 // The thumb's offset counts from the leading edge, which is on
@@ -616,9 +616,9 @@ impl ScrollView {
                 };
                 Rect::new(
                     x,
-                    (s.height - self.bar.margin - tebal).max(0.0),
+                    (s.height - self.bar.margin - thickness).max(0.0),
                     t.length,
-                    tebal,
+                    thickness,
                 )
             }
         }
@@ -679,7 +679,7 @@ impl ScrollView {
     }
 
     fn handle_scroll(&mut self, ctx: &mut EventCtx<'_>, e: &silka_core::input::ScrollEvent) {
-        let gerak = self.main_delta(e.delta.to_points(self.line_height));
+        let motion = self.main_delta(e.delta.to_points(self.line_height));
         let max = self.max_scroll();
         let dt = e.time.saturating_sub(self.last_scroll.unwrap_or(e.time));
         self.last_scroll = Some(e.time);
@@ -694,48 +694,49 @@ impl ScrollView {
             ScrollPhase::Began | ScrollPhase::Changed => {
                 self.gesture = true;
                 self.coasting = false;
-                let posisi = self.offset.position();
-                let baru = if self.rubber_band {
-                    physics::apply_delta(posisi, gerak, max, self.extent(), RUBBER_BAND)
+                let position = self.offset.position();
+                let new = if self.rubber_band {
+                    physics::apply_delta(position, motion, max, self.extent(), RUBBER_BAND)
                 } else {
-                    physics::clamp_scroll(posisi + gerak, max)
+                    physics::clamp_scroll(position + motion, max)
                 };
-                if baru == posisi {
+                if new == position {
                     return;
                 }
                 // Fingers still down = direct manipulation, not animation: the
                 // content must sit exactly under the fingers.
-                self.offset.jump_to(baru);
+                self.offset.jump_to(new);
                 self.show_bar();
                 ctx.request_layout();
                 ctx.handled();
             }
             ScrollPhase::Momentum => {
-                let posisi = self.offset.position();
-                let simpangan = physics::overshoot(posisi, max);
-                if simpangan != 0.0 {
+                let position = self.offset.position();
+                let displacement = physics::overshoot(position, max);
+                if displacement != 0.0 {
                     self.coasting = false;
                     // The OS inertial tail has hit the edge: start the bounce
                     // back with the velocity inherited from it (§3.5 handoff).
                     self.offset.set_spring(self.travel);
-                    self.offset.set_target(physics::nearest_bound(posisi, max));
-                    self.offset.set_velocity(physics::velocity_from(gerak, dt));
+                    self.offset
+                        .set_target(physics::nearest_bound(position, max));
+                    self.offset.set_velocity(physics::velocity_from(motion, dt));
                     self.show_bar();
                     ctx.request_animation();
                     ctx.request_layout();
                     ctx.handled();
                     return;
                 }
-                let baru = if self.rubber_band {
-                    physics::apply_delta(posisi, gerak, max, self.extent(), RUBBER_BAND)
+                let new = if self.rubber_band {
+                    physics::apply_delta(position, motion, max, self.extent(), RUBBER_BAND)
                 } else {
-                    physics::clamp_scroll(posisi + gerak, max)
+                    physics::clamp_scroll(position + motion, max)
                 };
-                if baru == posisi {
+                if new == position {
                     return;
                 }
-                self.offset.jump_to(baru);
-                self.coasting = physics::overshoot(baru, max) != 0.0;
+                self.offset.jump_to(new);
+                self.coasting = physics::overshoot(new, max) != 0.0;
                 self.show_bar();
                 ctx.request_layout();
                 ctx.handled();
@@ -759,14 +760,14 @@ impl ScrollView {
             _ => {
                 // The mouse wheel is discrete and inertia-free: what makes it
                 // feel smooth is the spring, not a jump per detent.
-                let tujuan = physics::clamp_scroll(self.offset.target() + gerak, max);
-                if tujuan == self.offset.target() && !self.offset.is_animating() {
+                let destination = physics::clamp_scroll(self.offset.target() + motion, max);
+                if destination == self.offset.target() && !self.offset.is_animating() {
                     return;
                 }
                 if self.travel.duration() > WHEEL_DURATION {
                     self.offset.set_spring(Spring::new(WHEEL_DURATION, 0.0));
                 }
-                self.offset.set_target(tujuan);
+                self.offset.set_target(destination);
                 self.show_bar();
                 ctx.request_animation();
                 ctx.request_layout();
@@ -776,10 +777,10 @@ impl ScrollView {
     }
 
     fn handle_pointer(&mut self, ctx: &mut EventCtx<'_>, e: &silka_core::input::PointerEvent) {
-        let lokal = ctx.local();
-        let utama = self.main_of_point(lokal);
-        let di_jalur =
-            self.scrollbar.is_visible() && self.can_scroll() && self.bar_region().contains(lokal);
+        let local = ctx.local();
+        let main_axis = self.main_of_point(local);
+        let in_track =
+            self.scrollbar.is_visible() && self.can_scroll() && self.bar_region().contains(local);
 
         // Once the thumb has been grabbed the gesture owns every phase but
         // `Leave`, which is hover bookkeeping and belongs to the track.
@@ -788,20 +789,20 @@ impl ScrollView {
                 if u.phase.is_final() {
                     // Let go: the bar stays wide only while the pointer is
                     // genuinely still on it.
-                    let atas = self.over_bar && u.phase == DragPhase::End;
-                    self.expand.set_target(if atas { 1.0 } else { 0.0 });
+                    let top = self.over_bar && u.phase == DragPhase::End;
+                    self.expand.set_target(if top { 1.0 } else { 0.0 });
                     ctx.request_animation();
                     ctx.request_paint();
                 } else {
-                    let utama = self.main_of_point(u.local) - self.grab;
-                    let tujuan = physics::scroll_for_thumb(
+                    let main_axis = self.main_of_point(u.local) - self.grab;
+                    let destination = physics::scroll_for_thumb(
                         self.extent(),
                         self.content,
-                        utama,
+                        main_axis,
                         MIN_HIT_TARGET,
                     );
-                    if self.offset.position() != tujuan {
-                        self.offset.jump_to(tujuan);
+                    if self.offset.position() != destination {
+                        self.offset.jump_to(destination);
                         ctx.request_layout();
                     }
                 }
@@ -812,10 +813,10 @@ impl ScrollView {
 
         match e.phase {
             PointerPhase::Enter | PointerPhase::Move => {
-                if di_jalur != self.over_bar {
-                    self.over_bar = di_jalur;
-                    self.expand.set_target(if di_jalur { 1.0 } else { 0.0 });
-                    if di_jalur {
+                if in_track != self.over_bar {
+                    self.over_bar = in_track;
+                    self.expand.set_target(if in_track { 1.0 } else { 0.0 });
+                    if in_track {
                         self.show_bar();
                     } else {
                         self.idle = Duration::ZERO;
@@ -834,10 +835,10 @@ impl ScrollView {
                 }
             }
             PointerPhase::Down if e.button == Some(PointerButton::Primary) => {
-                if di_jalur {
+                if in_track {
                     if let Some(t) = self.thumb() {
-                        if t.contains(utama) {
-                            self.grab = utama - t.offset;
+                        if t.contains(main_axis) {
+                            self.grab = main_axis - t.offset;
                             self.drag.pointer(ctx, e);
                             self.expand.set_target(1.0);
                             self.show_bar();
@@ -846,9 +847,9 @@ impl ScrollView {
                         } else {
                             // A click on the track = one page toward the click,
                             // the AppKit rule with "jump to spot" turned off.
-                            let arah = if utama < t.offset { -1.0 } else { 1.0 };
+                            let direction = if main_axis < t.offset { -1.0 } else { 1.0 };
                             self.scroll_by(
-                                arah * physics::page_step(self.extent(), self.line_height),
+                                direction * physics::page_step(self.extent(), self.line_height),
                             );
                             ctx.request_animation();
                             ctx.request_layout();
@@ -870,41 +871,43 @@ impl ScrollView {
         if !self.can_scroll() {
             return;
         }
-        let baris = self.line_height;
-        let halaman = physics::page_step(self.extent(), baris);
+        let row = self.line_height;
+        let page = physics::page_step(self.extent(), row);
         let max = self.max_scroll();
-        let mendatar = self.axis == Axis::Horizontal;
+        let horizontal = self.axis == Axis::Horizontal;
 
-        let sekarang = self.offset.target();
-        let polos = e.modifiers.is_empty();
+        let now = self.offset.target();
+        let plain = e.modifiers.is_empty();
         // Right means "onward" only while the document reads left-to-right. In a
         // mirrored container the arrow that walks into the content is the left
         // one, and Home/End keep their meaning either way: they are named after
         // the content's ends, not after screen edges (§9.8).
-        let (maju, mundur) = if self.is_mirrored() {
+        let (forward, backward) = if self.is_mirrored() {
             (NamedKey::ArrowLeft, NamedKey::ArrowRight)
         } else {
             (NamedKey::ArrowRight, NamedKey::ArrowLeft)
         };
-        let tujuan = match &e.code {
-            KeyCode::Named(NamedKey::ArrowDown) if !mendatar && polos => Some(sekarang + baris),
-            KeyCode::Named(NamedKey::ArrowUp) if !mendatar && polos => Some(sekarang - baris),
-            KeyCode::Named(k) if mendatar && polos && *k == maju => Some(sekarang + baris),
-            KeyCode::Named(k) if mendatar && polos && *k == mundur => Some(sekarang - baris),
-            KeyCode::Named(NamedKey::PageDown) if polos => Some(sekarang + halaman),
-            KeyCode::Named(NamedKey::PageUp) if polos => Some(sekarang - halaman),
+        let destination = match &e.code {
+            KeyCode::Named(NamedKey::ArrowDown) if !horizontal && plain => Some(now + row),
+            KeyCode::Named(NamedKey::ArrowUp) if !horizontal && plain => Some(now - row),
+            KeyCode::Named(k) if horizontal && plain && *k == forward => Some(now + row),
+            KeyCode::Named(k) if horizontal && plain && *k == backward => Some(now - row),
+            KeyCode::Named(NamedKey::PageDown) if plain => Some(now + page),
+            KeyCode::Named(NamedKey::PageUp) if plain => Some(now - page),
             // Space scrolls one page (AppKit, and every browser);
             // Shift+Space goes back up.
-            KeyCode::Named(NamedKey::Space) if polos => Some(sekarang + halaman),
+            KeyCode::Named(NamedKey::Space) if plain => Some(now + page),
             KeyCode::Named(NamedKey::Space) if e.modifiers.is_exactly(Modifiers::SHIFT) => {
-                Some(sekarang - halaman)
+                Some(now - page)
             }
-            KeyCode::Named(NamedKey::Home) if polos => Some(0.0),
-            KeyCode::Named(NamedKey::End) if polos => Some(max),
+            KeyCode::Named(NamedKey::Home) if plain => Some(0.0),
+            KeyCode::Named(NamedKey::End) if plain => Some(max),
             _ => None,
         };
-        let Some(tujuan) = tujuan else { return };
-        self.scroll_to(tujuan);
+        let Some(destination) = destination else {
+            return;
+        };
+        self.scroll_to(destination);
         ctx.request_animation();
         ctx.request_layout();
         ctx.handled();
@@ -931,7 +934,7 @@ impl RenderNode for ScrollView {
             "scroll_view {:?} was given an unbounded scroll axis — put a size constraint above it",
             self.axis
         );
-        let ukuran = Size::new(
+        let size = Size::new(
             if constraints.has_bounded_width() {
                 constraints.max_width
             } else {
@@ -943,7 +946,7 @@ impl RenderNode for ScrollView {
                 constraints.min_height
             },
         );
-        self.viewport = ukuran;
+        self.viewport = size;
         // RTL is a layout input, and the scrollbar is drawn by hand — so the
         // direction has to be carried to the paint and hit-test paths (§9.8,
         // `AUDIT.md` P-6).
@@ -952,15 +955,13 @@ impl RenderNode for ScrollView {
         if ctx.child_count() == 0 {
             self.content = 0.0;
             self.offset.jump_to(0.0);
-            return ukuran;
+            return size;
         }
 
         let child = ctx.child(0);
-        let batas_anak = match self.axis {
-            Axis::Vertical => BoxConstraints::new(ukuran.width, ukuran.width, 0.0, f32::INFINITY),
-            Axis::Horizontal => {
-                BoxConstraints::new(0.0, f32::INFINITY, ukuran.height, ukuran.height)
-            }
+        let child_limit = match self.axis {
+            Axis::Vertical => BoxConstraints::new(size.width, size.width, 0.0, f32::INFINITY),
+            Axis::Horizontal => BoxConstraints::new(0.0, f32::INFINITY, size.height, size.height),
         };
         // **`layout_child`, not `layout_child_boundary`** — and that is not an
         // oversight. Our size genuinely does not depend on the content (this
@@ -969,27 +970,27 @@ impl RenderNode for ScrollView {
         // content were made its own boundary, a list that shrinks would never
         // tell us, and the user would be left staring at empty space they
         // cannot scroll back out of.
-        let ukuran_anak = ctx.layout_child(child, batas_anak);
-        self.content = self.axis.main_of(ukuran_anak);
+        let child_size = ctx.layout_child(child, child_limit);
+        self.content = self.axis.main_of(child_size);
 
         // Content that shrinks (or a window that grows) must not leave empty
         // space at the bottom. What gets clamped is the **target**, not the
         // position, so a scroll already in flight stays smooth.
         let max = self.max_scroll();
         if !self.gesture && !self.coasting && !self.drag.is_active() {
-            let tujuan = self.offset.target();
-            let jepit = physics::clamp_scroll(tujuan, max);
-            if jepit != tujuan {
+            let destination = self.offset.target();
+            let pinch = physics::clamp_scroll(destination, max);
+            if pinch != destination {
                 // A **target** out of range means the content changed (or the
                 // window grew), not a rubber band — and empty space below the
                 // list is not something worth animating away.
-                self.offset.jump_to(jepit);
+                self.offset.jump_to(pinch);
             } else if !self.offset.is_animating()
                 && physics::overshoot(self.offset.position(), max) != 0.0
             {
                 // Leftover overshoot with no spring pulling it home: a safety
                 // net, not the normal path.
-                self.offset.jump_to(jepit);
+                self.offset.jump_to(pinch);
             }
         }
 
@@ -997,18 +998,18 @@ impl RenderNode for ScrollView {
         // container, the left in a left-to-right horizontal one — and the right
         // in a mirrored one, where offset 0 must show the *start* of the
         // content, i.e. its right end flush with the container's right edge
-        // (§9.8). The two branches agree when the content fits: `ukuran.width -
+        // (§9.8). The two branches agree when the content fits: `size.width -
         // self.content` is zero, and both put it at the leading edge.
-        let geser = -self.offset.position();
+        let drag = -self.offset.position();
         let offset = match self.axis {
-            Axis::Vertical => Point::new(0.0, geser),
+            Axis::Vertical => Point::new(0.0, drag),
             Axis::Horizontal if self.is_mirrored() => {
-                Point::new(ukuran.width - self.content - geser, 0.0)
+                Point::new(size.width - self.content - drag, 0.0)
             }
-            Axis::Horizontal => Point::new(geser, 0.0),
+            Axis::Horizontal => Point::new(drag, 0.0),
         };
         ctx.place_child(child, offset);
-        ukuran
+        size
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
@@ -1020,23 +1021,23 @@ impl RenderNode for ScrollView {
         if let Some(t) = self.thumb() {
             let alpha = self.bar_opacity();
             if alpha > 0.0 {
-                let lebar = self.expand.position().clamp(0.0, 1.0);
-                if self.bar.track.a > 0.0 && lebar > 0.0 {
-                    let jalur = self.bar_track_rect();
+                let width = self.expand.position().clamp(0.0, 1.0);
+                if self.bar.track.a > 0.0 && width > 0.0 {
+                    let path = self.bar_track_rect();
                     ctx.quad(
-                        Quad::new(jalur)
-                            .background(self.bar.track.with_alpha(self.bar.track.a * alpha * lebar))
+                        Quad::new(path)
+                            .background(self.bar.track.with_alpha(self.bar.track.a * alpha * width))
                             .corners(self.bar.corners),
                     );
                 }
-                let warna = self
+                let color = self
                     .bar
                     .thumb
-                    .lerp(self.bar.thumb_active, lebar)
+                    .lerp(self.bar.thumb_active, width)
                     .with_alpha(self.bar.thumb.a * alpha);
                 ctx.quad(
                     Quad::new(self.thumb_rect(t))
-                        .background(warna)
+                        .background(color)
                         .corners(self.bar.corners),
                 );
             }
@@ -1044,13 +1045,13 @@ impl RenderNode for ScrollView {
 
         if self.focused {
             if let Some(ring) = self.focus_ring.filter(|r| r.width > 0.0 && r.color.a > 0.0) {
-                let kotak = ctx.local_bounds().deflate(Insets::all(-ring.width));
+                let bounds = ctx.local_bounds().deflate(Insets::all(-ring.width));
                 let corners = Corners::new(
                     CornerRadii::all(self.corners.radii.max() + ring.width),
                     self.corners.style,
                 );
                 ctx.quad(
-                    Quad::new(kotak)
+                    Quad::new(bounds)
                         .corners(corners)
                         .border(ring.width, ring.color),
                 );
@@ -1504,16 +1505,16 @@ impl ScrollBuilder {
 /// Every [`ScrollView`] in `tree`, in tree order (outermost first).
 pub fn nodes(tree: &RenderTree) -> Vec<NodeId> {
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
-fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
     if tree.node_ref::<ScrollView>(id).is_some() {
         out.push(id);
     }
-    for anak in tree.children(id) {
-        kumpulkan(tree, *anak, out);
+    for child in tree.children(id) {
+        collect(tree, *child, out);
     }
 }
 
@@ -1529,21 +1530,21 @@ fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in nodes(tree) {
-        let (hasil, lagi) = match tree.node_mut_ref::<ScrollView>(id) {
+        let (result, once_more) = match tree.node_mut_ref::<ScrollView>(id) {
             Some(s) => (s.advance(tick), s.wants_frame()),
             None => continue,
         };
-        if hasil.moved {
+        if result.moved {
             // Scrolling moves the child; scroll_view is a relayout boundary, so
             // the work stops inside this subtree.
             tree.mark_needs_layout(id);
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
-        } else if hasil.repainted {
+        } else if result.repainted {
             // A scrollbar fading/widening does not move anything.
             tree.mark_needs_paint(id);
             dirty |= Dirty::PAINT;
         }
-        if lagi {
+        if once_more {
             dirty |= Dirty::ANIMATION;
         }
     }
@@ -1570,13 +1571,13 @@ pub fn settle(tree: &mut RenderTree) {
 
 /// **Scroll-to** for one container: animate the scroll of `id` to `offset`.
 pub fn scroll_to(tree: &mut RenderTree, id: NodeId, offset: f32) -> bool {
-    let berubah = tree
+    let changed = tree
         .node_mut_ref::<ScrollView>(id)
         .is_some_and(|s| s.scroll_to(offset));
-    if berubah {
+    if changed {
         tree.mark_needs_layout(id);
     }
-    berubah
+    changed
 }
 
 /// The nearest scrolling container that wraps `node`.
@@ -1601,25 +1602,25 @@ pub fn scroll_into_view(tree: &mut RenderTree, target: NodeId, padding: f32) -> 
     let Some(sv) = enclosing(tree, target) else {
         return false;
     };
-    let asal = tree.global_offset(sv);
-    let anak = tree.global_offset(target);
-    let ukuran = tree.size(target);
+    let origin = tree.global_offset(sv);
+    let child = tree.global_offset(target);
+    let size = tree.size(target);
     let Some(s) = tree.node_ref::<ScrollView>(sv) else {
         return false;
     };
     // Content coordinates = the visible position + the scroll already applied.
-    let (relatif, panjang) = match s.axis {
-        Axis::Vertical => (anak.y - asal.y, ukuran.height),
-        Axis::Horizontal => (anak.x - asal.x, ukuran.width),
+    let (relative, length) = match s.axis {
+        Axis::Vertical => (child.y - origin.y, size.height),
+        Axis::Horizontal => (child.x - origin.x, size.width),
     };
-    let mulai = relatif + s.offset();
-    let berubah = tree
+    let start = relative + s.offset();
+    let changed = tree
         .node_mut_ref::<ScrollView>(sv)
-        .is_some_and(|s| s.reveal(mulai, panjang, padding));
-    if berubah {
+        .is_some_and(|s| s.reveal(start, length, padding));
+    if changed {
         tree.mark_needs_layout(sv);
     }
-    berubah
+    changed
 }
 
 /// Serve a scroll request coming from assistive technology.
@@ -1639,8 +1640,8 @@ pub fn handle_access_action(tree: &mut RenderTree, request: &AccessActionRequest
             let Some(s) = tree.node_ref::<ScrollView>(target) else {
                 return false;
             };
-            let langkah = physics::page_step(s.extent(), s.line_height);
-            let arah = match (request.action, s.axis) {
+            let step = physics::page_step(s.extent(), s.line_height);
+            let direction = match (request.action, s.axis) {
                 (AccessAction::ScrollUp, Axis::Vertical)
                 | (AccessAction::ScrollLeft, Axis::Horizontal) => -1.0,
                 (AccessAction::ScrollDown, Axis::Vertical)
@@ -1649,13 +1650,13 @@ pub fn handle_access_action(tree: &mut RenderTree, request: &AccessActionRequest
                 // guessed.
                 _ => return false,
             };
-            let berubah = tree
+            let changed = tree
                 .node_mut_ref::<ScrollView>(target)
-                .is_some_and(|s| s.scroll_by(arah * langkah));
-            if berubah {
+                .is_some_and(|s| s.scroll_by(direction * step));
+            if changed {
                 tree.mark_needs_layout(target);
             }
-            berubah
+            changed
         }
         _ => false,
     }

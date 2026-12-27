@@ -256,7 +256,7 @@ impl ProgressStyle {
 /// "freeze the sweep under reduced motion" are decisions that must not be able
 /// to differ between the bar and the ring.
 #[derive(Debug, Clone)]
-struct Gerak {
+struct Motion {
     value: SpringValue<f32>,
     /// `None` = indeterminate.
     target: Option<f32>,
@@ -265,11 +265,11 @@ struct Gerak {
     sweeping: bool,
 }
 
-impl Gerak {
+impl Motion {
     fn new(target: Option<f32>, spring: Spring) -> Self {
-        let awal = target.unwrap_or(0.0);
+        let initial = target.unwrap_or(0.0);
         Self {
-            value: SpringValue::new(awal).with_spring(spring),
+            value: SpringValue::new(initial).with_spring(spring),
             target,
             phase: 0.0,
             sweeping: target.is_none(),
@@ -290,11 +290,11 @@ impl Gerak {
     }
 
     fn advance(&mut self, tick: &Tick) -> bool {
-        let mut bergeser = false;
+        let mut shifted = false;
         if self.target.is_some() {
-            let sebelum = self.value.position();
+            let before = self.value.position();
             tick.advance(&mut self.value);
-            bergeser |= self.value.position() != sebelum;
+            shifted |= self.value.position() != before;
         }
         // The sweep is decorative — it says "busy", never "how far" — so
         // reduced motion switches it off entirely rather than merely calming
@@ -307,9 +307,9 @@ impl Gerak {
             // Keep the frame loop alive: an indeterminate indicator is the one
             // thing in this framework that legitimately never settles.
             tick.keep_awake();
-            bergeser = true;
+            shifted = true;
         }
-        bergeser
+        shifted
     }
 
     fn is_animating(&self) -> bool {
@@ -335,43 +335,43 @@ pub struct ProgressBarBox {
     pub style: ProgressStyle,
     /// The name a screen reader announces.
     pub label: Option<String>,
-    gerak: Gerak,
+    motion: Motion,
 }
 
 impl ProgressBarBox {
     /// The fraction currently drawn (0..1); meaningless while indeterminate.
     pub fn progress(&self) -> f32 {
-        self.gerak.position()
+        self.motion.position()
     }
 
     /// The fraction the application asked for, or `None` when indeterminate.
     pub fn target(&self) -> Option<f32> {
-        self.gerak.target
+        self.motion.target
     }
 
     /// True when the fraction is unknown.
     pub fn is_indeterminate(&self) -> bool {
-        self.gerak.target.is_none()
+        self.motion.target.is_none()
     }
 
     /// The sweep's phase (0..1).
     pub fn phase(&self) -> f32 {
-        self.gerak.phase
+        self.motion.phase
     }
 
     /// True while anything is still moving.
     pub fn is_animating(&self) -> bool {
-        self.gerak.is_animating()
+        self.motion.is_animating()
     }
 
     /// Advance by one frame; true when something moved.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        self.gerak.advance(tick)
+        self.motion.advance(tick)
     }
 
     /// Finish the value transition instantly (tests and snapshots).
     pub fn settle(&mut self) {
-        self.gerak.settle();
+        self.motion.settle();
     }
 
     /// The filled rect inside a track of `size`.
@@ -379,10 +379,10 @@ impl ProgressBarBox {
     /// Reading-relative: a determinate bar fills from the start of the line, so
     /// it grows leftwards in an RTL document (§9.8).
     pub fn fill_rect(&self, size: Size, direction: TextDirection) -> Rect {
-        let (start, width) = match self.gerak.target {
-            Some(_) => (0.0, size.width * self.gerak.position()),
+        let (start, width) = match self.motion.target {
+            Some(_) => (0.0, size.width * self.motion.position()),
             None => indeterminate_span(
-                self.gerak.phase,
+                self.motion.phase,
                 size.width,
                 size.width * INDETERMINATE_BAND,
             ),
@@ -422,12 +422,12 @@ impl RenderNode for ProgressBarBox {
                     .corners(corners),
             );
         }
-        let isi = self.fill_rect(bounds.size, ctx.direction());
-        if isi.size.width > 0.0 && self.style.fill.a > 0.0 {
+        let content = self.fill_rect(bounds.size, ctx.direction());
+        if content.size.width > 0.0 && self.style.fill.a > 0.0 {
             ctx.quad(
-                Quad::new(isi)
+                Quad::new(content)
                     .background(self.style.fill)
-                    .corners(self.style.corners.clamp_to(isi.size)),
+                    .corners(self.style.corners.clamp_to(content.size)),
             );
         }
     }
@@ -438,15 +438,15 @@ impl RenderNode for ProgressBarBox {
         // No value at all while the fraction is unknown: `AccessKit` reads a
         // missing value as "busy", whereas a made-up 0% would be announced as
         // real progress that never moves.
-        node.value = self.gerak.target.map(percent_text);
+        node.value = self.motion.target.map(percent_text);
     }
 }
 
 impl core::fmt::Debug for ProgressBarBox {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ProgressBarBox")
-            .field("target", &self.gerak.target)
-            .field("position", &self.gerak.position())
+            .field("target", &self.motion.target)
+            .field("position", &self.motion.position())
             .finish()
     }
 }
@@ -461,43 +461,43 @@ pub struct ProgressCircleBox {
     pub style: ProgressStyle,
     /// The name a screen reader announces.
     pub label: Option<String>,
-    gerak: Gerak,
+    motion: Motion,
 }
 
 impl ProgressCircleBox {
     /// The fraction currently drawn (0..1).
     pub fn progress(&self) -> f32 {
-        self.gerak.position()
+        self.motion.position()
     }
 
     /// The fraction the application asked for, or `None` when indeterminate.
     pub fn target(&self) -> Option<f32> {
-        self.gerak.target
+        self.motion.target
     }
 
     /// True when the fraction is unknown.
     pub fn is_indeterminate(&self) -> bool {
-        self.gerak.target.is_none()
+        self.motion.target.is_none()
     }
 
     /// The sweep's phase (0..1).
     pub fn phase(&self) -> f32 {
-        self.gerak.phase
+        self.motion.phase
     }
 
     /// True while anything is still moving.
     pub fn is_animating(&self) -> bool {
-        self.gerak.is_animating()
+        self.motion.is_animating()
     }
 
     /// Advance by one frame; true when something moved.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        self.gerak.advance(tick)
+        self.motion.advance(tick)
     }
 
     /// Finish the value transition instantly (tests and snapshots).
     pub fn settle(&mut self) {
-        self.gerak.settle();
+        self.motion.settle();
     }
 
     /// The arc actually drawn: `(start_turns, sweep_turns)`.
@@ -505,9 +505,9 @@ impl ProgressCircleBox {
     /// A determinate ring starts at twelve o'clock and grows clockwise; an
     /// indeterminate one is a fixed arc that travels round.
     pub fn arc(&self) -> (f32, f32) {
-        match self.gerak.target {
-            Some(_) => (0.0, self.gerak.position()),
-            None => (self.gerak.phase, INDETERMINATE_SWEEP),
+        match self.motion.target {
+            Some(_) => (0.0, self.motion.position()),
+            None => (self.motion.phase, INDETERMINATE_SWEEP),
         }
     }
 
@@ -532,46 +532,46 @@ impl RenderNode for ProgressCircleBox {
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let size = ctx.size();
         let (center, radius) = self.ring(size);
-        let tebal = self.style.thickness;
-        if radius <= 0.0 || tebal <= 0.0 {
+        let thickness = self.style.thickness;
+        if radius <= 0.0 || thickness <= 0.0 {
             return;
         }
         if self.style.track.a > 0.0 {
-            let mut jalur = arc_points(center, radius, 0.0, 1.0, ARC_SEGMENTS);
+            let mut path = arc_points(center, radius, 0.0, 1.0, ARC_SEGMENTS);
             // A closed ring joins its own ends, so the duplicated final point a
             // full turn produces would be a zero-length segment.
-            jalur.pop();
-            let mut goresan = Stroke::with_capacity(self.style.track, tebal, jalur.len())
+            path.pop();
+            let mut strokes = Stroke::with_capacity(self.style.track, thickness, path.len())
                 .closed(true)
                 .cap(LineCap::Butt);
-            goresan.extend(jalur);
-            ctx.stroke(goresan);
+            strokes.extend(path);
+            ctx.stroke(strokes);
         }
         let (start, sweep) = self.arc();
         if sweep > 0.0 && self.style.fill.a > 0.0 {
-            let jalur = arc_points(center, radius, start, sweep, arc_segments(sweep));
-            let mut goresan = Stroke::with_capacity(self.style.fill, tebal, jalur.len())
+            let path = arc_points(center, radius, start, sweep, arc_segments(sweep));
+            let mut strokes = Stroke::with_capacity(self.style.fill, thickness, path.len())
                 // Round caps: the end of a progress arc is the tip of a pen,
                 // not the corner of a surface (the same rule as the checkbox
                 // tick).
                 .cap(LineCap::Round);
-            goresan.extend(jalur);
-            ctx.stroke(goresan);
+            strokes.extend(path);
+            ctx.stroke(strokes);
         }
     }
 
     fn access(&self, node: &mut AccessNode) {
         node.role = AccessRole::ProgressIndicator;
         node.label.clone_from(&self.label);
-        node.value = self.gerak.target.map(percent_text);
+        node.value = self.motion.target.map(percent_text);
     }
 }
 
 impl core::fmt::Debug for ProgressCircleBox {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ProgressCircleBox")
-            .field("target", &self.gerak.target)
-            .field("position", &self.gerak.position())
+            .field("target", &self.motion.target)
+            .field("position", &self.motion.position())
             .finish()
     }
 }
@@ -590,14 +590,14 @@ pub struct ProgressProps {
 }
 
 impl ProgressProps {
-    fn terapkan(
+    fn apply(
         &self,
-        gerak: &mut Gerak,
+        motion: &mut Motion,
         label: &mut Option<String>,
         style: &mut ProgressStyle,
     ) -> Dirty {
         let mut dirty = Dirty::NONE;
-        if gerak.set_target(self.value) {
+        if motion.set_target(self.value) {
             dirty |= Dirty::PAINT | Dirty::ANIMATION;
         }
         if *label != self.label {
@@ -613,8 +613,8 @@ impl ProgressProps {
             dirty |= Dirty::PAINT;
         }
         *style = self.style;
-        if gerak.value.spring() != self.spring {
-            gerak.value.set_spring(self.spring);
+        if motion.value.spring() != self.spring {
+            motion.value.set_spring(self.spring);
         }
         dirty
     }
@@ -629,7 +629,7 @@ impl ViewNode for ProgressBarProps {
         Box::new(ProgressBarBox {
             style: self.0.style,
             label: self.0.label.clone(),
-            gerak: Gerak::new(self.0.value, self.0.spring),
+            motion: Motion::new(self.0.value, self.0.spring),
         })
     }
 
@@ -637,7 +637,7 @@ impl ViewNode for ProgressBarProps {
         let n = node
             .downcast_mut::<ProgressBarBox>()
             .expect("the same view type means the same render node type");
-        self.0.terapkan(&mut n.gerak, &mut n.label, &mut n.style)
+        self.0.apply(&mut n.motion, &mut n.label, &mut n.style)
     }
 }
 
@@ -650,7 +650,7 @@ impl ViewNode for ProgressCircleProps {
         Box::new(ProgressCircleBox {
             style: self.0.style,
             label: self.0.label.clone(),
-            gerak: Gerak::new(self.0.value, self.0.spring),
+            motion: Motion::new(self.0.value, self.0.spring),
         })
     }
 
@@ -658,7 +658,7 @@ impl ViewNode for ProgressCircleProps {
         let n = node
             .downcast_mut::<ProgressCircleBox>()
             .expect("the same view type means the same render node type");
-        self.0.terapkan(&mut n.gerak, &mut n.label, &mut n.style)
+        self.0.apply(&mut n.motion, &mut n.label, &mut n.style)
     }
 }
 
@@ -741,8 +741,8 @@ fn sane(value: f32) -> f32 {
 }
 
 macro_rules! progress_builder {
-    ($nama:ident, $props:ident) => {
-        impl $nama {
+    ($name:ident, $props:ident) => {
+        impl $name {
             /// Identity key among its siblings (§2.5).
             pub fn key(mut self, key: impl Into<silka_core::signals::Key>) -> Self {
                 self.key = Some(key.into());
@@ -816,8 +816,8 @@ macro_rules! progress_builder {
             }
         }
 
-        impl From<$nama> for View {
-            fn from(b: $nama) -> View {
+        impl From<$name> for View {
+            fn from(b: $name) -> View {
                 let mut builder = Builder::new($props(b.props));
                 if let Some(key) = b.key {
                     builder = builder.key(key);
@@ -873,7 +873,7 @@ impl ProgressBar {
 
 /// Every progress node in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if let Some(node) = tree.render(id) {
             if node.downcast_ref::<ProgressBarBox>().is_some()
                 || node.downcast_ref::<ProgressCircleBox>().is_some()
@@ -881,12 +881,12 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
                 out.push(id);
             }
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -901,21 +901,21 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
         // Two statements rather than one chain: the second lookup needs its own
         // mutable borrow, and interleaving them in a single expression is how a
         // borrow outlives the value it produced.
-        let batang = tree
+        let bar = tree
             .node_mut_ref::<ProgressBarBox>(id)
             .map(|b| (b.advance(tick), b.is_animating()));
-        let hasil = match batang {
+        let result = match bar {
             Some(h) => Some(h),
             None => tree
                 .node_mut_ref::<ProgressCircleBox>(id)
                 .map(|c| (c.advance(tick), c.is_animating())),
         };
-        if let Some((bergeser, bergerak)) = hasil {
-            if bergeser {
+        if let Some((shifted, moving)) = result {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
         }
@@ -1101,13 +1101,13 @@ mod tests {
         let mut tree = laid_out(progress_bar_in(&t, 0.0).indeterminate());
         let id = tree.children(tree.root())[0];
         advance(&mut tree, &tick(200, Motion::Full));
-        let bergerak = tree.node_ref::<ProgressBarBox>(id).unwrap().phase();
-        assert!(bergerak > 0.0);
+        let moving = tree.node_ref::<ProgressBarBox>(id).unwrap().phase();
+        assert!(moving > 0.0);
 
         advance(&mut tree, &tick(200, Motion::Reduced));
-        let beku = tree.node_ref::<ProgressBarBox>(id).unwrap().phase();
+        let frozen = tree.node_ref::<ProgressBarBox>(id).unwrap().phase();
         assert_eq!(
-            beku, bergerak,
+            frozen, moving,
             "a looping animation is what the setting is for"
         );
         assert!(!is_animating(&tree), "and it stops asking for frames");

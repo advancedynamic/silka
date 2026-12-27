@@ -307,41 +307,41 @@ pub mod hig {
 mod tests {
     use super::*;
 
-    fn luminansi(c: Color) -> f32 {
+    fn luminance(c: Color) -> f32 {
         let [r, g, b, _] = c.to_linear();
         0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
     #[test]
-    fn langkah_urut_dan_indeksnya_rapat() {
+    fn steps_are_ordered_and_their_indices_have_no_gaps() {
         for (i, step) in Step::ALL.iter().enumerate() {
             assert_eq!(step.index(), i);
         }
-        let nilai: Vec<u16> = Step::ALL.iter().map(|s| s.value()).collect();
-        assert_eq!(nilai[0], 50);
-        assert_eq!(nilai[10], 950);
-        assert!(nilai.windows(2).all(|w| w[0] < w[1]), "{nilai:?}");
+        let value: Vec<u16> = Step::ALL.iter().map(|s| s.value()).collect();
+        assert_eq!(value[0], 50);
+        assert_eq!(value[10], 950);
+        assert!(value.windows(2).all(|w| w[0] < w[1]), "{value:?}");
     }
 
     #[test]
-    fn setiap_ramp_makin_gelap_dari_50_ke_950() {
-        for (nama, ramp) in [
+    fn every_ramp_gets_darker_from_50_to_950() {
+        for (name, ramp) in [
             ("slate", tailwind::SLATE),
             ("blue", tailwind::BLUE),
             ("red", tailwind::RED),
             ("emerald", tailwind::EMERALD),
             ("amber", tailwind::AMBER),
         ] {
-            let l: Vec<f32> = ramp.shades().iter().map(|c| luminansi(*c)).collect();
+            let l: Vec<f32> = ramp.shades().iter().map(|c| luminance(*c)).collect();
             assert!(
                 l.windows(2).all(|w| w[0] > w[1]),
-                "{nama} tidak monoton: {l:?}"
+                "{name} is not monotonic: {l:?}"
             );
         }
     }
 
     #[test]
-    fn nilai_ramp_sama_persis_dengan_palet_tailwind() {
+    fn ramp_values_match_the_tailwind_palette_exactly() {
         // These numbers are what makes the "Tailwind look" — if they drift,
         // the second preset loses its reason to exist (§2.6).
         assert_eq!(tailwind::SLATE.hex(Step::S50), 0xF8FAFC);
@@ -353,26 +353,29 @@ mod tests {
     }
 
     #[test]
-    fn get_dan_hex_menghasilkan_warna_yang_sama() {
+    fn get_and_hex_produce_the_same_color() {
         let c = tailwind::BLUE.get(Step::S600);
         assert_eq!(c, Color::hex(0x2563EB));
         assert_eq!(tailwind::BLUE.shades()[Step::S600.index()], c);
     }
 
     #[test]
-    fn hig_punya_pasangan_light_dan_dark_yang_berbeda() {
-        for (nama, terang, gelap) in [
+    fn hig_has_distinct_light_and_dark_pairs() {
+        for (name, light, dark) in [
             ("blue", hig::SYSTEM_BLUE_LIGHT, hig::SYSTEM_BLUE_DARK),
             ("red", hig::SYSTEM_RED_LIGHT, hig::SYSTEM_RED_DARK),
             ("green", hig::SYSTEM_GREEN_LIGHT, hig::SYSTEM_GREEN_DARK),
             ("orange", hig::SYSTEM_ORANGE_LIGHT, hig::SYSTEM_ORANGE_DARK),
         ] {
-            assert_ne!(terang, gelap, "{nama}: dark mode bukan sekadar digelapkan");
+            assert_ne!(
+                light, dark,
+                "{name}: dark mode is not just a darkened version"
+            );
         }
     }
 
     #[test]
-    fn alpha_label_hig_menurun_per_tingkat() {
+    fn hig_label_alpha_decreases_per_level() {
         let a = [
             hig::SECONDARY_LABEL_ALPHA,
             hig::TERTIARY_LABEL_ALPHA,

@@ -606,7 +606,7 @@ pub fn standard_window_menu() -> Menu {
 }
 
 /// The roles that make a menu a *usable* Edit menu on macOS.
-const EDIT_ROLES_WAJIB: [MenuRole; 4] = [
+const REQUIRED_EDIT_ROLES: [MenuRole; 4] = [
     MenuRole::Cut,
     MenuRole::Copy,
     MenuRole::Paste,
@@ -735,7 +735,7 @@ impl MenuBar {
             .filter(|m| m.kind == MenuKind::Edit)
             .any(|m| {
                 let roles = m.roles();
-                EDIT_ROLES_WAJIB.iter().all(|r| roles.contains(r))
+                REQUIRED_EDIT_ROLES.iter().all(|r| roles.contains(r))
             })
     }
 
@@ -754,7 +754,7 @@ impl MenuBar {
     /// only the id, so two items sharing one id are indistinguishable to the
     /// handler. [`MenuBar::install`] refuses to install such a bar.
     pub fn duplicate_ids(&self) -> Vec<MenuId> {
-        cari_ganda(self.ids())
+        find_duplicates(self.ids())
     }
 }
 
@@ -823,7 +823,7 @@ fn muda_modifiers(modifiers: Modifiers) -> muda::accelerator::Modifiers {
 /// The name is built rather than matched arm by arm: the naming scheme
 /// (`KeyA`, `Digit7`, `F12`) is exactly regular, and a 100-arm match would be
 /// 100 chances to typo one of them. Anything outside the regular scheme is
-/// listed explicitly in [`KODE_TANDA_BACA`].
+/// listed explicitly in [`PUNCTUATION_CODES`].
 ///
 /// Shared with [`crate::hotkey`]: a menu accelerator and a global hotkey are
 /// the same combination aimed at different scopes, and both back-ends
@@ -836,13 +836,13 @@ pub(crate) fn key_code_name(key: &KeyCode) -> Option<String> {
         }
         KeyCode::Character(c) if c.is_ascii_digit() => format!("Digit{c}"),
         KeyCode::Character(' ') => "Space".to_string(),
-        KeyCode::Character(c) => KODE_TANDA_BACA
+        KeyCode::Character(c) => PUNCTUATION_CODES
             .iter()
             .find(|(ch, _)| ch == c)
-            .map(|(_, nama)| (*nama).to_string())?,
+            .map(|(_, name)| (*name).to_string())?,
         KeyCode::Named(NamedKey::Function(n)) if (1..=24).contains(n) => format!("F{n}"),
         KeyCode::Named(NamedKey::Function(_)) => return None,
-        KeyCode::Named(named) => nama_named(*named)?.to_string(),
+        KeyCode::Named(named) => named_name(*named)?.to_string(),
         KeyCode::Unidentified => return None,
         // `KeyCode` is `#[non_exhaustive]`: a key we cannot name yet gets no
         // accelerator rather than the wrong one.
@@ -858,7 +858,7 @@ fn muda_code(key: &KeyCode) -> Option<muda::accelerator::Code> {
 }
 
 /// Keys whose `Code` name does not follow from the character itself.
-const KODE_TANDA_BACA: [(char, &str); 11] = [
+const PUNCTUATION_CODES: [(char, &str); 11] = [
     (',', "Comma"),
     ('.', "Period"),
     ('/', "Slash"),
@@ -872,7 +872,7 @@ const KODE_TANDA_BACA: [(char, &str); 11] = [
     ('`', "Backquote"),
 ];
 
-fn nama_named(named: NamedKey) -> Option<&'static str> {
+fn named_name(named: NamedKey) -> Option<&'static str> {
     Some(match named {
         NamedKey::Tab => "Tab",
         NamedKey::Enter => "Enter",
@@ -930,38 +930,38 @@ fn muda_role(role: MenuRole) -> muda::PredefinedMenuItem {
 /// Anything muda entries can be appended to.
 ///
 /// `muda::Menu` (a menubar or a popup root) and `muda::Submenu` have the same
-/// `append` but no common trait upstream, and [`isi`] has to fill both.
-trait Penampung {
-    fn tambah(&self, item: &dyn muda::IsMenuItem) -> muda::Result<()>;
+/// `append` but no common trait upstream, and [`content`] has to fill both.
+trait Holder {
+    fn add(&self, item: &dyn muda::IsMenuItem) -> muda::Result<()>;
 }
 
-impl Penampung for muda::Menu {
-    fn tambah(&self, item: &dyn muda::IsMenuItem) -> muda::Result<()> {
+impl Holder for muda::Menu {
+    fn add(&self, item: &dyn muda::IsMenuItem) -> muda::Result<()> {
         self.append(item)
     }
 }
 
-impl Penampung for muda::Submenu {
-    fn tambah(&self, item: &dyn muda::IsMenuItem) -> muda::Result<()> {
+impl Holder for muda::Submenu {
+    fn add(&self, item: &dyn muda::IsMenuItem) -> muda::Result<()> {
         self.append(item)
     }
 }
 
 /// Append one of our entries to a live muda container.
-fn isi(target: &dyn Penampung, entries: &[MenuEntry]) -> Result<(), MenuError> {
+fn content(target: &dyn Holder, entries: &[MenuEntry]) -> Result<(), MenuError> {
     for entry in entries {
-        let hasil = match entry {
-            MenuEntry::Separator => target.tambah(&muda::PredefinedMenuItem::separator()),
-            MenuEntry::Role(role) => target.tambah(&muda_role(*role)),
+        let result = match entry {
+            MenuEntry::Separator => target.add(&muda::PredefinedMenuItem::separator()),
+            MenuEntry::Role(role) => target.add(&muda_role(*role)),
             MenuEntry::Item(i) => match i.checked {
-                Some(checked) => target.tambah(&muda::CheckMenuItem::with_id(
+                Some(checked) => target.add(&muda::CheckMenuItem::with_id(
                     i.id.as_str(),
                     &i.title,
                     i.enabled,
                     checked,
                     i.shortcut.as_ref().and_then(muda_accelerator),
                 )),
-                None => target.tambah(&muda::MenuItem::with_id(
+                None => target.add(&muda::MenuItem::with_id(
                     i.id.as_str(),
                     &i.title,
                     i.enabled,
@@ -970,11 +970,11 @@ fn isi(target: &dyn Penampung, entries: &[MenuEntry]) -> Result<(), MenuError> {
             },
             MenuEntry::Submenu(m) => {
                 let sub = muda::Submenu::new(&m.title, m.enabled);
-                isi(&sub, &m.entries)?;
-                target.tambah(&sub)
+                content(&sub, &m.entries)?;
+                target.add(&sub)
             }
         };
-        hasil.map_err(|e| MenuError::Os(e.to_string()))?;
+        result.map_err(|e| MenuError::Os(e.to_string()))?;
     }
     Ok(())
 }
@@ -1059,7 +1059,7 @@ impl MenuBar {
         let root = muda::Menu::new();
         for m in &self.menus {
             let sub = muda::Submenu::new(&m.title, m.enabled);
-            isi(&sub, &m.entries)?;
+            content(&sub, &m.entries)?;
             root.append(&sub)
                 .map_err(|e| MenuError::Os(e.to_string()))?;
             #[cfg(target_os = "macos")]
@@ -1238,7 +1238,7 @@ impl Menu {
 
     /// Ids in this menu that appear more than once.
     pub fn duplicate_ids(&self) -> Vec<MenuId> {
-        cari_ganda(self.ids())
+        find_duplicates(self.ids())
     }
 
     /// Build this menu as a live popup menu.
@@ -1251,7 +1251,7 @@ impl Menu {
             return Err(MenuError::DuplicateId(id));
         }
         let root = muda::Menu::new();
-        isi(&root, &self.entries)?;
+        content(&root, &self.entries)?;
         Ok(PopupMenu {
             root,
             description: self.clone(),
@@ -1260,15 +1260,15 @@ impl Menu {
 }
 
 /// Ids that occur more than once in `ids`, sorted and deduplicated.
-fn cari_ganda(ids: Vec<MenuId>) -> Vec<MenuId> {
-    let mut terlihat = BTreeSet::new();
-    let mut ganda = BTreeSet::new();
+fn find_duplicates(ids: Vec<MenuId>) -> Vec<MenuId> {
+    let mut visible = BTreeSet::new();
+    let mut duplicate = BTreeSet::new();
     for id in ids {
-        if !terlihat.insert(id.clone()) {
-            ganda.insert(id);
+        if !visible.insert(id.clone()) {
+            duplicate.insert(id);
         }
     }
-    ganda.into_iter().collect()
+    duplicate.into_iter().collect()
 }
 
 /// An item the user chose from a menu.
@@ -1330,7 +1330,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menubar_bawaan_punya_edit_menu_standar() {
+    fn the_default_menubar_has_the_standard_edit_menu() {
         // The whole reason `menubar()` is not just an empty Vec: without these
         // four roles, ⌘C in a text field is silence.
         let bar = menubar("Silka");
@@ -1340,25 +1340,28 @@ mod tests {
     }
 
     #[test]
-    fn edit_menu_standar_memuat_empat_peran_responder_chain() {
+    fn the_standard_edit_menu_has_four_responder_chain_roles() {
         let edit = standard_edit_menu();
         let roles = edit.roles();
-        for r in EDIT_ROLES_WAJIB {
-            assert!(roles.contains(&r), "peran {r:?} hilang dari Edit menu");
+        for r in REQUIRED_EDIT_ROLES {
+            assert!(
+                roles.contains(&r),
+                "role {r:?} is missing from the Edit menu"
+            );
         }
         assert!(roles.contains(&MenuRole::Undo));
         assert!(roles.contains(&MenuRole::Redo));
     }
 
     #[test]
-    fn membuang_edit_menu_terlihat_di_pemeriksaan() {
+    fn dropping_the_edit_menu_shows_up_in_the_check() {
         let bar = menubar("Silka").without_standard_edit_menu();
         assert!(!bar.has_standard_edit_menu());
         assert!(bar.index_of_kind(MenuKind::Edit).is_none());
     }
 
     #[test]
-    fn edit_menu_tanpa_paste_bukan_edit_menu_standar() {
+    fn an_edit_menu_without_paste_is_not_the_standard_one() {
         // A menu that *looks* like an Edit menu but is missing a role is
         // exactly the failure this check exists to catch.
         let bar = MenuBar::empty().menu(
@@ -1372,7 +1375,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_baru_masuk_sebelum_window_menu() {
+    fn a_new_menu_goes_in_before_the_window_menu() {
         // HIG order: application-specific menus sit between Edit and Window.
         let bar = menubar("Silka").menu(menu("File"));
         let titles: Vec<&str> = bar.menus().iter().map(|m| m.title()).collect();
@@ -1380,14 +1383,14 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_window_menu_penambahan_jatuh_ke_belakang() {
+    fn without_a_window_menu_additions_go_to_the_end() {
         let bar = MenuBar::empty().menu(menu("File")).menu(menu("View"));
         let titles: Vec<&str> = bar.menus().iter().map(|m| m.title()).collect();
         assert_eq!(titles, vec!["File", "View"]);
     }
 
     #[test]
-    fn menu_at_menaruh_di_posisi_persis() {
+    fn menu_at_inserts_at_the_exact_position() {
         let bar = MenuBar::empty()
             .menu(menu("File"))
             .menu_at(0, menu("Silka"))
@@ -1397,7 +1400,7 @@ mod tests {
     }
 
     #[test]
-    fn id_dikumpulkan_termasuk_dari_submenu() {
+    fn ids_are_collected_from_submenus_too() {
         let bar = MenuBar::empty().menu(
             menu("File")
                 .item(item("file.open", "Open"))
@@ -1410,7 +1413,7 @@ mod tests {
     }
 
     #[test]
-    fn id_ganda_terdeteksi_sebelum_dipasang() {
+    fn duplicate_ids_are_detected_before_install() {
         // Two items with one id are indistinguishable in an activation — this
         // has to be caught before any OS object exists.
         let bar = MenuBar::empty().menu(
@@ -1423,7 +1426,7 @@ mod tests {
     }
 
     #[test]
-    fn item_bawaan_aktif_dan_bukan_checkmark() {
+    fn a_default_item_is_enabled_and_not_a_checkmark() {
         let i = item("x", "X");
         assert!(i.is_enabled());
         assert_eq!(i.check_state(), None);
@@ -1432,7 +1435,7 @@ mod tests {
     }
 
     #[test]
-    fn chaining_item_hanya_mengubah_yang_disebut() {
+    fn item_chaining_changes_only_what_is_named() {
         let i = item("x", "X").checked(true).enabled(false);
         assert_eq!(i.check_state(), Some(true));
         assert!(!i.is_enabled());
@@ -1440,7 +1443,7 @@ mod tests {
     }
 
     #[test]
-    fn cmd_memakai_tombol_utama_platform() {
+    fn cmd_uses_the_platform_primary_key() {
         let s = cmd(KeyCode::Character('s'));
         assert_eq!(s.modifiers(), Modifiers::COMMAND);
         assert!(cmd_shift(KeyCode::Character('s'))
@@ -1452,7 +1455,7 @@ mod tests {
     }
 
     #[test]
-    fn huruf_dan_angka_dipetakan_ke_code_fisik() {
+    fn letters_and_digits_map_to_physical_codes() {
         use muda::accelerator::Code;
         assert_eq!(muda_code(&KeyCode::Character('c')), Some(Code::KeyC));
         // Case must not matter: a shortcut is a key, not a character.
@@ -1461,7 +1464,7 @@ mod tests {
     }
 
     #[test]
-    fn tanda_baca_dan_tombol_bernama_dipetakan() {
+    fn punctuation_and_named_keys_are_mapped() {
         use muda::accelerator::Code;
         assert_eq!(muda_code(&KeyCode::Character(',')), Some(Code::Comma));
         assert_eq!(muda_code(&KeyCode::Character('=')), Some(Code::Equal));
@@ -1480,7 +1483,7 @@ mod tests {
     }
 
     #[test]
-    fn tombol_yang_tak_bisa_dipetakan_tidak_menghasilkan_pintasan_salah() {
+    fn an_unmappable_key_does_not_produce_a_wrong_shortcut() {
         // Better no accelerator at all than one bound to the wrong key.
         assert_eq!(muda_code(&KeyCode::Unidentified), None);
         assert_eq!(muda_code(&KeyCode::Named(NamedKey::Function(99))), None);
@@ -1489,7 +1492,7 @@ mod tests {
     }
 
     #[test]
-    fn modifier_diterjemahkan_satu_per_satu() {
+    fn modifiers_are_translated_one_by_one() {
         let m = muda_modifiers(Modifiers::SHIFT | Modifiers::ALT);
         assert!(m.contains(muda::accelerator::Modifiers::SHIFT));
         assert!(m.contains(muda::accelerator::Modifiers::ALT));
@@ -1499,11 +1502,11 @@ mod tests {
     }
 
     #[test]
-    fn accelerator_membawa_modifier_dan_tombol() {
+    fn an_accelerator_carries_modifiers_and_key() {
         // The point of the test: `Modifiers::COMMAND` written once has to come
         // out as ⌘ on macOS and Ctrl elsewhere. (muda normalises META to SUPER
         // on the way in, which is why the expected value is not simply META.)
-        let a = muda_accelerator(&cmd(KeyCode::Character('s'))).expect("bisa dipetakan");
+        let a = muda_accelerator(&cmd(KeyCode::Character('s'))).expect("can be mapped");
         assert_eq!(a.key(), muda::accelerator::Code::KeyS);
 
         #[cfg(target_os = "macos")]
@@ -1513,7 +1516,7 @@ mod tests {
     }
 
     #[test]
-    fn aktivasi_bisa_dicocokkan_dengan_id() {
+    fn an_activation_can_be_matched_by_id() {
         let a = MenuActivation::new("file.save");
         assert!(a.is("file.save"));
         assert!(!a.is("file.open"));

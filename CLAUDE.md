@@ -12,7 +12,7 @@ cargo test --workspace
 
 cargo test -p silka-widgets --lib button::   # one module's unit tests
 cargo test -p silka-testing --test visual    # golden-image tests
-cargo test --release -p silka-testing --test waktu_frame -- --nocapture   # frame-time gate
+cargo test --release -p silka-testing --test frame_time -- --nocapture   # frame-time gate
 
 cargo run -p silka-gallery -- --page table --solo --preset tailwind --appearance dark
 cargo run -p silka-todo                      # the app built in docs/TUTORIAL.md
@@ -91,4 +91,4 @@ To add a gallery page, write its module in `examples/gallery/src/` and add a var
 
 - `REKOMENDASI §…`, `KOMPONEN.md`, `INTEGRASI-NATIVE.md` and `STATUS.md`, cited throughout the code, are internal design notes in the gitignored `catatan/` folder and may not be present.
 - `AUDIT.md` is a dated snapshot, and some crate READMEs lag behind (for example "Known debt" in `crates/widgets/README.md`). Trust the code and the `lib.rs` module docs over both.
-- Write everything in English: identifiers, test names, assertion messages, comments and commit messages. Older code still has Indonesian names (`Halaman`, `jangkar`, most test names); do not copy that style into new code.
+- Write everything in English: identifiers, test names, assertion messages, comments and commit messages. The exceptions are the Indonesian locale data in `silka_core::locale` and the prose of `docs/TUTORIAL.md`.

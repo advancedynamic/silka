@@ -252,7 +252,7 @@ mod tests {
         uninstall_fonts();
         let a = active_fonts();
         let b = active_fonts();
-        assert!(a.ptr_eq(&b), "dua atlas berarti setiap glyph dua kali");
+        assert!(a.ptr_eq(&b), "two atlases mean every glyph twice");
     }
 
     #[test]
@@ -288,7 +288,7 @@ mod tests {
         assert!(panicked.is_err());
         assert!(
             active_fonts().ptr_eq(&outer),
-            "handle sebelumnya harus kembali walau closure panik"
+            "the previous handle must come back even if the closure panics"
         );
     }
 
@@ -303,7 +303,7 @@ mod tests {
                 assert_eq!(
                     short.style().rest,
                     explicit.style().rest,
-                    "bentuk pendek harus identik dengan jalur eksplisit"
+                    "the short form must be identical to the explicit path"
                 );
             }
         }
@@ -324,8 +324,8 @@ mod tests {
         with_fonts(&fonts, || {
             // Same engine handle means the same atlas, which is what stops a
             // glyph from being rasterized twice (§3.3).
-            let short = crate::text("Halo");
-            let explicit = crate::text_in(&fonts, "Halo");
+            let short = crate::text("Good");
+            let explicit = crate::text_in(&fonts, "Good");
             assert_eq!(short, explicit);
         });
     }

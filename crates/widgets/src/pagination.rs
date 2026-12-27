@@ -486,17 +486,17 @@ mod tests {
     // -- page_range ----------------------------------------------------------
 
     #[test]
-    fn rentang_kecil_menampilkan_semua_halaman_tanpa_elipsis() {
+    fn small_range_shows_every_page_without_an_ellipsis() {
         use PageItem::Page;
-        // Cukup kecil sehingga batas + tetangga sudah menutup seluruh
-        // rentang bahkan dari halaman pertama — tidak ada yang perlu dilipat.
+        // Small enough that the boundary plus the neighbours already cover the
+        // whole range even from the first page: there is nothing to fold.
         assert_eq!(page_range(1, 3, 1, 1), vec![Page(1), Page(2), Page(3)]);
     }
 
     #[test]
-    fn celah_satu_halaman_dijembatani_bukan_dilipat() {
+    fn one_page_gap_is_bridged_not_folded() {
         use PageItem::Page;
-        // 1 … 3 dan 1 2 3 sama lebar; angkanya lebih berguna dari tanda titik.
+        // 1 … 3 and 1 2 3 are equally wide; the number is more use than the dots.
         assert_eq!(
             page_range(3, 5, 0, 1),
             vec![Page(1), Page(2), Page(3), Page(4), Page(5)]
@@ -504,7 +504,7 @@ mod tests {
     }
 
     #[test]
-    fn halaman_di_tengah_rentang_panjang_dapat_dua_elipsis() {
+    fn page_in_the_middle_of_a_long_range_gets_two_ellipses() {
         use PageItem::{Ellipsis, Page};
         assert_eq!(
             page_range(50, 100, 2, 1),
@@ -523,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn dekat_ujung_kiri_hanya_sisi_kanan_yang_melipat() {
+    fn near_the_left_end_only_the_right_side_folds() {
         use PageItem::{Ellipsis, Page};
         assert_eq!(
             page_range(1, 100, 1, 1),
@@ -532,7 +532,7 @@ mod tests {
     }
 
     #[test]
-    fn dekat_ujung_kanan_hanya_sisi_kiri_yang_melipat() {
+    fn near_the_right_end_only_the_left_side_folds() {
         use PageItem::{Ellipsis, Page};
         assert_eq!(
             page_range(100, 100, 1, 1),
@@ -541,18 +541,18 @@ mod tests {
     }
 
     #[test]
-    fn nol_halaman_adalah_rentang_kosong_bukan_galat() {
+    fn zero_pages_is_an_empty_range_not_an_error() {
         assert_eq!(page_range(1, 0, 1, 1), Vec::new());
     }
 
     #[test]
-    fn satu_halaman_tidak_menghasilkan_elipsis() {
+    fn one_page_produces_no_ellipsis() {
         use PageItem::Page;
         assert_eq!(page_range(1, 1, 1, 1), vec![Page(1)]);
     }
 
     #[test]
-    fn halaman_saat_ini_di_luar_jangkauan_dijepit_bukan_panik() {
+    fn out_of_range_current_page_is_clamped_without_panic() {
         use PageItem::{Ellipsis, Page};
         assert_eq!(
             page_range(999, 20, 1, 1),
@@ -565,7 +565,7 @@ mod tests {
     }
 
     #[test]
-    fn boundaries_nol_tidak_menyertakan_ujung() {
+    fn zero_boundaries_do_not_include_the_ends() {
         use PageItem::{Ellipsis, Page};
         assert_eq!(page_range(10, 20, 1, 0), vec![Page(9), Page(10), Page(11)]);
         let _ = Ellipsis;
@@ -575,7 +575,7 @@ mod tests {
 
     /// One full click through the input layer: move, press, release — the
     /// same three-step contract [`crate::button`]'s own tests use.
-    fn klik(router: &mut InputRouter, tree: &mut RenderTree, p: silka_paint::Point) {
+    fn click(router: &mut InputRouter, tree: &mut RenderTree, p: silka_paint::Point) {
         for e in [
             PointerEvent::new(PointerPhase::Move, p, Duration::ZERO),
             PointerEvent::new(PointerPhase::Down, p, Duration::from_millis(8))
@@ -588,165 +588,161 @@ mod tests {
     }
 
     /// Click the button whose accessible name is `label`.
-    fn klik_label(tree: &mut RenderTree, label: &str) {
-        let titik = {
+    fn click_label(tree: &mut RenderTree, label: &str) {
+        let point = {
             let a11y = tree.access_tree(None);
             a11y.find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada kontrol bernama {label:?}:\n{}", a11y.dump()))
+                .unwrap_or_else(|| panic!("there is no control named {label:?}:\n{}", a11y.dump()))
                 .bounds
                 .center()
         };
         let mut router = InputRouter::new();
-        klik(&mut router, tree, titik);
+        click(&mut router, tree, point);
     }
 
     #[test]
-    fn grup_bernama_pagination_secara_default() {
+    fn group_is_named_pagination_by_default() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(pagination_in(&fonts, &t, 1, 10));
         let a11y = tree.access_tree(None);
-        let grup = a11y
+        let cluster = a11y
             .entries()
             .iter()
             .find(|e| e.node.role == AccessRole::Group)
-            .expect("grup pagination ada di pohon a11y");
-        assert_eq!(grup.node.label.as_deref(), Some("Pagination"));
+            .expect("the pagination group is in the a11y tree");
+        assert_eq!(cluster.node.label.as_deref(), Some("Pagination"));
     }
 
     #[test]
-    fn label_kustom_menggantikan_bawaan() {
+    fn custom_label_replaces_the_default() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(pagination_in(&fonts, &t, 1, 10).label("Search results"));
         let a11y = tree.access_tree(None);
-        let grup = a11y
+        let cluster = a11y
             .entries()
             .iter()
             .find(|e| e.node.role == AccessRole::Group)
-            .expect("grup pagination ada di pohon a11y");
-        assert_eq!(grup.node.label.as_deref(), Some("Search results"));
+            .expect("the pagination group is in the a11y tree");
+        assert_eq!(cluster.node.label.as_deref(), Some("Search results"));
     }
 
     #[test]
-    fn menekan_nomor_halaman_memanggil_on_change() {
+    fn pressing_a_page_number_calls_on_change() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dipanggil = Rc::new(RefCell::new(None));
-        let d = dipanggil.clone();
+        let called = Rc::new(RefCell::new(None));
+        let d = called.clone();
         let mut tree = built(pagination_in(&fonts, &t, 1, 20).on_change(move |p| {
             *d.borrow_mut() = Some(p);
         }));
 
-        klik_label(&mut tree, "2");
+        click_label(&mut tree, "2");
 
-        assert_eq!(*dipanggil.borrow(), Some(2));
+        assert_eq!(*called.borrow(), Some(2));
     }
 
     #[test]
-    fn menekan_ulang_halaman_saat_ini_tetap_memanggil_on_change() {
-        // Bukan `toggled` dalam arti tombol format (bold/italic): menekan
-        // halaman yang sedang aktif tetap sah, callback-nya idempoten di sisi
-        // aplikasi (lihat catatan di kepala modul).
+    fn pressing_the_current_page_again_still_calls_on_change() {
+        // Not `toggled` in the sense of a formatting button (bold/italic): pressing
+        // the page that is already active stays legal, and the callback is
+        // idempotent on the application side (see the note in the module docs).
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dipanggil = Rc::new(RefCell::new(None));
-        let d = dipanggil.clone();
+        let called = Rc::new(RefCell::new(None));
+        let d = called.clone();
         let mut tree = built(pagination_in(&fonts, &t, 3, 20).on_change(move |p| {
             *d.borrow_mut() = Some(p);
         }));
 
-        klik_label(&mut tree, "3");
+        click_label(&mut tree, "3");
 
-        assert_eq!(*dipanggil.borrow(), Some(3));
+        assert_eq!(*called.borrow(), Some(3));
     }
 
     #[test]
-    fn previous_nonaktif_di_halaman_pertama() {
+    fn previous_is_disabled_on_the_first_page() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dipanggil = Rc::new(RefCell::new(false));
-        let d = dipanggil.clone();
+        let called = Rc::new(RefCell::new(false));
+        let d = called.clone();
         let mut tree = built(pagination_in(&fonts, &t, 1, 20).on_change(move |_| {
             *d.borrow_mut() = true;
         }));
 
-        klik_label(&mut tree, "Previous");
+        click_label(&mut tree, "Previous");
 
         assert!(
-            !*dipanggil.borrow(),
-            "Previous di halaman pertama seharusnya tidak melakukan apa pun"
+            !*called.borrow(),
+            "Previous on the first page should do nothing"
         );
     }
 
     #[test]
-    fn next_nonaktif_di_halaman_terakhir() {
+    fn next_is_disabled_on_the_last_page() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dipanggil = Rc::new(RefCell::new(false));
-        let d = dipanggil.clone();
+        let called = Rc::new(RefCell::new(false));
+        let d = called.clone();
         let mut tree = built(pagination_in(&fonts, &t, 5, 5).on_change(move |_| {
             *d.borrow_mut() = true;
         }));
 
-        klik_label(&mut tree, "Next");
+        click_label(&mut tree, "Next");
 
-        assert!(
-            !*dipanggil.borrow(),
-            "Next di halaman terakhir seharusnya tidak melakukan apa pun"
-        );
+        assert!(!*called.borrow(), "Next on the last page should do nothing");
     }
 
     #[test]
-    fn previous_dan_next_pindah_satu_halaman() {
+    fn previous_and_next_move_one_page() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dipanggil = Rc::new(RefCell::new(None));
-        let d = dipanggil.clone();
+        let called = Rc::new(RefCell::new(None));
+        let d = called.clone();
         let mut tree = built(pagination_in(&fonts, &t, 5, 10).on_change(move |p| {
             *d.borrow_mut() = Some(p);
         }));
-        klik_label(&mut tree, "Next");
-        assert_eq!(*dipanggil.borrow(), Some(6));
+        click_label(&mut tree, "Next");
+        assert_eq!(*called.borrow(), Some(6));
 
-        let dipanggil = Rc::new(RefCell::new(None));
-        let d = dipanggil.clone();
+        let called = Rc::new(RefCell::new(None));
+        let d = called.clone();
         let mut tree = built(pagination_in(&fonts, &t, 5, 10).on_change(move |p| {
             *d.borrow_mut() = Some(p);
         }));
-        klik_label(&mut tree, "Previous");
-        assert_eq!(*dipanggil.borrow(), Some(4));
+        click_label(&mut tree, "Previous");
+        assert_eq!(*called.borrow(), Some(4));
     }
 
     #[test]
-    fn setiap_tombol_adalah_titik_fokus_sendiri() {
-        // Berbeda dari `segmented_control`: pagination bukan satu kontrol
-        // dengan satu titik fokus — Previous, tiap halaman, dan Next masing-
-        // masing adalah Tab stop-nya sendiri.
-        // Halaman tengah (2 dari 3), supaya Previous **dan** Next dua-duanya
-        // aktif — sebuah kontrol nonaktif dikecualikan dari urutan fokus.
+    fn every_button_is_its_own_focus_stop() {
+        // Unlike `segmented_control`, pagination is not one control with one focus
+        // stop: Previous, every page and Next are each a Tab stop of their own.
+        // The middle page (2 of 3), so that Previous **and** Next are both enabled;
+        // a disabled control is left out of the focus order.
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(pagination_in(&fonts, &t, 2, 3));
         let a11y = tree.access_tree(None);
-        // Previous, 1, 2, 3, Next — lima kontrol pressable, lima titik fokus.
+        // Previous, 1, 2, 3, Next: five pressable controls, five focus stops.
         assert_eq!(a11y.focus_order().count(), 5, "{}", a11y.dump());
     }
 
     #[test]
-    fn halaman_aktif_diumumkan_lewat_toggled() {
+    fn active_page_is_announced_through_toggled() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(pagination_in(&fonts, &t, 2, 5));
         let a11y = tree.access_tree(None);
-        let dua = a11y.find_label("2").expect("halaman 2 ada");
-        let tiga = a11y.find_label("3").expect("halaman 3 ada");
-        assert_eq!(dua.node.toggled, Some(AccessToggled::On));
-        assert_eq!(tiga.node.toggled, Some(AccessToggled::Off));
+        let two = a11y.find_label("2").expect("page 2 exists");
+        let three = a11y.find_label("3").expect("page 3 exists");
+        assert_eq!(two.node.toggled, Some(AccessToggled::On));
+        assert_eq!(three.node.toggled, Some(AccessToggled::Off));
     }
 
     #[test]
-    fn benar_di_kedua_preset_dan_kedua_penampilan() {
+    fn correct_in_both_presets_and_both_color_schemes() {
         let fonts = Fonts::bundled_only();
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
@@ -766,25 +762,25 @@ mod tests {
     }
 
     #[test]
-    fn nol_halaman_tetap_menampilkan_previous_dan_next_nonaktif() {
+    fn zero_pages_still_shows_disabled_previous_and_next() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(pagination_in(&fonts, &t, 1, 0));
         let a11y = tree.access_tree(None);
-        // Tidak ada nomor halaman yang berarti untuk 0 halaman, tapi Previous
-        // dan Next tetap ada di pohon — keduanya cuma nonaktif.
+        // No page number makes sense for 0 pages, but Previous and Next are still
+        // in the tree; both are merely disabled.
         assert!(a11y.find_label("Previous").is_some());
         assert!(a11y.find_label("Next").is_some());
         assert!(a11y.find_label("1").is_none());
     }
 
     #[test]
-    fn kunci_setiap_tombol_stabil_lintas_rebuild() {
-        // `total` cukup kecil sehingga rentang halaman yang tampil sama
-        // persis di kedua `current` — satu-satunya yang berubah adalah
-        // *tombol mana* yang `toggled`, bukan susunan tombolnya. Kalau kunci
-        // tidak stabil, view-diff akan membangun ulang tombolnya, bukan
-        // sekadar memindahkan state `toggled`.
+    fn every_button_key_is_stable_across_rebuilds() {
+        // `total` is small enough that the visible page range is identical for
+        // both values of `current`: the only thing that changes is *which button* is
+        // `toggled`, not how the buttons are arranged. If the keys were not stable,
+        // the view diff would rebuild the buttons instead of just moving the
+        // `toggled` state.
         let fonts = Fonts::bundled_only();
         let t = theme();
         assert_eq!(page_range(1, 3, 1, 1), page_range(2, 3, 1, 1));
@@ -798,7 +794,7 @@ mod tests {
 
         assert_eq!(
             stats.created, 0,
-            "tidak ada node yang seharusnya dibangun ulang saat halaman terpilih berubah"
+            "no node should be rebuilt when the selected page changes"
         );
     }
 }

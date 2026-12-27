@@ -141,16 +141,16 @@ pub fn nodes(tree: &RenderTree) -> Vec<NodeId> {
 /// Every [`TableHeaderBox`] in `tree`, in tree order.
 pub fn header_nodes(tree: &RenderTree) -> Vec<NodeId> {
     let mut out = Vec::new();
-    kumpulkan_header(tree, tree.root(), &mut out);
+    collect_headers(tree, tree.root(), &mut out);
     out
 }
 
-fn kumpulkan_header(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+fn collect_headers(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
     if tree.node_ref::<TableHeaderBox>(id).is_some() {
         out.push(id);
     }
-    for anak in tree.children(id) {
-        kumpulkan_header(tree, *anak, out);
+    for child in tree.children(id) {
+        collect_headers(tree, *child, out);
     }
 }
 
@@ -173,32 +173,32 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = sync(tree);
     for id in nodes(tree) {
-        let hasil = tree
+        let result = tree
             .node_mut_ref::<TableBody>(id)
             .map(|b| (b.advance(tick), b.is_animating()));
-        let Some((berubah, bergerak)) = hasil else {
+        let Some((changed, moving)) = result else {
             continue;
         };
-        if berubah {
+        if changed {
             tree.mark_needs_paint(id);
             dirty |= Dirty::PAINT;
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }
     for id in header_nodes(tree) {
-        let hasil = tree
+        let result = tree
             .node_mut_ref::<TableHeaderBox>(id)
             .map(|h| (h.advance(tick), h.is_animating()));
-        let Some((berubah, bergerak)) = hasil else {
+        let Some((changed, moving)) = result else {
             continue;
         };
-        if berubah {
+        if changed {
             tree.mark_needs_paint(id);
             dirty |= Dirty::PAINT;
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }

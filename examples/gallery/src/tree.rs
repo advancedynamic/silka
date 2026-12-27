@@ -42,34 +42,34 @@ use silka_widgets::{
 };
 
 /// The page title.
-pub const JUDUL: &str = "Tree (virtualised)";
+pub const TITLE: &str = "Tree (virtualised)";
 /// The tree's name for screen readers — and the anchor the tests look for.
-pub const NAMA_POHON: &str = "Files";
+pub const TREE_NAME: &str = "Files";
 
 /// How many volumes (roots).
 pub const VOLUME: u64 = 50;
 /// How many folders per volume.
 pub const FOLDER: u64 = 20;
 /// How many files per folder.
-pub const BERKAS: u64 = 50;
+pub const FILE: u64 = 50;
 /// Total number of nodes when everything is open — the number the demo is
 /// really about.
 #[allow(dead_code)]
-pub const TOTAL: usize = (VOLUME + VOLUME * FOLDER + VOLUME * FOLDER * BERKAS) as usize;
+pub const TOTAL: usize = (VOLUME + VOLUME * FOLDER + VOLUME * FOLDER * FILE) as usize;
 
 /// The expand-everything button.
-pub const TOMBOL_SEMUA: &str = "Expand all";
+pub const ALL_BUTTON: &str = "Expand all";
 /// The collapse-everything button.
-pub const TOMBOL_TUTUP: &str = "Collapse all";
+pub const CLOSE_BUTTON: &str = "Collapse all";
 /// The jump-far button.
-pub const TOMBOL_JAUH: &str = "Jump to file 40,000";
+pub const FAR_BUTTON: &str = "Jump to file 40,000";
 /// The button that empties the tree (showing off the empty state).
-pub const TOMBOL_KOSONG: &str = "Clear";
+pub const EMPTY_BUTTON: &str = "Clear";
 /// The button that puts the content back.
-pub const TOMBOL_ISI: &str = "Refill";
+pub const FILL_BUTTON: &str = "Refill";
 
 /// The empty-state text.
-pub const KOSONG: &str = "No files";
+pub const EMPTY: &str = "No files";
 
 // ---------------------------------------------------------------------------
 // A hierarchy nobody ever holds in memory
@@ -81,52 +81,52 @@ pub const KOSONG: &str = "No files";
 // makes the lazy-loading hook meaningful rather than decorative.
 
 /// What a key is: a volume, a folder, or a file.
-enum Simpul {
+enum Node {
     Volume(u64),
     Folder(u64),
-    Berkas(u64),
+    File(u64),
 }
 
-fn jenis(key: TreeKey) -> Simpul {
+fn kind(key: TreeKey) -> Node {
     if key < VOLUME {
-        Simpul::Volume(key)
+        Node::Volume(key)
     } else if key < VOLUME + VOLUME * FOLDER {
-        Simpul::Folder(key - VOLUME)
+        Node::Folder(key - VOLUME)
     } else {
-        Simpul::Berkas(key - VOLUME - VOLUME * FOLDER)
+        Node::File(key - VOLUME - VOLUME * FOLDER)
     }
 }
 
 /// The key of folder `f` inside volume `v`.
-fn kunci_folder(v: u64, f: u64) -> TreeKey {
+fn folder_key(v: u64, f: u64) -> TreeKey {
     VOLUME + v * FOLDER + f
 }
 
 /// The key of file `b` inside the folder with **folder index** `f`.
-fn kunci_berkas(f: u64, b: u64) -> TreeKey {
-    VOLUME + VOLUME * FOLDER + f * BERKAS + b
+fn file_key(f: u64, b: u64) -> TreeKey {
+    VOLUME + VOLUME * FOLDER + f * FILE + b
 }
 
 /// Every folder key — what "Expand all" opens.
-fn semua_folder() -> Vec<TreeKey> {
+fn all_folders() -> Vec<TreeKey> {
     (0..VOLUME)
-        .flat_map(|v| (0..FOLDER).map(move |f| kunci_folder(v, f)))
+        .flat_map(|v| (0..FOLDER).map(move |f| folder_key(v, f)))
         .chain(0..VOLUME)
         .collect()
 }
 
 /// The display name of a node.
-fn nama(key: TreeKey) -> String {
-    match jenis(key) {
-        Simpul::Volume(v) => format!("{} ({})", NAMA_VOLUME[(v % 5) as usize], v + 1),
-        Simpul::Folder(f) => NAMA_FOLDER[(f % 8) as usize].to_string(),
-        Simpul::Berkas(b) => format!("file-{:05}.txt", b + 1),
+fn name(key: TreeKey) -> String {
+    match kind(key) {
+        Node::Volume(v) => format!("{} ({})", VOLUME_NAME[(v % 5) as usize], v + 1),
+        Node::Folder(f) => FOLDER_NAME[(f % 8) as usize].to_string(),
+        Node::File(b) => format!("file-{:05}.txt", b + 1),
     }
 }
 
-const NAMA_VOLUME: [&str; 5] = ["Macintosh HD", "Archive", "Backups", "Projects", "Media"];
+const VOLUME_NAME: [&str; 5] = ["Macintosh HD", "Archive", "Backups", "Projects", "Media"];
 
-const NAMA_FOLDER: [&str; 8] = [
+const FOLDER_NAME: [&str; 8] = [
     "Documents",
     "Images",
     "Music",
@@ -138,7 +138,7 @@ const NAMA_FOLDER: [&str; 8] = [
 ];
 
 /// The size shown next to a file — fake data that still looks like data.
-fn ukuran(b: u64) -> String {
+fn size(b: u64) -> String {
     let kb = (b * 8_191) % 9_000 + 12;
     if kb < 1_000 {
         format!("{kb} KB")
@@ -153,28 +153,28 @@ fn ukuran(b: u64) -> String {
 /// what the user opened, and writing to it must not schedule a frame of its own
 /// — the expansion change already did.
 #[derive(Default)]
-struct Muatan {
-    dimuat: BTreeSet<TreeKey>,
-    versi: u64,
+struct Payload {
+    loaded: BTreeSet<TreeKey>,
+    version: u64,
 }
 
-impl Muatan {
-    fn muat(&mut self, key: TreeKey) {
-        if self.dimuat.insert(key) {
-            self.versi = self.versi.wrapping_add(1);
+impl Payload {
+    fn load(&mut self, key: TreeKey) {
+        if self.loaded.insert(key) {
+            self.version = self.version.wrapping_add(1);
         }
     }
 
-    fn muat_semua(&mut self, keys: impl IntoIterator<Item = TreeKey>) {
-        let sebelum = self.dimuat.len();
-        self.dimuat.extend(keys);
-        if self.dimuat.len() != sebelum {
-            self.versi = self.versi.wrapping_add(1);
+    fn load_all(&mut self, keys: impl IntoIterator<Item = TreeKey>) {
+        let before = self.loaded.len();
+        self.loaded.extend(keys);
+        if self.loaded.len() != before {
+            self.version = self.version.wrapping_add(1);
         }
     }
 
-    fn sudah(&self, key: TreeKey) -> bool {
-        self.dimuat.contains(&key)
+    fn already(&self, key: TreeKey) -> bool {
+        self.loaded.contains(&key)
     }
 }
 
@@ -184,25 +184,25 @@ impl Muatan {
 
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
-    let pohon_state = use_tree_state();
-    let dibuka = use_signal(|| None::<TreeKey>);
-    let terisi = use_signal(|| true);
-    let muatan = use_signal(|| Rc::new(RefCell::new(Muatan::default())));
+    let tree_state = use_tree_state();
+    let opened = use_signal(|| None::<TreeKey>);
+    let filled = use_signal(|| true);
+    let payload = use_signal(|| Rc::new(RefCell::new(Payload::default())));
     // The lazy-loading counter is a signal of its own so that reading it
     // rebuilds only the status line, never the tree (§2.5).
-    let dimuat = use_signal(|| 0usize);
+    let loaded = use_signal(|| 0usize);
 
     column([
-        crate::kepala::pembuka(
+        crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "Fifty thousand files in a thousand folders, and only a dozen or \
                  so rows ever become nodes — reusing the same virtualisation as \
                  the list component rather than a third system. Click the \
@@ -210,9 +210,9 @@ pub fn halaman(cx: &BuildCtx) -> View {
                  grows, and the rows below it move on a spring. A folder's \
                  contents are only fetched when that folder is opened.",
         ),
-        pohon(&t, pohon_state, dibuka, terisi, muatan, dimuat),
-        kendali(&t, pohon_state, terisi, muatan, dimuat),
-        status(pohon_state, dibuka, dimuat),
+        demo_tree(&t, tree_state, opened, filled, payload, loaded),
+        control_panel(&t, tree_state, filled, payload, loaded),
+        status(tree_state, opened, loaded),
     ])
     .spacing(t.space(4.0))
     .main(MainAlign::Start)
@@ -225,74 +225,74 @@ pub fn halaman(cx: &BuildCtx) -> View {
 ///
 /// The scroll axis **must** be bounded (the same rule as Flutter's): the bound
 /// lives here, not inside the container.
-fn pohon(
+fn demo_tree(
     t: &Theme,
     state: TreeState,
-    dibuka: Signal<Option<TreeKey>>,
-    terisi: Signal<bool>,
-    muatan: Signal<Rc<RefCell<Muatan>>>,
-    dimuat: Signal<usize>,
+    opened: Signal<Option<TreeKey>>,
+    filled: Signal<bool>,
+    payload: Signal<Rc<RefCell<Payload>>>,
+    loaded: Signal<usize>,
 ) -> View {
-    let ada = terisi.get();
-    let simpanan = muatan.peek();
-    let versi = simpanan.borrow().versi;
+    let exists = filled.get();
+    let storage = payload.peek();
+    let version = storage.borrow().version;
 
     // The source: called **only** for folders that are actually open, and it
     // answers nothing at all until that folder has been loaded.
-    let untuk_sumber = simpanan.clone();
-    let sumber = move |induk: Option<TreeKey>| -> Vec<TreeNode> {
-        if !ada {
+    let for_source = storage.clone();
+    let source = move |parent: Option<TreeKey>| -> Vec<TreeNode> {
+        if !exists {
             return Vec::new();
         }
-        let muatan = untuk_sumber.borrow();
-        match induk {
-            None => (0..VOLUME).map(|v| TreeNode::branch(v, nama(v))).collect(),
-            Some(k) if !muatan.sudah(k) => Vec::new(),
-            Some(k) => match jenis(k) {
-                Simpul::Volume(v) => (0..FOLDER)
+        let payload = for_source.borrow();
+        match parent {
+            None => (0..VOLUME).map(|v| TreeNode::branch(v, name(v))).collect(),
+            Some(k) if !payload.already(k) => Vec::new(),
+            Some(k) => match kind(k) {
+                Node::Volume(v) => (0..FOLDER)
                     .map(|f| {
-                        let key = kunci_folder(v, f);
-                        TreeNode::branch(key, nama(key))
+                        let key = folder_key(v, f);
+                        TreeNode::branch(key, name(key))
                     })
                     .collect(),
-                Simpul::Folder(f) => (0..BERKAS)
+                Node::Folder(f) => (0..FILE)
                     .map(|b| {
-                        let key = kunci_berkas(f, b);
-                        TreeNode::leaf(key, nama(key))
+                        let key = file_key(f, b);
+                        TreeNode::leaf(key, name(key))
                     })
                     .collect(),
-                Simpul::Berkas(_) => Vec::new(),
+                Node::File(_) => Vec::new(),
             },
         }
     };
 
     let theme = *t;
-    let untuk_buka = simpanan.clone();
+    let for_open = storage.clone();
 
     expanded(
-        tree(state, sumber, move |r| baris(&theme, r))
+        tree(state, source, move |r| row_view(&theme, r))
             .row_extent(t.control_of(ControlToken::Row))
             .dense()
             .guides(t.space(0.25))
             .multi_selection()
             // Everything the source's answer depends on has to be in this
-            // number, `terisi` included — the flattening is cached, and a
+            // number, `filled` included — the flattening is cached, and a
             // source that quietly started answering differently would never be
             // asked again.
-            .data_version(versi.wrapping_mul(2) + u64::from(ada))
-            .label(NAMA_POHON)
+            .data_version(version.wrapping_mul(2) + u64::from(exists))
+            .label(TREE_NAME)
             .background(silka_widgets::sidebar::content_background(t))
             .corners(t.corners(t.radius.md))
             .border(t.space(0.25), t.color.separator)
-            .empty(move || kosong(&theme))
+            .empty(move || empty(&theme))
             // **The lazy-loading hook.** The children are fetched exactly when
             // the folder opens, and the version bump is what tells the tree to
             // ask the source again.
             .on_expand(move |key| {
-                untuk_buka.borrow_mut().muat(key);
-                dimuat.set(untuk_buka.borrow().dimuat.len());
+                for_open.borrow_mut().load(key);
+                loaded.set(for_open.borrow().loaded.len());
             })
-            .on_activate(move |key| dibuka.set(Some(key))),
+            .on_activate(move |key| opened.set(Some(key))),
     )
     .into()
 }
@@ -301,8 +301,8 @@ fn pohon(
 ///
 /// Called **only** for rows that are actually visible — that is virtualization's
 /// promise, and that is why fifty thousand files are allowed here.
-fn baris(t: &Theme, r: &TreeRow) -> View {
-    let judul = text(r.label.to_string())
+fn row_view(t: &Theme, r: &TreeRow) -> View {
+    let title = text(r.label.to_string())
         .size(t.typography.body_size)
         .weight(if r.expandable {
             FontWeight::MEDIUM
@@ -312,19 +312,19 @@ fn baris(t: &Theme, r: &TreeRow) -> View {
         .color(t.color.label)
         .single_line();
 
-    let keterangan = match jenis(r.key) {
-        Simpul::Volume(_) => format!("{FOLDER} folder"),
-        Simpul::Folder(_) => format!("{BERKAS} files"),
-        Simpul::Berkas(b) => ukuran(b),
+    let caption = match kind(r.key) {
+        Node::Volume(_) => format!("{FOLDER} folder"),
+        Node::Folder(_) => format!("{FILE} files"),
+        Node::File(b) => size(b),
     };
 
     row([
-        View::from(judul),
+        View::from(title),
         // A spacer: the right-hand column is always trailing-aligned, without a
         // single layout number on this page.
         View::from(spacer()),
         View::from(
-            text(keterangan)
+            text(caption)
                 .size(t.typography.footnote.size)
                 .color(t.color.tertiary_label)
                 .single_line(),
@@ -337,9 +337,9 @@ fn baris(t: &Theme, r: &TreeRow) -> View {
 }
 
 /// What an empty tree shows instead of a blank box.
-fn kosong(t: &Theme) -> View {
+fn empty(t: &Theme) -> View {
     column([View::from(
-        text(KOSONG)
+        text(EMPTY)
             .size(t.typography.body_size)
             .color(t.color.tertiary_label)
             .single_line(),
@@ -352,41 +352,41 @@ fn kosong(t: &Theme) -> View {
 
 /// The buttons — proof that opening everything, closing everything, and
 /// jumping far all work on fifty thousand nodes.
-fn kendali(
+fn control_panel(
     t: &Theme,
     state: TreeState,
-    terisi: Signal<bool>,
-    muatan: Signal<Rc<RefCell<Muatan>>>,
-    dimuat: Signal<usize>,
+    filled: Signal<bool>,
+    payload: Signal<Rc<RefCell<Payload>>>,
+    loaded: Signal<usize>,
 ) -> View {
-    let untuk_semua = muatan.peek();
-    let ada = terisi.get();
+    let for_all = payload.peek();
+    let exists = filled.get();
 
     row([
-        View::from(button(TOMBOL_SEMUA).on_press(move || {
+        View::from(button(ALL_BUTTON).on_press(move || {
             // "Expand all" loads first and then opens: a single rebuild, and —
             // deliberately — no height animation (§3.5, `open_many`).
-            untuk_semua.borrow_mut().muat_semua(semua_folder());
-            dimuat.set(untuk_semua.borrow().dimuat.len());
-            state.open_many(semua_folder());
+            for_all.borrow_mut().load_all(all_folders());
+            loaded.set(for_all.borrow().loaded.len());
+            state.open_many(all_folders());
         })),
         View::from(
-            button_variant(TOMBOL_TUTUP, ButtonVariant::Secondary).on_press(move || {
+            button_variant(CLOSE_BUTTON, ButtonVariant::Secondary).on_press(move || {
                 state.collapse_all();
             }),
         ),
         View::from(
-            button_variant(TOMBOL_JAUH, ButtonVariant::Secondary).on_press(move || {
-                let baris = state.flat().len();
-                state.scroll_to_row(baris.saturating_sub(11_000), baris);
+            button_variant(FAR_BUTTON, ButtonVariant::Secondary).on_press(move || {
+                let row_view = state.flat().len();
+                state.scroll_to_row(row_view.saturating_sub(11_000), row_view);
             }),
         ),
         View::from(
             button_variant(
-                if ada { TOMBOL_KOSONG } else { TOMBOL_ISI },
+                if exists { EMPTY_BUTTON } else { FILL_BUTTON },
                 ButtonVariant::Ghost,
             )
-            .on_press(move || terisi.set(!ada)),
+            .on_press(move || filled.set(!exists)),
         ),
     ])
     .spacing(t.space(3.0))
@@ -396,26 +396,26 @@ fn kendali(
 
 /// The status line — **the only place the selection is read**, so moving the
 /// highlight rebuilds just this text (§2.5).
-fn status(state: TreeState, dibuka: Signal<Option<TreeKey>>, dimuat: Signal<usize>) -> View {
-    component("status-pohon", move |cx| {
+fn status(state: TreeState, opened: Signal<Option<TreeKey>>, loaded: Signal<usize>) -> View {
+    component("tree-status", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let seleksi = state.selection();
-        let terlihat = state.flat().len();
-        let terpilih = match seleksi.len() {
+        let selection = state.selection();
+        let visible = state.flat().len();
+        let selected = match selection.len() {
             0 => "none yet".to_string(),
-            1 => seleksi
+            1 => selection
                 .lead()
                 .and_then(|i| state.flat().get(i).map(|r| r.label.to_string()))
                 .unwrap_or_else(|| "one row".to_string()),
             n => format!("{n} rows"),
         };
-        let aktif = dibuka
+        let active = opened
             .get()
-            .map(|k| format!("opened {}", nama(k)))
+            .map(|k| format!("opened {}", name(k)))
             .unwrap_or_else(|| "double-tap or Enter to open".to_string());
         text(format!(
-            "Rows shown: {terlihat} · folders loaded: {} · selected: {terpilih} · {aktif}",
-            dimuat.get()
+            "Rows shown: {visible} · folders loaded: {} · selected: {selected} · {active}",
+            loaded.get()
         ))
         .size(t.typography.body_size)
         .color(t.color.tertiary_label)
@@ -442,12 +442,12 @@ mod tests {
 
     /// A headless app assembled **exactly the way `run_app_with` does it**.
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
     /// Pump frames until the app is genuinely at rest **and** no spring is
     /// still pending.
-    fn diam(ui: &mut AppRuntime) {
+    fn idle(ui: &mut AppRuntime) {
         for _ in 0..16 {
             ui.animate(|tree, _| {
                 silka_widgets::settle(tree);
@@ -461,199 +461,199 @@ mod tests {
         }
     }
 
-    fn pohon_node(ui: &AppRuntime) -> &TreeBody {
+    fn tree_node(ui: &AppRuntime) -> &TreeBody {
         let id = nodes(ui.tree())[0];
         ui.tree().node_ref::<TreeBody>(id).expect("TreeBody")
     }
 
     /// How many rows actually became nodes.
-    fn baris_di_pohon(ui: &AppRuntime) -> usize {
-        fn hitung(tree: &silka_core::tree::RenderTree, id: silka_core::tree::NodeId) -> usize {
+    fn row_in_tree(ui: &AppRuntime) -> usize {
+        fn count_up(tree: &silka_core::tree::RenderTree, id: silka_core::tree::NodeId) -> usize {
             usize::from(tree.node_ref::<TreeRowBox>(id).is_some())
                 + tree
                     .children(id)
                     .iter()
-                    .map(|c| hitung(tree, *c))
+                    .map(|c| count_up(tree, *c))
                     .sum::<usize>()
         }
-        hitung(ui.tree(), ui.tree().root())
+        count_up(ui.tree(), ui.tree().root())
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let demo_tree = ui.access_tree();
+        demo_tree
             .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", demo_tree.dump()))
             .bounds
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point, mulai: Duration) {
+    fn click(ui: &mut AppRuntime, point: Point, start: Duration) {
         ui.dispatch(&Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            titik,
-            mulai,
+            point,
+            start,
         )));
         ui.dispatch(&Event::Pointer(
-            PointerEvent::new(PointerPhase::Down, titik, mulai).button(PointerButton::Primary),
+            PointerEvent::new(PointerPhase::Down, point, start).button(PointerButton::Primary),
         ));
         ui.dispatch(&Event::Pointer(
-            PointerEvent::new(PointerPhase::Up, titik, mulai + Duration::from_millis(10))
+            PointerEvent::new(PointerPhase::Up, point, start + Duration::from_millis(10))
                 .button(PointerButton::Primary),
         ));
-        diam(ui);
+        idle(ui);
     }
 
-    /// True when the status line contains `teks`.
-    fn memuat(ui: &AppRuntime, teks: &str) -> bool {
+    /// True when the status line contains `text`.
+    fn loading(ui: &AppRuntime, text: &str) -> bool {
         ui.access_tree()
             .entries()
             .iter()
-            .any(|e| e.node.label.as_deref().is_some_and(|l| l.contains(teks)))
+            .any(|e| e.node.label.as_deref().is_some_and(|l| l.contains(text)))
     }
 
-    fn tombol(ui: &mut AppRuntime, key: NamedKey) {
+    fn button(ui: &mut AppRuntime, key: NamedKey) {
         ui.dispatch(&Event::Key(KeyEvent::pressed(
             KeyCode::Named(key),
             Duration::ZERO,
         )));
-        diam(ui);
+        idle(ui);
     }
 
     #[test]
-    fn halaman_terbuka_dengan_volumenya_saja() {
+    fn the_page_opens_with_only_its_volumes() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        diam(&mut ui);
+        idle(&mut ui);
 
         assert_eq!(
-            pohon_node(&ui).flat().len(),
+            tree_node(&ui).flat().len(),
             VOLUME as usize,
-            "pohon tertutup harus hanya menampilkan volumenya"
+            "a closed tree must show only its volumes"
         );
-        assert!(baris_di_pohon(&ui) > 0, "tidak ada baris sama sekali");
-        assert!(ui.is_idle(), "halaman diam menyisakan pekerjaan");
+        assert!(row_in_tree(&ui) > 0, "there are no rows at all");
+        assert!(ui.is_idle(), "an idle page leaves work behind");
     }
 
     #[test]
-    fn buka_semua_lima_puluh_ribu_simpul_tetap_belasan_node() {
+    fn expanding_all_fifty_thousand_nodes_still_gives_a_dozen_or_so() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        diam(&mut ui);
+        idle(&mut ui);
 
-        let p = kotak(&ui, TOMBOL_SEMUA).center();
-        klik(&mut ui, p, Duration::from_secs(1));
+        let p = bounds(&ui, ALL_BUTTON).center();
+        click(&mut ui, p, Duration::from_secs(1));
 
         assert_eq!(
-            pohon_node(&ui).flat().len(),
+            tree_node(&ui).flat().len(),
             TOTAL,
-            "seluruh pohon harus terbuka"
+            "the whole tree must be open"
         );
-        let baris = baris_di_pohon(&ui);
+        let row_view = row_in_tree(&ui);
         assert!(
-            baris < 60,
-            "lima puluh ribu simpul menjadi {baris} node — virtualisasi bocor"
+            row_view < 60,
+            "fifty thousand nodes became {row_view} nodes — virtualization leaks"
         );
 
         // And it stays that way after jumping deep into the data.
-        let p = kotak(&ui, TOMBOL_JAUH).center();
-        klik(&mut ui, p, Duration::from_secs(4));
+        let p = bounds(&ui, FAR_BUTTON).center();
+        click(&mut ui, p, Duration::from_secs(4));
         assert!(
-            pohon_node(&ui).first() > 30_000,
-            "jendela tidak ikut melompat: {}",
-            pohon_node(&ui).first()
+            tree_node(&ui).first() > 30_000,
+            "the window did not jump along: {}",
+            tree_node(&ui).first()
         );
-        assert!(
-            baris_di_pohon(&ui) < 60,
-            "jendela membengkak setelah melompat"
-        );
+        assert!(row_in_tree(&ui) < 60, "the window bloated after jumping");
     }
 
     #[test]
-    fn folder_dimuat_saat_dibuka_bukan_sebelumnya() {
+    fn a_folder_is_loaded_on_opening_and_not_before() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
-        diam(&mut ui);
+        idle(&mut ui);
         assert!(
-            memuat(&ui, "folders loaded: 0"),
-            "ada yang sudah dimuat padahal belum ada yang dibuka:\n{}",
+            loading(&ui, "folders loaded: 0"),
+            "something is already loaded although nothing has been opened yet:\n{}",
             ui.access_tree().dump()
         );
 
         // Open the first volume by keyboard — the same path a screen-reader
         // user takes.
         for _ in 0..8 {
-            tombol(&mut ui, NamedKey::Tab);
-            if pohon_node(&ui).is_focused() {
+            button(&mut ui, NamedKey::Tab);
+            if tree_node(&ui).is_focused() {
                 break;
             }
         }
-        assert!(pohon_node(&ui).is_focused(), "pohon tidak bisa dicapai Tab");
-        tombol(&mut ui, NamedKey::ArrowRight);
+        assert!(
+            tree_node(&ui).is_focused(),
+            "the tree cannot be reached with Tab"
+        );
+        button(&mut ui, NamedKey::ArrowRight);
 
         assert_eq!(
-            pohon_node(&ui).flat().len(),
+            tree_node(&ui).flat().len(),
             (VOLUME + FOLDER) as usize,
-            "isi folder tidak muncul setelah dibuka"
+            "the folder content did not appear after opening"
         );
         assert!(
-            memuat(&ui, "folders loaded: 1"),
-            "penghitung pemuatan tidak ikut bergerak:\n{}",
+            loading(&ui, "folders loaded: 1"),
+            "the load counter did not move along:\n{}",
             ui.access_tree().dump()
         );
     }
 
     #[test]
-    fn pohon_dan_barisnya_terbaca_screen_reader() {
+    fn the_tree_and_its_rows_are_readable_by_a_screen_reader() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
-        diam(&mut ui);
+        idle(&mut ui);
 
-        let pohon = ui.access_tree();
-        let akar = pohon
+        let demo_tree = ui.access_tree();
+        let root = demo_tree
             .find_role(AccessRole::Tree)
-            .unwrap_or_else(|| panic!("{}", pohon.dump()));
-        assert_eq!(akar.node.label.as_deref(), Some(NAMA_POHON));
-        assert!(akar.node.actions.contains(AccessActions::FOCUS));
+            .unwrap_or_else(|| panic!("{}", demo_tree.dump()));
+        assert_eq!(root.node.label.as_deref(), Some(TREE_NAME));
+        assert!(root.node.actions.contains(AccessActions::FOCUS));
 
-        let baris: Vec<_> = pohon
+        let row_view: Vec<_> = demo_tree
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::TreeItem)
             .collect();
-        assert!(!baris.is_empty(), "tidak ada baris di pohon a11y");
-        let pertama = &baris[0].node;
-        assert_eq!(pertama.level, Some(1));
-        assert_eq!(pertama.position_in_set, Some(1));
-        assert_eq!(pertama.size_of_set, Some(VOLUME as usize));
-        assert_eq!(pertama.expanded, Some(false), "volume tertutup");
-        assert!(pertama.actions.contains(AccessActions::EXPAND));
+        assert!(!row_view.is_empty(), "there are no rows in the a11y tree");
+        let first = &row_view[0].node;
+        assert_eq!(first.level, Some(1));
+        assert_eq!(first.position_in_set, Some(1));
+        assert_eq!(first.size_of_set, Some(VOLUME as usize));
+        assert_eq!(first.expanded, Some(false), "the volume is closed");
+        assert!(first.actions.contains(AccessActions::EXPAND));
     }
 
     #[test]
-    fn kosongkan_menampilkan_empty_state() {
+    fn clear_shows_the_empty_state() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        diam(&mut ui);
+        idle(&mut ui);
 
-        let p = kotak(&ui, TOMBOL_KOSONG).center();
-        klik(&mut ui, p, Duration::from_secs(1));
-        assert_eq!(pohon_node(&ui).flat().len(), 0);
-        assert_eq!(baris_di_pohon(&ui), 0);
+        let p = bounds(&ui, EMPTY_BUTTON).center();
+        click(&mut ui, p, Duration::from_secs(1));
+        assert_eq!(tree_node(&ui).flat().len(), 0);
+        assert_eq!(row_in_tree(&ui), 0);
         assert!(
-            ui.access_tree().find_label(KOSONG).is_some(),
-            "empty state tidak terbaca:\n{}",
+            ui.access_tree().find_label(EMPTY).is_some(),
+            "the empty state is not readable:\n{}",
             ui.access_tree().dump()
         );
     }
 
     #[test]
-    fn benar_di_kedua_preset_dan_kedua_appearance() {
+    fn correct_in_both_presets_and_both_appearances() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let mut ui = ui(t);
-                diam(&mut ui);
+                idle(&mut ui);
                 assert_eq!(ui.scene().clear_color(), t.color.background);
                 assert!(
-                    baris_di_pohon(&ui) > 0,
-                    "pohon kosong di {preset:?} {appearance:?}"
+                    row_in_tree(&ui) > 0,
+                    "empty tree in {preset:?} {appearance:?}"
                 );
-                let warna: Vec<_> = ui
+                let color: Vec<_> = ui
                     .scene()
                     .commands()
                     .iter()
@@ -662,7 +662,7 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                for w in warna {
+                for w in color {
                     assert!(
                         [
                             t.color.label,
@@ -671,7 +671,7 @@ mod tests {
                             t.color.on_accent,
                         ]
                         .contains(&w),
-                        "warna teks lepas dari token: {w:?} ({preset:?} {appearance:?})"
+                        "text color is not from a token: {w:?} ({preset:?} {appearance:?})"
                     );
                 }
             }

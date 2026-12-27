@@ -33,22 +33,22 @@ use silka_widgets::{
 };
 
 /// The page title.
-pub const JUDUL: &str = "Layout & media";
+pub const TITLE: &str = "Layout & media";
 
 /// The a11y name of the divider that opens the separator section — proof that
 /// a divider can carry a name at all.
-pub const NAMA_PEMISAH: &str = "Section divider";
+pub const DIVIDER_NAME: &str = "Section divider";
 
 /// The a11y name of the specimen picture.
-pub const NAMA_GAMBAR: &str = "Chequerboard specimen";
+pub const IMAGE_NAME: &str = "Chequerboard specimen";
 
 /// Width of the page content, in spacing steps.
-const LEBAR_LANGKAH: f32 = 120.0;
+const STEP_WIDTH: f32 = 120.0;
 
 /// The specimen bitmap's size, in pixels.
-const SPESIMEN_W: u32 = 64;
+const SPECIMEN_W: u32 = 64;
 /// The specimen bitmap's height, in pixels.
-const SPESIMEN_H: u32 = 32;
+const SPECIMEN_H: u32 = 32;
 
 thread_local! {
     /// The specimen bitmap, inserted **once** for the life of the thread.
@@ -56,7 +56,7 @@ thread_local! {
     /// A page function runs on every rebuild, and inserting a bitmap on every
     /// rebuild would grow the atlas without limit — the exact mistake the atlas
     /// cannot protect an application from, so the application must not make it.
-    static SPESIMEN: RefCell<Option<ImageId>> = const { RefCell::new(None) };
+    static SPECIMEN: RefCell<Option<ImageId>> = const { RefCell::new(None) };
 }
 
 /// A 2:1 coverage mask: a solid frame around a checkerboard.
@@ -65,15 +65,15 @@ thread_local! {
 /// as coverage, and the theme token tints it at draw time — so even the demo
 /// picture on this page holds no colour of its own (§2.6). The shape is chosen
 /// so that a crop is unmistakable: the frame disappears on the cropped edges.
-fn spesimen_alpha() -> Vec<u8> {
-    let mut alpha = vec![0u8; (SPESIMEN_W * SPESIMEN_H) as usize];
-    for y in 0..SPESIMEN_H {
-        for x in 0..SPESIMEN_W {
-            let border = x < 2 || y < 2 || x >= SPESIMEN_W - 2 || y >= SPESIMEN_H - 2;
-            let papan = ((x / 8) + (y / 8)) % 2 == 0;
-            alpha[(y * SPESIMEN_W + x) as usize] = if border {
+fn alpha_specimen() -> Vec<u8> {
+    let mut alpha = vec![0u8; (SPECIMEN_W * SPECIMEN_H) as usize];
+    for y in 0..SPECIMEN_H {
+        for x in 0..SPECIMEN_W {
+            let border = x < 2 || y < 2 || x >= SPECIMEN_W - 2 || y >= SPECIMEN_H - 2;
+            let board = ((x / 8) + (y / 8)) % 2 == 0;
+            alpha[(y * SPECIMEN_W + x) as usize] = if border {
                 255
-            } else if papan {
+            } else if board {
                 190
             } else {
                 70
@@ -84,15 +84,15 @@ fn spesimen_alpha() -> Vec<u8> {
 }
 
 /// The specimen's handle, inserting it on first use.
-fn spesimen() -> Option<ImageId> {
-    SPESIMEN.with(|slot| {
+fn specimen() -> Option<ImageId> {
+    SPECIMEN.with(|slot| {
         if let Some(id) = *slot.borrow() {
             return Some(id);
         }
         let id = silka_widgets::active_images().insert_mask(
-            SPESIMEN_W,
-            SPESIMEN_H,
-            &spesimen_alpha(),
+            SPECIMEN_W,
+            SPECIMEN_H,
+            &alpha_specimen(),
         )?;
         *slot.borrow_mut() = Some(id);
         Some(id)
@@ -100,7 +100,7 @@ fn spesimen() -> Option<ImageId> {
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
@@ -111,34 +111,34 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .items_start()
         .gap_4()
         .p_5()
-        .child(crate::kepala::pembuka(
+        .child(crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "The seven most basic components in the catalogue, and the \
                  last ones written. Before they existed, the gallery and the \
                  dashboard each built separators out of constrained empty boxes \
                  and gaps out of zero-sized flex children. All of that is gone — \
                  this page is what replaced it.",
         ))
-        .child(judul_bagian("Spacer & divider"))
-        .child(bagian_pemisah(&t))
-        .child(judul_bagian("Stack (z axis)"))
-        .child(bagian_stack(&t))
-        .child(judul_bagian("Align & center"))
-        .child(bagian_align(&t))
-        .child(judul_bagian("Aspect ratio"))
-        .child(bagian_rasio(&t))
-        .child(judul_bagian("Icon"))
-        .child(bagian_ikon(&t))
-        .child(judul_bagian("Image — fit mode & rounded clip"))
-        .child(bagian_gambar(&t))
+        .child(section_title("Spacer & divider"))
+        .child(divider_section(&t))
+        .child(section_title("Stack (z axis)"))
+        .child(stack_section(&t))
+        .child(section_title("Align & center"))
+        .child(align_section(&t))
+        .child(section_title("Aspect ratio"))
+        .child(ratio_section(&t))
+        .child(section_title("Icon"))
+        .child(icon_section(&t))
+        .child(section_title("Image — fit mode & rounded clip"))
+        .child(image_section(&t))
         .into()
 }
 
 /// A section heading.
-fn judul_bagian(judul: &str) -> View {
-    text(judul)
+fn section_title(title: &str) -> View {
+    text(title)
         .font(FontToken::Caption1)
         .font_semibold()
         .text_color(ColorToken::SecondaryLabel)
@@ -147,8 +147,8 @@ fn judul_bagian(judul: &str) -> View {
 }
 
 /// A small caption under a specimen.
-fn keterangan(teks: &str) -> View {
-    text(teks)
+fn caption_text(body_text: &str) -> View {
+    text(body_text)
         .text_xs()
         .text_color(ColorToken::TertiaryLabel)
         .single_line()
@@ -156,12 +156,12 @@ fn keterangan(teks: &str) -> View {
 }
 
 /// A specimen with its caption underneath.
-fn spesimen_kolom(isi: View, caption: &str) -> View {
+fn column_specimen(content: View, caption: &str) -> View {
     div()
         .items_start()
         .gap_1()
-        .child(isi)
-        .child(keterangan(caption))
+        .child(content)
+        .child(caption_text(caption))
         .into()
 }
 
@@ -170,10 +170,10 @@ fn spesimen_kolom(isi: View, caption: &str) -> View {
 // ---------------------------------------------------------------------------
 
 /// A card whose header is pushed apart by a spacer and separated by a divider.
-fn bagian_pemisah(t: &Theme) -> View {
-    let judul_baris = |kiri: &str, kanan: &str| -> View {
+fn divider_section(t: &Theme) -> View {
+    let row_title = |left: &str, right: &str| -> View {
         row([
-            text(kiri)
+            text(left)
                 .text_base()
                 .text_color(ColorToken::Label)
                 .single_line()
@@ -181,7 +181,7 @@ fn bagian_pemisah(t: &Theme) -> View {
             // The whole reason `spacer()` exists: the gap belongs to the layout
             // engine, and there is no number here to get wrong.
             View::from(spacer()),
-            text(kanan)
+            text(right)
                 .text_sm()
                 .text_color(ColorToken::SecondaryLabel)
                 .single_line()
@@ -193,28 +193,28 @@ fn bagian_pemisah(t: &Theme) -> View {
         .into()
     };
 
-    let kartu = div()
+    let card = div()
         .items_stretch()
         .bg(ColorToken::Surface)
         .rounded_lg()
         .border_1()
         .border_color(ColorToken::Separator)
-        .child(judul_baris("Active loans", "128"))
+        .child(row_title("Active loans", "128"))
         // A named divider: the one case where a separator earns a name, because
         // it genuinely opens a section.
-        .child(divider().label(NAMA_PEMISAH))
-        .child(judul_baris("Awaiting akad", "12"))
+        .child(divider().label(DIVIDER_NAME))
+        .child(row_title("Awaiting akad", "12"))
         // …and an inset one, the shape a list separator takes when it lines up
         // with the row's text. The inset is reading-relative, so it mirrors.
         .child(divider().inset_start(SpaceToken::S4))
-        .child(judul_baris("Rejected", "3"))
+        .child(row_title("Rejected", "3"))
         .child(divider().inset(SpaceToken::S4))
-        .child(judul_baris("Paid", "1.204"));
+        .child(row_title("Paid", "1.204"));
 
-    let vertikal = row([
-        keterangan("left"),
+    let vertical = row([
+        caption_text("left"),
         divider().vertical().into(),
-        keterangan("right"),
+        caption_text("right"),
     ])
     .gap_3()
     .cross(CrossAlign::Stretch);
@@ -224,17 +224,17 @@ fn bagian_pemisah(t: &Theme) -> View {
         .gap_4()
         .child(constrained(
             BoxConstraints::new(
-                t.space(LEBAR_LANGKAH * 0.5),
-                t.space(LEBAR_LANGKAH * 0.5),
+                t.space(STEP_WIDTH * 0.5),
+                t.space(STEP_WIDTH * 0.5),
                 0.0,
                 f32::INFINITY,
             ),
-            kartu,
+            card,
         ))
-        .child(spesimen_kolom(
+        .child(column_specimen(
             constrained(
                 BoxConstraints::new(0.0, f32::INFINITY, t.space(8.0), t.space(8.0)),
-                vertikal,
+                vertical,
             )
             .into(),
             "divider().vertical()",
@@ -247,9 +247,9 @@ fn bagian_pemisah(t: &Theme) -> View {
 // ---------------------------------------------------------------------------
 
 /// A tile with a count badge pinned to one corner — the canonical stack.
-fn bagian_stack(t: &Theme) -> View {
-    let ubin = |alignment: Alignment, caption: &str| -> View {
-        let dasar = div()
+fn stack_section(t: &Theme) -> View {
+    let tile = |alignment: Alignment, caption: &str| -> View {
+        let base = div()
             .items_center()
             .justify_center()
             .bg(ColorToken::Surface)
@@ -263,7 +263,7 @@ fn bagian_stack(t: &Theme) -> View {
                     .single_line(),
             );
 
-        let lencana = div()
+        let badge = div()
             .items_center()
             .justify_center()
             .px_2()
@@ -278,7 +278,7 @@ fn bagian_stack(t: &Theme) -> View {
                     .single_line(),
             );
 
-        spesimen_kolom(
+        column_specimen(
             constrained(
                 BoxConstraints::new(t.space(22.0), t.space(22.0), t.space(14.0), t.space(14.0)),
                 // `expand()` hands the whole box to **both** children: the tile
@@ -286,8 +286,8 @@ fn bagian_stack(t: &Theme) -> View {
                 // a corner. That is the pattern `stack`'s docs describe for a
                 // child that needs a different corner from its siblings.
                 stack([
-                    View::from(dasar),
-                    View::from(align(lencana).alignment(alignment)),
+                    View::from(base),
+                    View::from(align(badge).alignment(alignment)),
                 ])
                 .expand(),
             )
@@ -297,10 +297,10 @@ fn bagian_stack(t: &Theme) -> View {
     };
 
     row([
-        ubin(Alignment::TOP_END, "TOP_END"),
-        ubin(Alignment::TOP_START, "TOP_START"),
-        ubin(Alignment::BOTTOM_END, "BOTTOM_END"),
-        ubin(Alignment::CENTER, "CENTER"),
+        tile(Alignment::TOP_END, "TOP_END"),
+        tile(Alignment::TOP_START, "TOP_START"),
+        tile(Alignment::BOTTOM_END, "BOTTOM_END"),
+        tile(Alignment::CENTER, "CENTER"),
     ])
     .gap_4()
     .cross(CrossAlign::Start)
@@ -312,15 +312,15 @@ fn bagian_stack(t: &Theme) -> View {
 // ---------------------------------------------------------------------------
 
 /// One box positioned inside a bigger one, nine ways.
-fn bagian_align(t: &Theme) -> View {
-    let sel = |alignment: Alignment, caption: &str| -> View {
-        let titik = fixed(t.space(3.0), t.space(3.0))
+fn align_section(t: &Theme) -> View {
+    let cell = |alignment: Alignment, caption: &str| -> View {
+        let point = fixed(t.space(3.0), t.space(3.0))
             .bg(ColorToken::Accent)
             .rounded_sm();
-        spesimen_kolom(
+        column_specimen(
             constrained(
                 BoxConstraints::new(t.space(16.0), t.space(16.0), t.space(11.0), t.space(11.0)),
-                align(titik)
+                align(point)
                     .alignment(alignment)
                     .bg(ColorToken::SurfaceSunken)
                     .rounded_md(),
@@ -331,7 +331,7 @@ fn bagian_align(t: &Theme) -> View {
     };
 
     // `center(x)` is `align(x)` at its default — the name is the documentation.
-    let tengah = spesimen_kolom(
+    let middle = column_specimen(
         constrained(
             BoxConstraints::new(t.space(16.0), t.space(16.0), t.space(11.0), t.space(11.0)),
             center(
@@ -348,11 +348,11 @@ fn bagian_align(t: &Theme) -> View {
     );
 
     row([
-        sel(Alignment::TOP_START, "TOP_START"),
-        sel(Alignment::TOP_CENTER, "TOP_CENTER"),
-        sel(Alignment::CENTER_END, "CENTER_END"),
-        sel(Alignment::BOTTOM_CENTER, "BOTTOM_CENTER"),
-        tengah,
+        cell(Alignment::TOP_START, "TOP_START"),
+        cell(Alignment::TOP_CENTER, "TOP_CENTER"),
+        cell(Alignment::CENTER_END, "CENTER_END"),
+        cell(Alignment::BOTTOM_CENTER, "BOTTOM_CENTER"),
+        middle,
     ])
     .gap_4()
     .cross(CrossAlign::Start)
@@ -364,9 +364,9 @@ fn bagian_align(t: &Theme) -> View {
 // ---------------------------------------------------------------------------
 
 /// Three frames of the same width and three different shapes.
-fn bagian_rasio(t: &Theme) -> View {
-    let bingkai = |ratio: f32, caption: &str| -> View {
-        spesimen_kolom(
+fn ratio_section(t: &Theme) -> View {
+    let frame_box = |ratio: f32, caption: &str| -> View {
+        column_specimen(
             constrained(
                 BoxConstraints::new(t.space(24.0), t.space(24.0), 0.0, f32::INFINITY),
                 aspect_ratio(
@@ -384,9 +384,9 @@ fn bagian_rasio(t: &Theme) -> View {
     };
 
     row([
-        bingkai(ASPECT_16_9, "16:9"),
-        bingkai(ASPECT_4_3, "4:3"),
-        bingkai(ASPECT_SQUARE, "1:1"),
+        frame_box(ASPECT_16_9, "16:9"),
+        frame_box(ASPECT_4_3, "4:3"),
+        frame_box(ASPECT_SQUARE, "1:1"),
     ])
     .gap_4()
     .cross(CrossAlign::Start)
@@ -398,8 +398,8 @@ fn bagian_rasio(t: &Theme) -> View {
 // ---------------------------------------------------------------------------
 
 /// The whole built-in set, plus the proof that one bitmap serves every colour.
-fn bagian_ikon(_t: &Theme) -> View {
-    let semua = div()
+fn icon_section(_t: &Theme) -> View {
+    let all = div()
         .flex()
         .wrap()
         .items_start()
@@ -410,13 +410,13 @@ fn bagian_ikon(_t: &Theme) -> View {
                     .items_center()
                     .gap_1()
                     .child(icon(name).md().color(ColorToken::Label))
-                    .child(keterangan(name.name())),
+                    .child(caption_text(name.name())),
             )
         }));
 
     // Three colours, one bitmap: the icon is coverage and the token colours it,
     // exactly as one glyph bitmap serves every text colour.
-    let warna = row([
+    let color = row([
         ColorToken::Label,
         ColorToken::SecondaryLabel,
         ColorToken::Accent,
@@ -429,9 +429,9 @@ fn bagian_ikon(_t: &Theme) -> View {
     div()
         .items_start()
         .gap_4()
-        .child(semua)
-        .child(spesimen_kolom(
-            warna.into(),
+        .child(all)
+        .child(column_specimen(
+            color.into(),
             "one bitmap, four colour tokens",
         ))
         .into()
@@ -442,20 +442,20 @@ fn bagian_ikon(_t: &Theme) -> View {
 // ---------------------------------------------------------------------------
 
 /// The same 2:1 specimen in four fits, inside one square box.
-fn bagian_gambar(t: &Theme) -> View {
-    let Some(id) = spesimen() else {
-        return keterangan("image atlas is full — the specimen did not fit");
+fn image_section(t: &Theme) -> View {
+    let Some(id) = specimen() else {
+        return caption_text("image atlas is full — the specimen did not fit");
     };
 
-    let sisi = t.space(18.0);
-    let kotak = |isi: View, caption: &str| -> View {
-        spesimen_kolom(
+    let side = t.space(18.0);
+    let bounds = |content: View, caption: &str| -> View {
+        column_specimen(
             constrained(
-                BoxConstraints::new(sisi, sisi, sisi, sisi),
+                BoxConstraints::new(side, side, side, side),
                 // A stack in `expand()` mode is the honest square frame here: the
                 // picture is handed exactly the box, so the fit mode is the only
                 // thing deciding what happens to it.
-                stack([isi])
+                stack([content])
                     .expand()
                     .bg(ColorToken::SurfaceSunken)
                     .rounded_md(),
@@ -466,17 +466,17 @@ fn bagian_gambar(t: &Theme) -> View {
     };
 
     row([
-        kotak(
+        bounds(
             image(id)
                 .theme(t)
                 .contain()
                 .expand()
                 .tint(ColorToken::Accent)
-                .label(NAMA_GAMBAR)
+                .label(IMAGE_NAME)
                 .into(),
             "contain",
         ),
-        kotak(
+        bounds(
             image(id)
                 .theme(t)
                 .cover()
@@ -485,7 +485,7 @@ fn bagian_gambar(t: &Theme) -> View {
                 .into(),
             "cover",
         ),
-        kotak(
+        bounds(
             image(id)
                 .theme(t)
                 .fill()
@@ -494,7 +494,7 @@ fn bagian_gambar(t: &Theme) -> View {
                 .into(),
             "fill",
         ),
-        kotak(
+        bounds(
             image(id)
                 .theme(t)
                 .cover()
@@ -522,104 +522,104 @@ mod tests {
     const VIEWPORT: Size = Size::new(1100.0, 1400.0);
 
     fn ui(theme: Theme) -> AppRuntime {
-        let mut ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
+        let mut ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
         ui.frame();
         ui
     }
 
     #[test]
-    fn setiap_ikon_bawaan_punya_bitmap() {
+    fn every_built_in_icon_has_a_bitmap() {
         let images = silka_widgets::Images::new();
         for name in IconName::ALL {
             assert!(
                 images.icon(name.name(), name.path(), 24.0, 20).is_some(),
-                "ikon '{}' tidak bisa dirasterisasi",
+                "icon '{}' cannot be rasterised",
                 name.name()
             );
         }
     }
 
     #[test]
-    fn halaman_menggambar_teks_kotak_dan_gambar() {
+    fn the_page_draws_text_boxes_and_images() {
         let ui = ui(Theme::cupertino(Appearance::Dark));
-        let perintah = ui.scene().commands();
+        let command = ui.scene().commands();
         assert!(
-            perintah.iter().any(|c| matches!(c, Command::GlyphRun(_))),
-            "tidak ada satu pun glyph tergambar"
+            command.iter().any(|c| matches!(c, Command::GlyphRun(_))),
+            "not a single glyph was drawn"
         );
         assert!(
-            perintah.iter().any(|c| matches!(c, Command::Quad(_))),
-            "tidak ada satu pun kotak tergambar"
+            command.iter().any(|c| matches!(c, Command::Quad(_))),
+            "not a single box was drawn"
         );
         assert!(
-            perintah.iter().any(|c| matches!(c, Command::Image(_))),
-            "ikon dan gambar tidak menghasilkan satu pun perintah tekstur"
+            command.iter().any(|c| matches!(c, Command::Image(_))),
+            "icons and images produced no texture commands at all"
         );
     }
 
     #[test]
-    fn divider_terbaca_sebagai_separator_oleh_pembaca_layar() {
+    fn a_divider_is_read_as_a_separator_by_a_screen_reader() {
         let ui = ui(Theme::cupertino(Appearance::Light));
-        let pohon = ui.access_tree();
-        let e = pohon
-            .find_label(NAMA_PEMISAH)
-            .unwrap_or_else(|| panic!("{}", pohon.dump()));
+        let tree = ui.access_tree();
+        let e = tree
+            .find_label(DIVIDER_NAME)
+            .unwrap_or_else(|| panic!("{}", tree.dump()));
         assert_eq!(
             e.node.role,
             AccessRole::Separator,
-            "peran Separator sudah lama ada di kosakata dan halaman ini yang \
-             pertama memakainya"
+            "the Separator role has long been in the vocabulary and this page is \
+             the first to use it"
         );
     }
 
     #[test]
-    fn gambar_bernama_adalah_konten_dan_ikon_tanpa_nama_adalah_dekorasi() {
+    fn a_named_image_is_content_and_an_unnamed_icon_is_decoration() {
         let ui = ui(Theme::cupertino(Appearance::Dark));
-        let pohon = ui.access_tree();
-        let gambar = pohon
-            .find_label(NAMA_GAMBAR)
-            .unwrap_or_else(|| panic!("{}", pohon.dump()));
-        assert_eq!(gambar.node.role, AccessRole::Image);
+        let tree = ui.access_tree();
+        let draw = tree
+            .find_label(IMAGE_NAME)
+            .unwrap_or_else(|| panic!("{}", tree.dump()));
+        assert_eq!(draw.node.role, AccessRole::Image);
 
         // Every icon on this page is decorative — the caption beside it already
         // says the same thing — so exactly one node has the Image role.
-        let jumlah = pohon
+        let count = tree
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::Image)
             .count();
         assert_eq!(
-            jumlah,
+            count,
             1,
-            "ikon dekoratif tidak boleh diumumkan:\n{}",
-            pohon.dump()
+            "a decorative icon must not be announced:\n{}",
+            tree.dump()
         );
     }
 
     #[test]
-    fn warna_pemisah_ikut_token_di_kedua_preset() {
+    fn the_divider_color_follows_the_token_in_both_presets() {
         // The claim the page makes at the top: not one colour lives in this
         // file, so a preset switch moves the hairline with it.
         for preset in [Preset::Cupertino, Preset::Tailwind] {
-            let terang = Theme::new(preset, Appearance::Light);
-            let gelap = Theme::new(preset, Appearance::Dark);
+            let light = Theme::new(preset, Appearance::Light);
+            let dark = Theme::new(preset, Appearance::Dark);
             assert_ne!(
-                terang.color_of(ColorToken::Separator),
-                gelap.color_of(ColorToken::Separator),
+                light.color_of(ColorToken::Separator),
+                dark.color_of(ColorToken::Separator),
                 "{preset:?}"
             );
         }
     }
 
     #[test]
-    fn spesimen_hanya_masuk_atlas_sekali() {
+    fn the_specimen_enters_the_atlas_only_once() {
         // A page function runs on every rebuild; inserting the bitmap each time
         // would grow the atlas without limit — and the atlas is the ambient
         // one, exactly as the page sees it.
-        SPESIMEN.with(|s| *s.borrow_mut() = None);
-        let a = spesimen().expect("masuk");
-        let b = spesimen().expect("masuk");
+        SPECIMEN.with(|s| *s.borrow_mut() = None);
+        let a = specimen().expect("goes in");
+        let b = specimen().expect("goes in");
         assert_eq!(a, b);
-        SPESIMEN.with(|s| *s.borrow_mut() = None);
+        SPECIMEN.with(|s| *s.borrow_mut() = None);
     }
 }

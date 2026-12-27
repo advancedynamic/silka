@@ -209,14 +209,14 @@ mod tests {
     }
 
     #[test]
-    fn run_kosong_tidak_punya_bounds() {
+    fn an_empty_run_has_no_bounds() {
         let run = GlyphRun::new(Color::WHITE);
         assert!(run.is_empty());
         assert_eq!(run.bounds(), None);
     }
 
     #[test]
-    fn bounds_menggabungkan_semua_glyph() {
+    fn bounds_union_all_glyphs() {
         let mut run = GlyphRun::with_capacity(Color::WHITE, 2);
         run.push(glyph(10.0, 4.0, 6.0, 10.0));
         run.push(glyph(20.0, 2.0, 8.0, 14.0));
@@ -225,13 +225,13 @@ mod tests {
     }
 
     #[test]
-    fn clip_terpasang_lewat_chaining() {
+    fn clip_is_attached_through_chaining() {
         let run = GlyphRun::new(Color::WHITE).clip(Rect::new(0.0, 0.0, 40.0, 20.0));
         assert_eq!(run.clip, Some(Rect::new(0.0, 0.0, 40.0, 20.0)));
     }
 
     #[test]
-    fn id_glyph_bolak_balik_utuh() {
+    fn glyph_id_round_trips_intact() {
         assert_eq!(GlyphImageId::from_raw(1234).raw(), 1234);
     }
 }

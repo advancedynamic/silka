@@ -153,16 +153,16 @@ impl TabListBox {
         self.enabled.get(index).copied().unwrap_or(false)
     }
 
-    /// Aim the indicator at `kotak`.
+    /// Aim the indicator at `bounds`.
     ///
     /// Without a frame driver (see [`super`]) the transition becomes a jump:
     /// better an immediately correct indicator than one frozen forever at its
     /// old position.
-    fn arahkan(&mut self, kotak: Rect) {
+    fn point_at(&mut self, bounds: Rect) {
         if self.driven {
-            self.indicator.set_target(kotak);
+            self.indicator.set_target(bounds);
         } else {
-            self.indicator.jump_to(kotak);
+            self.indicator.jump_to(bounds);
         }
     }
 
@@ -172,8 +172,8 @@ impl TabListBox {
             return;
         }
         self.selected = index;
-        if let Some(kotak) = self.placed.get(index).copied() {
-            self.arahkan(kotak);
+        if let Some(bounds) = self.placed.get(index).copied() {
+            self.point_at(bounds);
         }
     }
 
@@ -183,9 +183,9 @@ impl TabListBox {
         if !self.indicator.is_animating() {
             return false;
         }
-        let sebelum = self.indicator.position();
+        let before = self.indicator.position();
         tick.advance(&mut self.indicator);
-        self.indicator.position() != sebelum
+        self.indicator.position() != before
     }
 
     /// Finish the transition instantly (tests and snapshots).
@@ -193,19 +193,19 @@ impl TabListBox {
         self.indicator.settle();
     }
 
-    /// The next enabled tab from `dari` in the direction of `langkah`, no wrap.
+    /// The next enabled tab from `from` in the direction of `step`, no wrap.
     ///
     /// It does not wrap because that is the `NSSegmentedControl` habit: a right
     /// arrow on the last tab does **not** jump back to the first, so keyboard
     /// users never lose track of where they are.
-    pub fn tetangga(&self, dari: usize, langkah: i32) -> Option<usize> {
+    pub fn neighbour(&self, from: usize, step: i32) -> Option<usize> {
         let n = self.enabled.len();
         if n == 0 {
             return None;
         }
-        let mut i = dari as i32;
+        let mut i = from as i32;
         loop {
-            i += langkah;
+            i += step;
             if i < 0 || i >= n as i32 {
                 return None;
             }
@@ -215,13 +215,13 @@ impl TabListBox {
         }
     }
 
-    /// The first enabled tab (positive `langkah`) or the last one (negative).
-    pub fn ujung(&self, langkah: i32) -> Option<usize> {
+    /// The first enabled tab (positive `step`) or the last one (negative).
+    pub fn end_from(&self, step: i32) -> Option<usize> {
         let n = self.enabled.len();
         if n == 0 {
             return None;
         }
-        if langkah >= 0 {
+        if step >= 0 {
             (0..n).find(|i| self.enabled[*i])
         } else {
             (0..n).rev().find(|i| self.enabled[*i])
@@ -260,53 +260,53 @@ impl RenderNode for TabListBox {
         }
 
         let pad = self.style.padding;
-        let dalam = constraints.deflate(pad).loosen();
+        let inner = constraints.deflate(pad).loosen();
 
         // Pass 1 — "how big would you like to be?". The minimum height is
         // already forced here so the HIG hit target does not depend on what the
         // labels happen to contain.
-        let ukur = BoxConstraints::new(
+        let measure = BoxConstraints::new(
             0.0,
-            dalam.max_width,
+            inner.max_width,
             self.style.min_height,
-            dalam.max_height,
+            inner.max_height,
         );
-        let mut lebar = Vec::with_capacity(n);
+        let mut width = Vec::with_capacity(n);
         let mut height = self.style.min_height;
         for i in 0..n {
-            let anak = ctx.child(i);
-            let s = ctx.layout_child_measured(anak, ukur);
-            lebar.push(s.width);
+            let child = ctx.child(i);
+            let s = ctx.layout_child_measured(child, measure);
+            width.push(s.width);
             height = height.max(s.height);
         }
         if self.style.equal_widths {
-            let terlebar = lebar.iter().copied().fold(0.0f32, f32::max);
-            lebar.iter_mut().for_each(|w| *w = terlebar);
+            let widest = width.iter().copied().fold(0.0f32, f32::max);
+            width.iter_mut().for_each(|w| *w = widest);
         }
 
-        let jarak = self.style.spacing * (n - 1) as f32;
-        let isi_lebar: f32 = lebar.iter().sum::<f32>() + jarak;
+        let distance = self.style.spacing * (n - 1) as f32;
+        let wide_content: f32 = width.iter().sum::<f32>() + distance;
         let size = constraints.constrain(Size::new(
-            isi_lebar + pad.horizontal(),
+            wide_content + pad.horizontal(),
             height + pad.vertical(),
         ));
         self.height = size.height;
-        let tinggi_isi = (size.height - pad.vertical()).max(0.0);
+        let content_height = (size.height - pad.vertical()).max(0.0);
 
         // Pass 2 — every tab receives its rect. The tight constraints here
         // **come from measuring that very child**, so this must not become a
         // relayout boundary (the same reasoning as `TaffyBox`).
         self.placed.clear();
         let mut x = pad.left;
-        for (i, w) in lebar.iter().copied().enumerate() {
-            let anak = ctx.child(i);
-            ctx.layout_child_measured(anak, BoxConstraints::tight(Size::new(w, tinggi_isi)));
+        for (i, w) in width.iter().copied().enumerate() {
+            let child = ctx.child(i);
+            ctx.layout_child_measured(child, BoxConstraints::tight(Size::new(w, content_height)));
             // Following the reading direction: in RTL the first tab sits on the
             // right (§9.8).
-            let kiri = if self.rtl { size.width - x - w } else { x };
-            let kotak = Rect::new(kiri, pad.top, w, tinggi_isi);
-            ctx.place_child(anak, kotak.origin);
-            self.placed.push(kotak);
+            let left = if self.rtl { size.width - x - w } else { x };
+            let bounds = Rect::new(left, pad.top, w, content_height);
+            ctx.place_child(child, bounds.origin);
+            self.placed.push(bounds);
             x += w + self.style.spacing;
         }
 
@@ -315,20 +315,20 @@ impl RenderNode for TabListBox {
         // its velocity (§3.5). If it is at rest (e.g. the window was resized),
         // it moves along without animating: the selection did not change, only
         // its rect did.
-        let aktif = self
+        let active = self
             .placed
             .get(self.selected.min(self.placed.len().saturating_sub(1)))
             .copied();
-        if let Some(kotak) = aktif {
+        if let Some(bounds) = active {
             if !self.ready {
                 // A freshly built row does not "glide in" from the top-left
                 // corner: the active tab is already right where it belongs.
-                self.indicator.jump_to(kotak);
+                self.indicator.jump_to(bounds);
                 self.ready = true;
             } else if self.indicator.is_animating() {
-                self.indicator.set_target(kotak);
+                self.indicator.set_target(bounds);
             } else {
-                self.indicator.jump_to(kotak);
+                self.indicator.jump_to(bounds);
             }
         }
         size
@@ -339,22 +339,22 @@ impl RenderNode for TabListBox {
 
         // Hairline across the full row (underline & enclosed) — painted before
         // the indicator so the active enclosed tab covers it.
-        if let Some(warna) = self.style.rail.filter(|c| c.a > 0.0) {
+        if let Some(color) = self.style.rail.filter(|c| c.a > 0.0) {
             let t = self.style.rail_thickness.max(0.0);
             if t > 0.0 {
                 let b = ctx.local_bounds();
                 ctx.quad(
                     Quad::new(Rect::new(b.min_x(), b.max_y() - t, b.size.width, t))
-                        .background(warna),
+                        .background(color),
                 );
             }
         }
 
         if self.ready && self.style.indicator_is_visible() && !self.placed.is_empty() {
             let d = self.style.indicator;
-            let kotak = self.indicator_rect();
+            let bounds = self.indicator_rect();
             ctx.shadowed(
-                Quad::new(kotak)
+                Quad::new(bounds)
                     .background(d.background)
                     .corners(d.corners)
                     .border(d.border_width, d.border_color),
@@ -370,13 +370,13 @@ impl RenderNode for TabListBox {
         if self.focused && self.ready && !self.placed.is_empty() {
             let ring = self.style.focus_ring;
             if ring.width > 0.0 && ring.color.a > 0.0 {
-                let kotak = self.active_rect().deflate(Insets::all(-ring.width));
+                let bounds = self.active_rect().deflate(Insets::all(-ring.width));
                 let corners = Corners::new(
                     CornerRadii::all(self.style.tab_corners.radii.max() + ring.width),
                     self.style.tab_corners.style,
                 );
                 ctx.quad(
-                    Quad::new(kotak)
+                    Quad::new(bounds)
                         .corners(corners)
                         .border(ring.width, ring.color),
                 );
@@ -387,14 +387,14 @@ impl RenderNode for TabListBox {
     fn access(&self, node: &mut AccessNode) {
         node.role = AccessRole::TabList;
         node.label.clone_from(&self.label);
-        if self.ujung(1).is_some() {
+        if self.end_from(1).is_some() {
             node.actions |= AccessActions::FOCUS;
         }
     }
 
     /// One row = **one** Tab stop; inside it, the arrow keys do the work.
     fn focus_policy(&self) -> FocusPolicy {
-        if self.ujung(1).is_some() {
+        if self.end_from(1).is_some() {
             FocusPolicy::FOCUSABLE
         } else {
             FocusPolicy::NONE
@@ -411,7 +411,7 @@ impl RenderNode for TabListBox {
             Event::Pointer(p)
                 if p.phase == PointerPhase::Down
                     && p.button == Some(PointerButton::Primary)
-                    && self.ujung(1).is_some() =>
+                    && self.end_from(1).is_some() =>
             {
                 ctx.request_focus();
                 ctx.handled();
@@ -423,22 +423,22 @@ impl RenderNode for TabListBox {
             Event::Key(k) if k.is_pressed() && k.modifiers.is_empty() => {
                 // The reading direction decides what the arrows mean: in RTL,
                 // "right" means the previous tab (§9.8).
-                let maju = if self.rtl { -1 } else { 1 };
-                let tujuan = match k.code {
-                    KeyCode::Named(NamedKey::ArrowRight) => self.tetangga(self.selected, maju),
-                    KeyCode::Named(NamedKey::ArrowLeft) => self.tetangga(self.selected, -maju),
+                let forward = if self.rtl { -1 } else { 1 };
+                let destination = match k.code {
+                    KeyCode::Named(NamedKey::ArrowRight) => self.neighbour(self.selected, forward),
+                    KeyCode::Named(NamedKey::ArrowLeft) => self.neighbour(self.selected, -forward),
                     // Up/down arrows are deliberately unused: this row is
                     // horizontal, and swallowing vertical arrows would steal
                     // scrolling from the page behind it.
-                    KeyCode::Named(NamedKey::Home) => self.ujung(1),
-                    KeyCode::Named(NamedKey::End) => self.ujung(-1),
+                    KeyCode::Named(NamedKey::Home) => self.end_from(1),
+                    KeyCode::Named(NamedKey::End) => self.end_from(-1),
                     _ => return,
                 };
                 // Arrows at the ends stay "handled": without that, Home on the
                 // first tab would bubble up and scroll the page.
                 ctx.handled();
                 ctx.request_paint();
-                if let Some(i) = tujuan {
+                if let Some(i) = destination {
                     self.request_select(i);
                 }
             }

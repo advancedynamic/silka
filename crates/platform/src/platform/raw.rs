@@ -148,23 +148,23 @@ mod tests {
 
     /// A pointer that is never dereferenced — these decoders only move bits
     /// around, which is precisely why they can be tested without a window.
-    fn penunjuk_palsu() -> NonNull<c_void> {
+    fn fake_pointer() -> NonNull<c_void> {
         NonNull::dangling()
     }
 
     fn handle_appkit() -> RawWindowHandle {
-        RawWindowHandle::AppKit(AppKitWindowHandle::new(penunjuk_palsu()))
+        RawWindowHandle::AppKit(AppKitWindowHandle::new(fake_pointer()))
     }
 
     fn handle_win32(hwnd: isize) -> RawWindowHandle {
         RawWindowHandle::Win32(Win32WindowHandle::new(
-            NonZeroIsize::new(hwnd).expect("hwnd bukan nol"),
+            NonZeroIsize::new(hwnd).expect("hwnd is not zero"),
         ))
     }
 
     #[test]
-    fn ns_view_hanya_terbaca_dari_handle_appkit() {
-        assert_eq!(appkit_ns_view(&handle_appkit()), Some(penunjuk_palsu()));
+    fn ns_view_is_only_readable_from_an_appkit_handle() {
+        assert_eq!(appkit_ns_view(&handle_appkit()), Some(fake_pointer()));
         // A handle from another OS is not an error and not a panic — simply
         // "not this one". That is what lets an application match on all of them
         // without a single `#[cfg]`.
@@ -172,7 +172,7 @@ mod tests {
     }
 
     #[test]
-    fn hwnd_terbaca_apa_adanya() {
+    fn hwnd_is_read_verbatim() {
         assert_eq!(win32_hwnd(&handle_win32(0x1234)), Some(0x1234));
         assert_eq!(win32_hwnd(&handle_appkit()), None);
         // winit does not report a HINSTANCE for every window; missing is a
@@ -181,16 +181,16 @@ mod tests {
     }
 
     #[test]
-    fn hinstance_terbaca_saat_ada() {
+    fn hinstance_is_read_when_present() {
         let mut h = Win32WindowHandle::new(NonZeroIsize::new(7).unwrap());
         h.hinstance = NonZeroIsize::new(9);
         assert_eq!(win32_hinstance(&RawWindowHandle::Win32(h)), Some(9));
     }
 
     #[test]
-    fn surface_wayland_dan_window_x11_terbaca() {
-        let wl = RawWindowHandle::Wayland(WaylandWindowHandle::new(penunjuk_palsu()));
-        assert_eq!(wayland_surface(&wl), Some(penunjuk_palsu()));
+    fn wayland_surface_and_x11_window_are_readable() {
+        let wl = RawWindowHandle::Wayland(WaylandWindowHandle::new(fake_pointer()));
+        assert_eq!(wayland_surface(&wl), Some(fake_pointer()));
         assert_eq!(xlib_window(&wl), None);
 
         let xlib = RawWindowHandle::Xlib(XlibWindowHandle::new(0x00c0_ffee));
@@ -206,12 +206,12 @@ mod tests {
     }
 
     #[test]
-    fn nama_sistem_window_terbaca_di_log() {
+    fn the_window_system_name_is_readable_in_the_log() {
         assert_eq!(window_system(&handle_appkit()), "AppKit");
         assert_eq!(window_system(&handle_win32(1)), "Win32");
         assert_eq!(
             window_system(&RawWindowHandle::Wayland(WaylandWindowHandle::new(
-                penunjuk_palsu()
+                fake_pointer()
             ))),
             "Wayland"
         );
@@ -222,11 +222,11 @@ mod tests {
     }
 
     #[test]
-    fn display_wayland_terbaca_dari_handle_display() {
+    fn the_wayland_display_is_readable_from_the_display_handle() {
         use winit::raw_window_handle::{WaylandDisplayHandle, XlibDisplayHandle};
 
-        let wl = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(penunjuk_palsu()));
-        assert_eq!(wayland_display(&wl), Some(penunjuk_palsu()));
+        let wl = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(fake_pointer()));
+        assert_eq!(wayland_display(&wl), Some(fake_pointer()));
         assert_eq!(xlib_display(&wl), None);
 
         // An Xlib display handle may legitimately carry no pointer (winit does

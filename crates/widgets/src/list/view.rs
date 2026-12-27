@@ -94,7 +94,7 @@ impl ViewNode for ListProps {
         if n.metrics != self.metrics {
             // Row/header height and data count: anything here shifts every row
             // **and** changes the height reported to the scroll container.
-            let geser = n.metrics.count != self.metrics.count
+            let drag = n.metrics.count != self.metrics.count
                 || n.metrics.extent != self.metrics.extent
                 || n.metrics.header != self.metrics.header
                 || n.metrics.sticky != self.metrics.sticky
@@ -103,7 +103,7 @@ impl ViewNode for ListProps {
                 // the viewport height touches nothing inside this node.
                 || (self.has_empty && n.metrics.viewport != self.metrics.viewport);
             n.metrics = self.metrics;
-            if geser {
+            if drag {
                 dirty |= Dirty::LAYOUT | Dirty::PAINT;
             }
         }
@@ -132,7 +132,7 @@ impl ViewNode for ListProps {
         }
         // A selection coming from the app (not from this node itself) moves
         // the highlight **with animation** — just like the arrow keys do.
-        if n.selected() != self.selected && n.pilih(self.selected, true) {
+        if n.selected() != self.selected && n.select(self.selected, true) {
             dirty |= Dirty::PAINT;
         }
         if n.label != self.label {
@@ -497,14 +497,14 @@ impl ListBuilder {
 
     /// The row height actually used, after the HIG hit target rule.
     pub fn extent_final(&self) -> f32 {
-        if !self.dense && self.interaktif() {
+        if !self.dense && self.interactive() {
             self.extent.max(MIN_HIT_TARGET)
         } else {
             self.extent
         }
     }
 
-    fn interaktif(&self) -> bool {
+    fn interactive(&self) -> bool {
         self.selectable || self.on_activate.is_some()
     }
 
@@ -532,7 +532,7 @@ impl ListBuilder {
     /// Re-run every time [`ListState`] changes — that is, every time the list
     /// scrolls or its selection moves. This is the one and only place `item`
     /// is called, and it is called only for rows inside the window.
-    fn isi(&self) -> View {
+    fn content(&self) -> View {
         let scroll = self.state.scroll();
         let selected = self.state.selected();
         // Read **only** so this component subscribes: a `scroll_to`/`jump_to`
@@ -560,15 +560,15 @@ impl ListBuilder {
         // The header and the empty state get their own text keys so the two
         // are never mixed up as the list goes from empty to populated.
         if self.count == 0 {
-            if let Some(kosong) = &self.empty {
-                children.push(bungkus(kosong(), "list:empty"));
+            if let Some(empty) = &self.empty {
+                children.push(wrap(empty(), "list:empty"));
             }
         }
         if let Some(header) = &self.header {
-            children.push(bungkus(header(), "list:header"));
+            children.push(wrap(header(), "list:header"));
         }
 
-        let isi = Builder::new(ListProps {
+        let content = Builder::new(ListProps {
             metrics,
             offset: scroll.offset,
             first: range.first,
@@ -590,7 +590,7 @@ impl ListBuilder {
         })
         .children(children);
 
-        let mut wadah = scroll_view_in(&self.theme, isi)
+        let mut container = scroll_view_in(&self.theme, content)
             .background(self.container.background)
             .corners(self.container.corners)
             .border(self.container.border_width, self.container.border_color)
@@ -603,9 +603,9 @@ impl ListBuilder {
             // scroll container (arrows = scrolling).
             .focusable(!self.selectable);
         if let Some(label) = &self.label {
-            wadah = wadah.label(label.clone());
+            container = container.label(label.clone());
         }
-        wadah.into()
+        container.into()
     }
 }
 
@@ -615,7 +615,7 @@ impl ListBuilder {
 /// than [`ListRowProps`]: the header and the empty state are not list rows,
 /// and announcing them as `ListItem` would make a screen reader read the
 /// column titles out as one of the list's entries.
-fn bungkus(view: View, key: &str) -> View {
+fn wrap(view: View, key: &str) -> View {
     pad(Insets::ZERO, view).key(Key::text(key)).into()
 }
 
@@ -625,7 +625,7 @@ impl From<ListBuilder> for View {
             .key
             .clone()
             .unwrap_or_else(|| Key::text(b.state.component_key()));
-        component(key, move |_cx| b.isi())
+        component(key, move |_cx| b.content())
     }
 }
 

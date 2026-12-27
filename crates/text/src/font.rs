@@ -190,10 +190,10 @@ mod tests {
     }
 
     #[test]
-    fn font_bundel_ikut_ke_binary_dan_berbentuk_truetype() {
+    fn bundled_font_ships_in_the_binary_and_is_truetype() {
         assert!(
             BUNDLED_UI_FONT.len() > 100_000,
-            "font bundel terlalu kecil: {}",
+            "the bundled font is too small: {}",
             BUNDLED_UI_FONT.len()
         );
         // sfnt tag: 0x00010000 (TrueType) or "OTTO".
@@ -218,22 +218,22 @@ mod tests {
     }
 
     #[test]
-    fn keluarga_ui_menunjuk_font_bundel() {
+    fn ui_family_points_to_the_bundled_font() {
         let loaded = load(FontOptions::bundled_only());
-        let nama = loaded.ui_family.clone().unwrap();
+        let name = loaded.ui_family.clone().unwrap();
         assert_eq!(
             family_for(&FontFamily::Ui, loaded.ui_family.as_deref()),
-            Family::Name(&nama)
+            Family::Name(&name)
         );
     }
 
     #[test]
-    fn tanpa_font_bundel_ui_jatuh_ke_sans_serif() {
+    fn without_the_bundled_font_ui_falls_back_to_sans_serif() {
         assert_eq!(family_for(&FontFamily::Ui, None), Family::SansSerif);
     }
 
     #[test]
-    fn keluarga_generik_dipetakan_apa_adanya() {
+    fn generic_families_are_mapped_as_is() {
         assert_eq!(family_for(&FontFamily::Monospace, None), Family::Monospace);
         assert_eq!(family_for(&FontFamily::Serif, None), Family::Serif);
         let brand = FontFamily::named("Acme Sans");

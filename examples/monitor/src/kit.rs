@@ -210,7 +210,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn byte_dibaca_seperti_manusia_membacanya() {
+    fn bytes_are_read_the_way_people_read_them() {
         assert_eq!(bytes(0), "0 B");
         assert_eq!(bytes(1), "1 B");
         assert_eq!(bytes(999), "999 B");
@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn byte_terbesar_tidak_kehabisan_satuan() {
+    fn the_largest_byte_count_does_not_run_out_of_units() {
         // `u64::MAX` is about 18.4 EB, which is past the table. The loop stops
         // at the last unit instead of indexing off the end — a monitor must
         // not panic because a platform reported a nonsense total.
@@ -231,11 +231,11 @@ mod tests {
     }
 
     #[test]
-    fn angka_tidak_masuk_akal_ditulis_sebagai_strip() {
+    fn a_nonsensical_number_is_written_as_a_dash() {
         // `NaN%` tells the reader nothing except that the monitor is broken.
         assert_eq!(percent(f32::NAN), "—");
         assert_eq!(millis(f32::INFINITY), "—");
-        assert_eq!(percent(-3.0), "0.0%", "beban negatif tidak ada artinya");
+        assert_eq!(percent(-3.0), "0.0%", "a negative load has no meaning");
         assert_eq!(percent(41.77), "41.8%");
         assert_eq!(millis(4.213), "4.21 ms");
     }

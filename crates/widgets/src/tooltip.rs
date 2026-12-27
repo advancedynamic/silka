@@ -274,7 +274,7 @@ impl TooltipTimer {
     /// The pointer arrived over the control. Returns true if the open state
     /// changed.
     pub fn pointer_entered(&mut self) -> bool {
-        let sebelum = self.is_open();
+        let before = self.is_open();
         if self.suppressed {
             return false;
         }
@@ -299,12 +299,12 @@ impl TooltipTimer {
             }
             TooltipPhase::Waiting | TooltipPhase::Shown => {}
         }
-        self.is_open() != sebelum
+        self.is_open() != before
     }
 
     /// The pointer left the control. Returns true if the open state changed.
     pub fn pointer_left(&mut self) -> bool {
-        let sebelum = self.is_open();
+        let before = self.is_open();
         // Leaving always clears a dismissal: Esc silences *this* visit, not
         // every future one.
         self.suppressed = false;
@@ -316,7 +316,7 @@ impl TooltipTimer {
             }
             TooltipPhase::Shown => {
                 if self.delay.close.is_zero() {
-                    self.tutup();
+                    self.close();
                 } else {
                     self.phase = TooltipPhase::Leaving;
                     self.elapsed = Duration::ZERO;
@@ -324,7 +324,7 @@ impl TooltipTimer {
             }
             TooltipPhase::Hidden | TooltipPhase::Leaving => {}
         }
-        self.is_open() != sebelum
+        self.is_open() != before
     }
 
     /// Esc, or a click on the control: put the panel away for this visit.
@@ -333,18 +333,18 @@ impl TooltipTimer {
     /// too — a tooltip the user actively dismissed must not spring back the
     /// moment the pointer twitches.
     pub fn dismiss(&mut self) -> bool {
-        let sebelum = self.is_open();
+        let before = self.is_open();
         self.phase = TooltipPhase::Hidden;
         self.elapsed = Duration::ZERO;
         self.warm_left = Duration::ZERO;
         self.suppressed = true;
-        self.is_open() != sebelum
+        self.is_open() != before
     }
 
     /// Advance every countdown by one frame. Returns true if the open state
     /// changed.
     pub fn advance(&mut self, dt: Duration) -> bool {
-        let sebelum = self.is_open();
+        let before = self.is_open();
         self.warm_left = self.warm_left.saturating_sub(dt);
         match self.phase {
             TooltipPhase::Waiting => {
@@ -357,12 +357,12 @@ impl TooltipTimer {
             TooltipPhase::Leaving => {
                 self.elapsed += dt;
                 if self.elapsed >= self.delay.close {
-                    self.tutup();
+                    self.close();
                 }
             }
             TooltipPhase::Hidden | TooltipPhase::Shown => {}
         }
-        self.is_open() != sebelum
+        self.is_open() != before
     }
 
     /// Back to the beginning, warm window and all.
@@ -374,7 +374,7 @@ impl TooltipTimer {
     }
 
     /// Close, and start the warm window.
-    fn tutup(&mut self) {
+    fn close(&mut self) {
         self.phase = TooltipPhase::Hidden;
         self.elapsed = Duration::ZERO;
         self.warm_left = self.delay.warm;
@@ -579,15 +579,15 @@ impl Tooltip {
             return v;
         }
         let t = &self.theme;
-        let isi = text_in(&self.fonts, self.text.clone())
+        let content = text_in(&self.fonts, self.text.clone())
             .type_style(t.typography.footnote)
             .color(t.color_of(ColorToken::Label))
             .role(AccessRole::Container);
-        let kotak = pad(
+        let bounds = pad(
             Insets::symmetric(t.space(2.5), t.space(1.5)),
             constrained(
                 BoxConstraints::new(0.0, self.max_width, 0.0, f32::INFINITY),
-                isi,
+                content,
             ),
         )
         .background(t.color_of(ColorToken::SurfaceElevated))
@@ -597,7 +597,7 @@ impl Tooltip {
             t.color_of(ColorToken::Separator),
         )
         .shadow(t.shadow_of(ShadowToken::Lg));
-        kotak.into()
+        bounds.into()
     }
 }
 

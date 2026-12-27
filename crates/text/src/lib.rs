@@ -34,22 +34,22 @@
 //!
 //! // One engine for the whole application. `bundled_only` = no system fonts,
 //! // used by tests/CI so results stay deterministic.
-//! let mut teks = TextEngine::bundled_only();
-//! teks.set_scale_factor(2.0); // Retina
+//! let mut text = TextEngine::bundled_only();
+//! text.set_scale_factor(2.0); // Retina
 //!
 //! // Styles are always built from theme tokens, never from literal numbers.
-//! let gaya = TextStyle::new().size(17.0);
+//! let style = TextStyle::new().size(17.0);
 //!
 //! // 1. Measure — this is what the layout system uses (box constraints, §3.4).
-//! let ukuran = teks.measure("Halo, dunia", &gaya, TextConstraints::width(280.0));
-//! assert!(ukuran.width() > 0.0 && ukuran.line_count == 1);
+//! let size = text.measure("Hello, world", &style, TextConstraints::width(280.0));
+//! assert!(size.width() > 0.0 && size.line_count == 1);
 //!
 //! // 2. Draw — the result is a `GlyphRun` command holding atlas ids, not fonts.
 //! let mut scene = Scene::new(Color::hex(0x1C1C1E));
-//! teks.draw(
+//! text.draw(
 //!     &mut scene,
-//!     "Halo, dunia",
-//!     &gaya,
+//!     "Hello, world",
+//!     &style,
 //!     TextConstraints::width(280.0),
 //!     Point::new(24.0, 24.0),
 //!     Color::WHITE,
@@ -68,18 +68,18 @@
 //! use silka_paint::{GlyphFormat, GlyphSource};
 //! use silka_text::TextEngine;
 //!
-//! let mut teks = TextEngine::bundled_only();
-//! # let gaya = silka_text::TextStyle::new();
-//! # let l = teks.layout("Halo", &gaya, silka_text::TextConstraints::UNBOUNDED);
-//! # let run = teks.rasterize(&l, silka_paint::Point::ZERO, silka_paint::Color::WHITE);
+//! let mut text = TextEngine::bundled_only();
+//! # let style = silka_text::TextStyle::new();
+//! # let l = text.layout("Good", &style, silka_text::TextConstraints::UNBOUNDED);
+//! # let run = text.rasterize(&l, silka_paint::Point::ZERO, silka_paint::Color::WHITE);
 //!
 //! // What the backend does every frame — without ever saying "font":
-//! let sisi = teks.atlas_size(GlyphFormat::Mask);
-//! if let Some(kotak) = teks.take_dirty(GlyphFormat::Mask) {
-//!     let _piksel = teks.atlas_pixels(GlyphFormat::Mask); // upload just this rect
-//!     let _uv = kotak.uv(sisi);
+//! let side = text.atlas_size(GlyphFormat::Mask);
+//! if let Some(bounds) = text.take_dirty(GlyphFormat::Mask) {
+//!     let _pixels = text.atlas_pixels(GlyphFormat::Mask); // upload just this rect
+//!     let _uv = bounds.uv(side);
 //! }
-//! let _letak = teks.placement(run.glyphs[0].image); // id → rect in the atlas
+//! let _placement = text.placement(run.glyphs[0].image); // id → rect in the atlas
 //! ```
 //!
 //! There are no GPU types here: today's wgpu backend and a later GL/CPU backend

@@ -644,15 +644,15 @@ fn the_toolbar_and_the_keyboard_go_through_the_same_one_implementation() {
 /// with nothing moving, which would mean the process redraws forever.
 #[test]
 #[ignore = "diagnostic, not a gate"]
-fn diagnosis_apakah_aplikasi_kembali_diam_setelah_fokus() {
+fn diagnose_whether_the_app_goes_idle_again_after_focus() {
     let mut s = Screen::new();
     s.quiesce();
-    eprintln!("setelah startup: idle = {}", s.shell.is_idle());
+    eprintln!("after startup: idle = {}", s.shell.is_idle());
 
-    let kotak = s.rect(request::URL_LABEL);
+    let bounds = s.rect(request::URL_LABEL);
     s.click(Point::new(
-        kotak.origin.x + 20.0,
-        kotak.origin.y + kotak.size.height / 2.0,
+        bounds.origin.x + 20.0,
+        bounds.origin.y + bounds.size.height / 2.0,
     ));
 
     let mut n = 0;
@@ -661,7 +661,7 @@ fn diagnosis_apakah_aplikasi_kembali_diam_setelah_fokus() {
         n += 1;
     }
     eprintln!(
-        "setelah klik: {} frame untuk diam lagi ({:.2} detik) · idle = {}",
+        "after click: {} frames to go idle again ({:.2} seconds) · idle = {}",
         n,
         n as f64 / 120.0,
         s.shell.is_idle()
@@ -674,7 +674,7 @@ fn diagnosis_apakah_aplikasi_kembali_diam_setelah_fokus() {
         m += 1;
     }
     eprintln!(
-        "setelah ketik: {} frame untuk diam lagi ({:.2} detik) · idle = {}",
+        "after typing: {} frames to go idle again ({:.2} seconds) · idle = {}",
         m,
         m as f64 / 120.0,
         s.shell.is_idle()

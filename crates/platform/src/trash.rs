@@ -425,7 +425,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn trashinfo_menyandikan_lintasan_aslinya() {
+    fn trashinfo_encodes_its_original_path() {
         // A path written literally comes back to the wrong place, or nowhere.
         let info = trashinfo("/home/ana/my notes.md", "2026-08-18T09:30:00");
         assert!(info.starts_with("[Trash Info]\n"));
@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_bentrok_tidak_saling_menimpa() {
+    fn clashing_names_do_not_overwrite_each_other() {
         // Restoring the second one would otherwise destroy the first for real.
         assert_eq!(unique_trash_name("notes.md", |_| false), "notes.md");
         assert_eq!(
@@ -448,14 +448,14 @@ mod tests {
     }
 
     #[test]
-    fn akhiran_ditaruh_sebelum_ekstensi() {
+    fn the_suffix_goes_before_the_extension() {
         // So a restored file is still a Markdown file to everything that looks
         // at extensions.
         assert!(unique_trash_name("notes.md", |n| n == "notes.md").ends_with(".md"));
     }
 
     #[test]
-    fn titik_di_depan_bukan_ekstensi() {
+    fn a_leading_dot_is_not_an_extension() {
         // `.bashrc` is a whole name, not an extension called `bashrc`.
         assert_eq!(
             unique_trash_name(".bashrc", |n| n == ".bashrc"),
@@ -464,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn tanggal_penghapusan_mengikuti_format_spesifikasi() {
+    fn the_deletion_date_follows_the_spec_format() {
         assert_eq!(deletion_date(SystemTime::UNIX_EPOCH), "1970-01-01T00:00:00");
         assert_eq!(
             deletion_date(SystemTime::UNIX_EPOCH + Duration::from_secs(1)),
@@ -473,7 +473,7 @@ mod tests {
     }
 
     #[test]
-    fn kalender_menangani_tahun_kabisat() {
+    fn the_calendar_handles_leap_years() {
         // The part a hand-rolled calendar always gets wrong.
         let leap = SystemTime::UNIX_EPOCH + Duration::from_secs(1_582_934_400);
         assert_eq!(deletion_date(leap), "2020-02-29T00:00:00");
@@ -483,20 +483,20 @@ mod tests {
     }
 
     #[test]
-    fn kalender_menangani_pergantian_abad() {
+    fn the_calendar_handles_century_changes() {
         // 2000 was a leap year; 1900 was not. The rule with two exceptions.
         let y2k = SystemTime::UNIX_EPOCH + Duration::from_secs(951_782_400);
         assert_eq!(deletion_date(y2k), "2000-02-29T00:00:00");
     }
 
     #[test]
-    fn jam_menit_detik_ikut_terbawa() {
+    fn hours_minutes_and_seconds_are_carried_too() {
         let t = SystemTime::UNIX_EPOCH + Duration::from_secs(9 * 3600 + 30 * 60 + 7);
         assert_eq!(deletion_date(t), "1970-01-01T09:30:07");
     }
 
     #[test]
-    fn direktori_trash_mengikuti_xdg_lalu_home() {
+    fn the_trash_directory_follows_xdg_then_home() {
         assert_eq!(
             xdg_trash_dir(|k| (k == "XDG_DATA_HOME").then(|| "/data".to_string())),
             Some(PathBuf::from("/data/Trash"))
@@ -514,8 +514,8 @@ mod tests {
     }
 
     #[test]
-    fn membuang_yang_tidak_ada_dilaporkan_sebagai_tidak_ada() {
-        let missing = std::env::temp_dir().join("silka-trash-tidak-ada-sama-sekali");
+    fn trashing_something_missing_is_reported_as_missing() {
+        let missing = std::env::temp_dir().join("silka-trash-does-not-exist-at-all");
         let _ = std::fs::remove_file(&missing);
         assert!(matches!(trash(&missing), Err(TrashError::NotFound(_))));
     }

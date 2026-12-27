@@ -141,17 +141,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn klon_menunjuk_mesin_yang_sama() {
+    fn clone_points_to_the_same_engine() {
         let a = Fonts::bundled_only();
         let b = a.clone();
         b.set_scale_factor(3.0);
-        assert_eq!(a.scale_factor(), 3.0, "atlas harus dibagi, bukan disalin");
+        assert_eq!(
+            a.scale_factor(),
+            3.0,
+            "the atlas must be shared, not copied"
+        );
         assert_eq!(a, b);
         assert_ne!(a, Fonts::bundled_only());
     }
 
     #[test]
-    fn scale_factor_tidak_masuk_akal_ditolak() {
+    fn unreasonable_scale_factor_is_rejected() {
         let f = Fonts::bundled_only();
         f.set_scale_factor(0.0);
         assert_eq!(f.scale_factor(), 1.0);

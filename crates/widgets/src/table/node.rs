@@ -199,7 +199,7 @@ pub struct TableBody {
     /// Opacity of the active row highlight.
     lead_alpha: SpringValue<f32>,
     /// Opacity of the highlight on the other selected rows (multi-selection).
-    sel_alpha: SpringValue<f32>,
+    cell_alpha: SpringValue<f32>,
     hover_y: SpringValue<f32>,
     hover_alpha: SpringValue<f32>,
     press_alpha: SpringValue<f32>,
@@ -218,7 +218,7 @@ pub struct TableBody {
 /// Deliberately **decorative**: what carries the information is which row is
 /// selected, not the highlight's journey there. Under reduced-motion the
 /// highlight is simply already in place (§3.5).
-fn sorotan_spring(spring: Spring) -> SpringValue<f32> {
+fn highlight_spring(spring: Spring) -> SpringValue<f32> {
     SpringValue::new(0.0).with_spring(spring).decorative()
 }
 
@@ -241,12 +241,12 @@ impl TableBody {
             state: Some(props.state),
             on_activate: props.on_activate.clone(),
             bar_inset: props.bar_inset,
-            lead_y: sorotan_spring(props.spring),
-            lead_alpha: sorotan_spring(props.spring),
-            sel_alpha: sorotan_spring(props.spring),
-            hover_y: sorotan_spring(props.spring),
-            hover_alpha: sorotan_spring(props.spring),
-            press_alpha: sorotan_spring(props.spring),
+            lead_y: highlight_spring(props.spring),
+            lead_alpha: highlight_spring(props.spring),
+            cell_alpha: highlight_spring(props.spring),
+            hover_y: highlight_spring(props.spring),
+            hover_alpha: highlight_spring(props.spring),
+            press_alpha: highlight_spring(props.spring),
             hovered: None,
             pressed: None,
             focused: false,
@@ -256,7 +256,7 @@ impl TableBody {
         };
         // A table born with a selection (restored state) does **not** animate
         // its highlight in: that isn't motion, it's the initial state.
-        node.pasang_sorotan(false);
+        node.install_highlight(false);
         node
     }
 
@@ -336,7 +336,7 @@ impl TableBody {
     pub fn is_animating(&self) -> bool {
         self.lead_y.is_animating()
             || self.lead_alpha.is_animating()
-            || self.sel_alpha.is_animating()
+            || self.cell_alpha.is_animating()
             || self.hover_y.is_animating()
             || self.hover_alpha.is_animating()
             || self.press_alpha.is_animating()
@@ -344,21 +344,21 @@ impl TableBody {
 
     /// Advance the highlights by one frame; true if any pixel changed.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let sebelum = self.snapshot();
+        let before = self.snapshot();
         tick.advance(&mut self.lead_y);
         tick.advance(&mut self.lead_alpha);
-        tick.advance(&mut self.sel_alpha);
+        tick.advance(&mut self.cell_alpha);
         tick.advance(&mut self.hover_y);
         tick.advance(&mut self.hover_alpha);
         tick.advance(&mut self.press_alpha);
-        sebelum != self.snapshot()
+        before != self.snapshot()
     }
 
     fn snapshot(&self) -> [f32; 6] {
         [
             self.lead_y.position(),
             self.lead_alpha.position(),
-            self.sel_alpha.position(),
+            self.cell_alpha.position(),
             self.hover_y.position(),
             self.hover_alpha.position(),
             self.press_alpha.position(),
@@ -369,7 +369,7 @@ impl TableBody {
     pub fn settle(&mut self) {
         self.lead_y.settle();
         self.lead_alpha.settle();
-        self.sel_alpha.settle();
+        self.cell_alpha.settle();
         self.hover_y.settle();
         self.hover_alpha.settle();
         self.press_alpha.settle();
@@ -379,7 +379,7 @@ impl TableBody {
     pub fn set_spring(&mut self, spring: Spring) {
         self.lead_y.set_spring(spring);
         self.lead_alpha.set_spring(spring);
-        self.sel_alpha.set_spring(spring);
+        self.cell_alpha.set_spring(spring);
         self.hover_y.set_spring(spring);
         self.hover_alpha.set_spring(spring);
         self.press_alpha.set_spring(spring);
@@ -391,16 +391,16 @@ impl TableBody {
     }
 
     /// Point the highlights at the current selection state.
-    fn pasang_sorotan(&mut self, animasi: bool) {
-        let ada = !self.selection.is_empty();
-        self.sel_alpha.set_target(if ada { 1.0 } else { 0.0 });
+    fn install_highlight(&mut self, animation: bool) {
+        let exists = !self.selection.is_empty();
+        self.cell_alpha.set_target(if exists { 1.0 } else { 0.0 });
         match self.selection.lead() {
             Some(i) => {
                 let y = self.metrics.row_top(i);
                 // A highlight that has just appeared does **not** glide in
                 // from the old row: it fades in where it belongs. Only moves
                 // made while the highlight is already visible glide.
-                if self.lead_alpha.position() <= 0.0 || !animasi {
+                if self.lead_alpha.position() <= 0.0 || !animation {
                     self.lead_y.jump_to(y);
                 } else {
                     self.lead_y.set_target(y);
@@ -409,14 +409,14 @@ impl TableBody {
             }
             None => self.lead_alpha.set_target(0.0),
         }
-        if !animasi {
+        if !animation {
             self.lead_alpha.settle();
-            self.sel_alpha.settle();
+            self.cell_alpha.settle();
             self.lead_y.settle();
         }
     }
 
-    fn pasang_hover(&mut self, index: Option<usize>) {
+    fn set_hover(&mut self, index: Option<usize>) {
         let Some(i) = index else {
             self.hover_alpha.set_target(0.0);
             return;
@@ -433,12 +433,12 @@ impl TableBody {
     // -- selection --------------------------------------------------------
 
     /// Set the selection on the node **and** publish it to [`TableState`].
-    pub(super) fn set_selection(&mut self, selection: Selection, animasi: bool) -> bool {
+    pub(super) fn set_selection(&mut self, selection: Selection, animation: bool) -> bool {
         if self.selection == selection {
             return false;
         }
         self.selection = selection;
-        self.pasang_sorotan(animasi);
+        self.install_highlight(animation);
         if let Some(state) = self.state {
             state.set_selection(self.selection.clone());
         }
@@ -446,42 +446,42 @@ impl TableBody {
     }
 
     fn set_active(&mut self, column: usize) {
-        let batas = self.columns.len().saturating_sub(1);
-        let baru = column.min(batas);
-        if self.active == baru {
+        let limit = self.columns.len().saturating_sub(1);
+        let new = column.min(limit);
+        if self.active == new {
             return;
         }
-        self.active = baru;
+        self.active = new;
         if let Some(state) = self.state {
-            state.set_active_column(baru);
+            state.set_active_column(new);
         }
     }
 
     /// How many rows fit in one full screen (Page Up/Down).
-    fn sehalaman(&self) -> usize {
+    fn one_page(&self) -> usize {
         if self.metrics.extent <= 0.0 {
             return 1;
         }
-        let atap = if self.metrics.sticky {
+        let ceiling = if self.metrics.sticky {
             self.metrics.header
         } else {
             0.0
         };
-        let muat = ((self.metrics.viewport - atap) / self.metrics.extent).floor();
-        if muat >= 1.0 {
-            muat as usize
+        let load = ((self.metrics.viewport - ceiling) / self.metrics.extent).floor();
+        if load >= 1.0 {
+            load as usize
         } else {
             1
         }
     }
 
     /// The target row after moving `delta` steps from the active row.
-    fn langkah(&self, delta: isize) -> usize {
-        let terakhir = (self.metrics.count - 1) as isize;
+    fn step(&self, delta: isize) -> usize {
+        let last = (self.metrics.count - 1) as isize;
         match self.selection.lead() {
             None if delta > 0 => 0,
-            None => terakhir as usize,
-            Some(i) => (i as isize + delta).clamp(0, terakhir) as usize,
+            None => last as usize,
+            Some(i) => (i as isize + delta).clamp(0, last) as usize,
         }
     }
 
@@ -497,12 +497,12 @@ impl TableBody {
     }
 
     /// The row at local point `p` (content coordinates).
-    fn baris_di(&self, p: Point) -> Option<usize> {
+    fn row_at(&self, p: Point) -> Option<usize> {
         // A sticky header covers the rows beneath it: a click on it is a click
         // on the header, not on whichever row happens to be passing under.
         if self.has_header && self.metrics.sticky {
-            let atas = self.offset;
-            if p.y >= atas && p.y < atas + self.metrics.header {
+            let top = self.offset;
+            if p.y >= top && p.y < top + self.metrics.header {
                 return None;
             }
         }
@@ -514,7 +514,7 @@ impl TableBody {
     ///
     /// On the **trailing** edge, wherever the scroll container drew the bar:
     /// right in an LTR document, left in an RTL one (§9.8).
-    fn di_jalur_scrollbar(&self, p: Point) -> bool {
+    fn on_scrollbar_track(&self, p: Point) -> bool {
         if self.bar_inset <= 0.0 || self.metrics.max_scroll() <= 0.0 {
             return false;
         }
@@ -528,8 +528,8 @@ impl TableBody {
     /// Rect of the cell at `(row, display column)` in content coordinates.
     pub fn cell_rect(&self, row: usize, column: usize) -> Rect {
         let widths = self.column_widths();
-        let tepi = offsets(&widths);
-        let (Some(w), Some(x)) = (widths.get(column), tepi.get(column)) else {
+        let edge = offsets(&widths);
+        let (Some(w), Some(x)) = (widths.get(column), edge.get(column)) else {
             return Rect::new(0.0, self.metrics.row_top(row), 0.0, self.metrics.extent);
         };
         let x = if self.rtl { self.width - x - w } else { *x };
@@ -538,33 +538,33 @@ impl TableBody {
 
     // -- input ------------------------------------------------------------
 
-    fn penunjuk(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
+    fn pointer(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
         match p.phase {
             PointerPhase::Enter | PointerPhase::Move => {
-                let baris = self.baris_di(ctx.local());
-                if self.hovered != baris {
-                    self.hovered = baris;
-                    self.pasang_hover(baris);
+                let row = self.row_at(ctx.local());
+                if self.hovered != row {
+                    self.hovered = row;
+                    self.set_hover(row);
                     ctx.request_animation();
                     ctx.request_paint();
                 }
             }
             PointerPhase::Leave => {
                 if self.hovered.take().is_some() {
-                    self.pasang_hover(None);
+                    self.set_hover(None);
                     self.press_alpha.set_target(0.0);
                     ctx.request_animation();
                     ctx.request_paint();
                 }
             }
             PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
-                if self.di_jalur_scrollbar(ctx.local()) {
+                if self.on_scrollbar_track(ctx.local()) {
                     return;
                 }
-                let Some(baris) = self.baris_di(ctx.local()) else {
+                let Some(row) = self.row_at(ctx.local()) else {
                     return;
                 };
-                self.pressed = Some(baris);
+                self.pressed = Some(row);
                 self.press_alpha.set_target(1.0);
                 ctx.capture_pointer();
                 if self.mode.is_selectable() {
@@ -575,9 +575,9 @@ impl TableBody {
                     if let Some(k) = column_at(&widths, self.reading_x(ctx.local().x)) {
                         self.set_active(k);
                     }
-                    let mut seleksi = self.selection.clone();
-                    if seleksi.apply_click(baris, p.modifiers, self.mode) {
-                        self.set_selection(seleksi, true);
+                    let mut selection = self.selection.clone();
+                    if selection.apply_click(row, p.modifiers, self.mode) {
+                        self.set_selection(selection, true);
                     }
                 }
                 ctx.request_animation();
@@ -585,9 +585,9 @@ impl TableBody {
                 ctx.handled();
             }
             PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                let baris = self.baris_di(ctx.local());
-                let ditekan = self.pressed.take();
-                if ditekan.is_none() {
+                let row = self.row_at(ctx.local());
+                let pressed = self.pressed.take();
+                if pressed.is_none() {
                     return;
                 }
                 self.press_alpha.set_target(0.0);
@@ -595,9 +595,9 @@ impl TableBody {
                 // Double-click opens, single click only selects — the habit of
                 // every macOS table. `== 2` rather than `>= 2`: the third and
                 // fourth click must not open the same row again.
-                if ditekan == baris && p.click_count == 2 {
-                    if let (Some(i), Some(aksi)) = (baris, self.on_activate.clone()) {
-                        aksi.call(i);
+                if pressed == row && p.click_count == 2 {
+                    if let (Some(i), Some(action)) = (row, self.on_activate.clone()) {
+                        action.call(i);
                     }
                 }
                 ctx.request_animation();
@@ -613,7 +613,7 @@ impl TableBody {
         }
     }
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         if self.metrics.count == 0 || !self.mode.is_selectable() {
             return;
         }
@@ -624,9 +624,9 @@ impl TableBody {
             && m.is_exactly(Modifiers::COMMAND)
             && matches!(&k.code, KeyCode::Character(c) if c.eq_ignore_ascii_case(&'a'))
         {
-            let mut seleksi = self.selection.clone();
-            seleksi.select_all(self.metrics.count);
-            if self.set_selection(seleksi, true) {
+            let mut selection = self.selection.clone();
+            selection.select_all(self.metrics.count);
+            if self.set_selection(selection, true) {
                 ctx.request_animation();
                 ctx.request_paint();
             }
@@ -647,25 +647,25 @@ impl TableBody {
         // **Cell-to-cell** navigation: the active column moves, the row
         // selection is untouched. In RTL the right arrow means the previous
         // column (§9.8).
-        let maju = if self.rtl {
+        let forward = if self.rtl {
             NamedKey::ArrowLeft
         } else {
             NamedKey::ArrowRight
         };
-        let mundur = if self.rtl {
+        let backward = if self.rtl {
             NamedKey::ArrowRight
         } else {
             NamedKey::ArrowLeft
         };
-        if m.is_empty() && (k.code.is(maju) || k.code.is(mundur)) {
-            let terakhir = self.columns.len().saturating_sub(1);
-            let baru = if k.code.is(maju) {
-                (self.active + 1).min(terakhir)
+        if m.is_empty() && (k.code.is(forward) || k.code.is(backward)) {
+            let last = self.columns.len().saturating_sub(1);
+            let new = if k.code.is(forward) {
+                (self.active + 1).min(last)
             } else {
                 self.active.saturating_sub(1)
             };
-            if baru != self.active {
-                self.set_active(baru);
+            if new != self.active {
+                self.set_active(new);
                 ctx.request_paint();
             }
             ctx.handled();
@@ -676,30 +676,30 @@ impl TableBody {
         if !m.is_empty() && !extend {
             return;
         }
-        let sehalaman = self.sehalaman() as isize;
-        let terakhir = self.metrics.count - 1;
-        let tujuan = match &k.code {
-            c if c.is(NamedKey::ArrowDown) => Some(self.langkah(1)),
-            c if c.is(NamedKey::ArrowUp) => Some(self.langkah(-1)),
-            c if c.is(NamedKey::PageDown) => Some(self.langkah(sehalaman)),
-            c if c.is(NamedKey::PageUp) => Some(self.langkah(-sehalaman)),
+        let one_page = self.one_page() as isize;
+        let last = self.metrics.count - 1;
+        let destination = match &k.code {
+            c if c.is(NamedKey::ArrowDown) => Some(self.step(1)),
+            c if c.is(NamedKey::ArrowUp) => Some(self.step(-1)),
+            c if c.is(NamedKey::PageDown) => Some(self.step(one_page)),
+            c if c.is(NamedKey::PageUp) => Some(self.step(-one_page)),
             c if c.is(NamedKey::Home) => Some(0),
-            c if c.is(NamedKey::End) => Some(terakhir),
+            c if c.is(NamedKey::End) => Some(last),
             c if (c.is(NamedKey::Enter) || c.is(NamedKey::Space)) && m.is_empty() => {
-                let (Some(i), Some(aksi)) = (self.selection.lead(), self.on_activate.clone())
+                let (Some(i), Some(action)) = (self.selection.lead(), self.on_activate.clone())
                 else {
                     return;
                 };
-                aksi.call(i);
+                action.call(i);
                 ctx.handled();
                 return;
             }
             _ => None,
         };
-        let Some(index) = tujuan else { return };
-        let mut seleksi = self.selection.clone();
-        seleksi.apply_move(index, extend, self.mode);
-        self.set_selection(seleksi, true);
+        let Some(index) = destination else { return };
+        let mut selection = self.selection.clone();
+        selection.apply_move(index, extend, self.mode);
+        self.set_selection(selection, true);
         // Scrolling to the active row is done by `sync`, which owns the tree.
         self.reveal = Some(index);
         ctx.request_animation();
@@ -709,18 +709,18 @@ impl TableBody {
 
     // -- painting ---------------------------------------------------------
 
-    fn sorot(&self, ctx: &mut PaintCtx<'_>, y: f32, warna: Color, alpha: f32) {
-        if alpha <= 0.0 || warna.a <= 0.0 {
+    fn highlight(&self, ctx: &mut PaintCtx<'_>, y: f32, color: Color, alpha: f32) {
+        if alpha <= 0.0 || color.a <= 0.0 {
             return;
         }
         ctx.quad(
             Quad::new(Rect::new(0.0, y, self.width, self.metrics.extent))
-                .background(warna.with_alpha(warna.a * alpha.clamp(0.0, 1.0)))
+                .background(color.with_alpha(color.a * alpha.clamp(0.0, 1.0)))
                 .corners(self.style.row_corners),
         );
     }
 
-    fn warna_seleksi(&self) -> Color {
+    fn selection_color(&self) -> Color {
         if self.focused {
             self.style.selection
         } else {
@@ -753,80 +753,80 @@ impl RenderNode for TableBody {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.rtl = ctx.direction().is_rtl();
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
             constraints.min_width
         };
-        self.width = lebar;
+        self.width = width;
 
-        let jumlah_anak = ctx.child_count();
-        let baris = self.rows.min(jumlah_anak);
-        for k in 0..baris {
-            let anak = ctx.child(k);
-            let c = BoxConstraints::new(lebar, lebar, self.metrics.extent, self.metrics.extent);
-            ctx.layout_child_boundary(anak, c);
-            ctx.place_child(anak, Point::new(0.0, self.metrics.row_top(self.first + k)));
+        let child_count = ctx.child_count();
+        let row = self.rows.min(child_count);
+        for k in 0..row {
+            let child = ctx.child(k);
+            let c = BoxConstraints::new(width, width, self.metrics.extent, self.metrics.extent);
+            ctx.layout_child_boundary(child, c);
+            ctx.place_child(child, Point::new(0.0, self.metrics.row_top(self.first + k)));
         }
 
-        let mut tinggi = self.metrics.content();
-        let mut idx = baris;
-        if self.has_empty && idx < jumlah_anak {
-            let anak = ctx.child(idx);
+        let mut height = self.metrics.content();
+        let mut idx = row;
+        if self.has_empty && idx < child_count {
+            let child = ctx.child(idx);
             // The empty state fills the viewport once its height is known, so
             // that the app itself can center its content inside it.
-            let ruang = (self.metrics.viewport - self.metrics.header).max(0.0);
-            let c = if ruang > 0.0 {
-                BoxConstraints::new(lebar, lebar, ruang, ruang)
+            let space = (self.metrics.viewport - self.metrics.header).max(0.0);
+            let c = if space > 0.0 {
+                BoxConstraints::new(width, width, space, space)
             } else {
-                BoxConstraints::new(lebar, lebar, 0.0, f32::INFINITY)
+                BoxConstraints::new(width, width, 0.0, f32::INFINITY)
             };
-            let ukuran = ctx.layout_child_boundary(anak, c);
-            ctx.place_child(anak, Point::new(0.0, self.metrics.header));
-            tinggi = tinggi.max(self.metrics.header + ukuran.height);
+            let dims = ctx.layout_child_boundary(child, c);
+            ctx.place_child(child, Point::new(0.0, self.metrics.header));
+            height = height.max(self.metrics.header + dims.height);
             idx += 1;
         }
         // The header goes **last** so it paints above the rows without needing
         // a second clipping wrapper.
-        if self.has_header && idx < jumlah_anak {
-            let anak = ctx.child(idx);
-            let c = BoxConstraints::new(lebar, lebar, self.metrics.header, self.metrics.header);
-            ctx.layout_child_boundary(anak, c);
-            let atas = if self.metrics.sticky {
+        if self.has_header && idx < child_count {
+            let child = ctx.child(idx);
+            let c = BoxConstraints::new(width, width, self.metrics.header, self.metrics.header);
+            ctx.layout_child_boundary(child, c);
+            let top = if self.metrics.sticky {
                 self.offset
-                    .clamp(0.0, (tinggi - self.metrics.header).max(0.0))
+                    .clamp(0.0, (height - self.metrics.header).max(0.0))
             } else {
                 0.0
             };
-            ctx.place_child(anak, Point::new(0.0, atas));
+            ctx.place_child(child, Point::new(0.0, top));
         }
 
-        let size = Size::new(lebar, constraints.constrain_height(tinggi));
+        let size = Size::new(width, constraints.constrain_height(height));
         if let Some(state) = self.state {
             state
                 .scroll_state()
-                .publish_content(tinggi, self.metrics.extent, self.metrics.header);
+                .publish_content(height, self.metrics.extent, self.metrics.header);
         }
         size
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         ctx.decorate(&self.style.decoration);
-        let akhir = (self.first + self.rows).min(self.metrics.count);
+        let end = (self.first + self.rows).min(self.metrics.count);
 
         // Zebra striping: only for materialized rows — a hundred thousand rows
         // still produce a dozen or so draw commands.
         if self.style.striped && self.style.stripe.a > 0.0 {
-            for i in self.first..akhir {
+            for i in self.first..end {
                 if i % 2 == 1 {
-                    self.sorot(ctx, self.metrics.row_top(i), self.style.stripe, 1.0);
+                    self.highlight(ctx, self.metrics.row_top(i), self.style.stripe, 1.0);
                 }
             }
         }
 
         if self.mode.is_selectable() {
             if self.hovered.is_some_and(|h| !self.selection.contains(h)) {
-                self.sorot(
+                self.highlight(
                     ctx,
                     self.hover_y.position(),
                     self.style.hover,
@@ -835,30 +835,30 @@ impl RenderNode for TableBody {
             }
             // Selected rows **other than** the active one: they aren't moving
             // anywhere, so they don't glide — only their opacity transitions.
-            let warna = self.warna_seleksi();
+            let color = self.selection_color();
             let lead = self.selection.lead();
             for (a, b) in self.selection.ranges_within(self.first, self.rows) {
                 for i in a..=b {
                     if Some(i) == lead {
                         continue;
                     }
-                    self.sorot(
+                    self.highlight(
                         ctx,
                         self.metrics.row_top(i),
-                        warna,
-                        self.sel_alpha.position(),
+                        color,
+                        self.cell_alpha.position(),
                     );
                 }
             }
             // The active row: this is the one that glides between rows.
-            self.sorot(
+            self.highlight(
                 ctx,
                 self.lead_y.position(),
-                warna,
+                color,
                 self.lead_alpha.position(),
             );
             if let Some(i) = self.pressed {
-                self.sorot(
+                self.highlight(
                     ctx,
                     self.metrics.row_top(i),
                     self.style.pressed,
@@ -869,7 +869,7 @@ impl RenderNode for TableBody {
 
         // Lines between rows.
         if self.style.separator_width > 0.0 && self.style.separator.a > 0.0 {
-            for i in self.first.max(1)..akhir {
+            for i in self.first.max(1)..end {
                 ctx.quad(
                     Quad::new(Rect::new(
                         0.0,
@@ -887,17 +887,17 @@ impl RenderNode for TableBody {
         // arithmetic here.
         if self.style.grid_width > 0.0 && self.style.separator.a > 0.0 && self.metrics.count > 0 {
             let widths = self.column_widths();
-            let tepi = offsets(&widths);
-            let atas = self.metrics.header;
-            let tinggi = (self.metrics.content() - atas).max(0.0);
-            for x in tepi.iter().skip(1).take(widths.len().saturating_sub(1)) {
+            let edge = offsets(&widths);
+            let top = self.metrics.header;
+            let height = (self.metrics.content() - top).max(0.0);
+            for x in edge.iter().skip(1).take(widths.len().saturating_sub(1)) {
                 let x = if self.rtl {
                     self.width - x - self.style.grid_width
                 } else {
                     *x
                 };
                 ctx.quad(
-                    Quad::new(Rect::new(x, atas, self.style.grid_width, tinggi))
+                    Quad::new(Rect::new(x, top, self.style.grid_width, height))
                         .background(self.style.separator),
                 );
             }
@@ -908,21 +908,21 @@ impl RenderNode for TableBody {
         // The focus ring surrounds the active **cell**, not the whole row:
         // that is what gives ← → navigation a visible meaning.
         if self.focused && self.lead_alpha.position() > 0.0 {
-            if let (Some(ring), Some(baris)) = (
+            if let (Some(ring), Some(row)) = (
                 self.style
                     .focus_ring
                     .filter(|r| r.width > 0.0 && r.color.a > 0.0),
                 self.selection.lead(),
             ) {
-                let mut kotak = self.cell_rect(baris, self.active);
+                let mut area_box = self.cell_rect(row, self.active);
                 // The cell follows the gliding highlight rather than the row's
                 // static coordinates — otherwise the focus ring would arrive
                 // ahead of the highlight trailing behind it.
-                kotak = Rect::new(
-                    kotak.origin.x,
+                area_box = Rect::new(
+                    area_box.origin.x,
                     self.lead_y.position(),
-                    kotak.size.width,
-                    kotak.size.height,
+                    area_box.size.width,
+                    area_box.size.height,
                 )
                 .deflate(Insets::all(ring.width / 2.0));
                 let corners = Corners::new(
@@ -930,7 +930,7 @@ impl RenderNode for TableBody {
                     self.style.row_corners.style,
                 );
                 ctx.quad(
-                    Quad::new(kotak)
+                    Quad::new(area_box)
                         .corners(corners)
                         .border(ring.width, ring.color),
                 );
@@ -948,8 +948,8 @@ impl RenderNode for TableBody {
 
     fn event(&mut self, ctx: &mut EventCtx<'_>, event: &Event) {
         match event {
-            Event::Pointer(p) => self.penunjuk(ctx, p),
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Pointer(p) => self.pointer(ctx, p),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
                 // A table that has just received focus with no selection has
@@ -960,9 +960,9 @@ impl RenderNode for TableBody {
                     && self.metrics.count > 0
                     && self.selection.is_empty()
                 {
-                    let pertama = self.metrics.index_at(self.offset).unwrap_or(0);
-                    self.set_selection(Selection::single(pertama), false);
-                    self.reveal = Some(pertama);
+                    let first = self.metrics.index_at(self.offset).unwrap_or(0);
+                    self.set_selection(Selection::single(first), false);
+                    self.reveal = Some(first);
                 }
                 ctx.request_animation();
                 ctx.request_paint();
@@ -1072,9 +1072,9 @@ impl TableHeaderBox {
             pressed: None,
             gesture: DragGesture::new().axis(DragAxis::Horizontal),
             drag: None,
-            hover_alpha: sorotan_spring(props.spring),
-            hover_x: sorotan_spring(props.spring),
-            drop_x: sorotan_spring(props.spring),
+            hover_alpha: highlight_spring(props.spring),
+            hover_x: highlight_spring(props.spring),
+            drop_x: highlight_spring(props.spring),
             size: Size::ZERO,
             rtl: false,
         }
@@ -1115,7 +1115,7 @@ impl TableHeaderBox {
 
     /// Advance the highlights by one frame; true if any pixel changed.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let sebelum = (
+        let before = (
             self.hover_alpha.position(),
             self.hover_x.position(),
             self.drop_x.position(),
@@ -1123,7 +1123,7 @@ impl TableHeaderBox {
         tick.advance(&mut self.hover_alpha);
         tick.advance(&mut self.hover_x);
         tick.advance(&mut self.drop_x);
-        sebelum
+        before
             != (
                 self.hover_alpha.position(),
                 self.hover_x.position(),
@@ -1160,8 +1160,8 @@ impl TableHeaderBox {
 
     /// Left edge of column `k` in **local** coordinates (already mirrored).
     fn column_x(&self, widths: &[f32], k: usize) -> f32 {
-        let tepi = offsets(widths);
-        let x = tepi.get(k).copied().unwrap_or(0.0);
+        let edge = offsets(widths);
+        let x = edge.get(k).copied().unwrap_or(0.0);
         if self.rtl {
             self.size.width - x - widths.get(k).copied().unwrap_or(0.0)
         } else {
@@ -1169,7 +1169,7 @@ impl TableHeaderBox {
         }
     }
 
-    fn pasang_hover(&mut self, index: Option<usize>, widths: &[f32]) {
+    fn set_hover(&mut self, index: Option<usize>, widths: &[f32]) {
         let Some(k) = index else {
             self.hover_alpha.set_target(0.0);
             return;
@@ -1183,37 +1183,37 @@ impl TableHeaderBox {
         self.hover_alpha.set_target(1.0);
     }
 
-    fn penunjuk(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
+    fn pointer(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
         let widths = self.column_widths();
         let x = self.reading_x(ctx.local().x);
         if self.gesture.is_active() || p.phase != PointerPhase::Down {
             if let Some(u) = self.gesture.pointer(ctx, p) {
-                self.seret_fase(ctx, &u, &widths);
+                self.drag_phase(ctx, &u, &widths);
                 return;
             }
         }
         match p.phase {
             PointerPhase::Enter | PointerPhase::Move => {
-                let pegangan = handle_at(&self.columns, &widths, x);
-                let kolom = column_at(&widths, x);
-                if pegangan != self.handle {
-                    self.handle = pegangan;
+                let handle = handle_at(&self.columns, &widths, x);
+                let column = column_at(&widths, x);
+                if handle != self.handle {
+                    self.handle = handle;
                     ctx.request_paint();
                 }
                 // A column heading that is currently "acting as a handle" is
                 // not highlighted too: two pieces of feedback at one point
                 // only confuse.
-                let sorot = if pegangan.is_some() { None } else { kolom };
-                if self.hovered != sorot {
-                    self.hovered = sorot;
-                    self.pasang_hover(sorot, &widths);
+                let highlight = if handle.is_some() { None } else { column };
+                if self.hovered != highlight {
+                    self.hovered = highlight;
+                    self.set_hover(highlight, &widths);
                     ctx.request_animation();
                     ctx.request_paint();
                 }
             }
             PointerPhase::Leave => {
                 if self.hovered.take().is_some() || self.handle.take().is_some() {
-                    self.pasang_hover(None, &widths);
+                    self.set_hover(None, &widths);
                     ctx.request_animation();
                     ctx.request_paint();
                 }
@@ -1235,11 +1235,13 @@ impl TableHeaderBox {
     }
 
     /// One phase of the press this header already owns.
-    fn seret_fase(&mut self, ctx: &mut EventCtx<'_>, u: &DragUpdate, widths: &[f32]) {
+    fn drag_phase(&mut self, ctx: &mut EventCtx<'_>, u: &DragUpdate, widths: &[f32]) {
         let x = self.reading_x(u.local.x);
         match (u.phase, self.drag) {
             (DragPhase::Down, _) => {}
-            (DragPhase::Start | DragPhase::Update, Some(drag)) => self.seret(ctx, drag, widths, x),
+            (DragPhase::Start | DragPhase::Update, Some(drag)) => {
+                self.drag_by(ctx, drag, widths, x)
+            }
             // Reorder slop: below it the press is still a candidate sort
             // click, which is why the header cannot just set a threshold on
             // the recogniser and be done with it.
@@ -1265,42 +1267,45 @@ impl TableHeaderBox {
             // No reorder in flight: a release is either the end of a resize or
             // — if nothing was ever dragged — the sort click.
             (DragPhase::End, _) => {
-                let ditekan = self.pressed.take();
-                if self.drag.take().is_none() && ditekan == column_at(widths, x) {
-                    if let Some(k) = ditekan {
-                        self.urutkan(k);
+                let pressed = self.pressed.take();
+                if self.drag.take().is_none() && pressed == column_at(widths, x) {
+                    if let Some(k) = pressed {
+                        self.sort_by(k);
                     }
                 }
                 ctx.request_paint();
             }
             // A cancellation releases the drag **and** the press, not one.
             (DragPhase::Cancel, _) => {
-                let seret = self.drag.take().is_some();
-                if seret || self.pressed.take().is_some() {
+                let drag_by = self.drag.take().is_some();
+                if drag_by || self.pressed.take().is_some() {
                     ctx.request_paint();
                 }
             }
         }
     }
 
-    fn seret(&mut self, ctx: &mut EventCtx<'_>, drag: Drag, widths: &[f32], x: f32) {
+    fn drag_by(&mut self, ctx: &mut EventCtx<'_>, drag: Drag, widths: &[f32], x: f32) {
         match drag {
             Drag::Resize { boundary } => {
-                let Some(kolom) = self.columns.get(boundary) else {
+                let Some(column) = self.columns.get(boundary) else {
                     return;
                 };
-                let lebar = super::column::width_for_handle(&self.columns, widths, boundary, x);
+                let width = super::column::width_for_handle(&self.columns, widths, boundary, x);
                 if let Some(state) = self.state {
-                    state.set_width(kolom.source, Some(lebar));
+                    state.set_width(column.source, Some(width));
                 }
                 ctx.request_layout();
                 ctx.request_paint();
                 ctx.handled();
             }
             Drag::Reorder { from, .. } => {
-                let tujuan = drop_index(&self.columns, widths, from, x);
-                self.drag = Some(Drag::Reorder { from, to: tujuan });
-                self.drop_x.set_target(self.column_x(widths, tujuan));
+                let destination = drop_index(&self.columns, widths, from, x);
+                self.drag = Some(Drag::Reorder {
+                    from,
+                    to: destination,
+                });
+                self.drop_x.set_target(self.column_x(widths, destination));
                 ctx.request_animation();
                 ctx.request_paint();
                 ctx.handled();
@@ -1318,42 +1323,42 @@ impl TableHeaderBox {
         state.set_active_column(to);
     }
 
-    fn urutkan(&mut self, k: usize) {
-        let Some(kolom) = self.columns.get(k).filter(|c| c.sortable) else {
+    fn sort_by(&mut self, k: usize) {
+        let Some(column) = self.columns.get(k).filter(|c| c.sortable) else {
             return;
         };
-        let baru = next_sort(self.sort, kolom.source);
-        self.sort = Some(baru);
+        let new = next_sort(self.sort, column.source);
+        self.sort = Some(new);
         if let Some(state) = self.state {
-            state.set_sort(Some(baru));
+            state.set_sort(Some(new));
         }
-        if let Some(aksi) = &self.on_sort {
-            aksi.call(baru);
+        if let Some(action) = &self.on_sort {
+            action.call(new);
         }
     }
 
     /// The sort indicator triangle inside the `bounds` rect.
-    fn gambar_indikator(&self, ctx: &mut PaintCtx<'_>, bounds: Rect, ascending: bool) {
+    fn draw_indicator(&self, ctx: &mut PaintCtx<'_>, bounds: Rect, ascending: bool) {
         let w = self.style.indicator_size.max(0.0);
         if w <= 0.0 || self.style.indicator.a <= 0.0 {
             return;
         }
         let h = w * 0.55;
-        let tinggi_bilah = h / SORT_BARS as f32;
+        let bar_height = h / SORT_BARS as f32;
         let cx = bounds.center().x;
         let y0 = bounds.center().y - h / 2.0;
         for i in 0..SORT_BARS {
             let t = i as f32 / (SORT_BARS - 1) as f32;
-            let lebar = w * if ascending { t } else { 1.0 - t };
-            if lebar <= 0.0 {
+            let width = w * if ascending { t } else { 1.0 - t };
+            if width <= 0.0 {
                 continue;
             }
             ctx.quad(
                 Quad::new(Rect::new(
-                    cx - lebar / 2.0,
-                    y0 + i as f32 * tinggi_bilah,
-                    lebar,
-                    tinggi_bilah,
+                    cx - width / 2.0,
+                    y0 + i as f32 * bar_height,
+                    width,
+                    bar_height,
                 ))
                 .background(self.style.indicator),
             );
@@ -1384,7 +1389,7 @@ impl RenderNode for TableHeaderBox {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.rtl = ctx.direction().is_rtl();
-        let ukuran = Size::new(
+        let dims = Size::new(
             if constraints.has_bounded_width() {
                 constraints.max_width
             } else {
@@ -1396,18 +1401,18 @@ impl RenderNode for TableHeaderBox {
                 constraints.min_height
             },
         );
-        self.size = ukuran;
+        self.size = dims;
 
-        let widths = solve_widths(&self.columns, ukuran.width);
+        let widths = solve_widths(&self.columns, dims.width);
         let n = ctx.child_count().min(widths.len());
         for k in 0..n {
-            let anak = ctx.child(k);
+            let child = ctx.child(k);
             let w = widths[k];
-            let c = BoxConstraints::new(w, w, ukuran.height, ukuran.height);
-            ctx.layout_child_boundary(anak, c);
-            ctx.place_child(anak, Point::new(self.column_x(&widths, k), 0.0));
+            let c = BoxConstraints::new(w, w, dims.height, dims.height);
+            ctx.layout_child_boundary(child, c);
+            ctx.place_child(child, Point::new(self.column_x(&widths, k), 0.0));
         }
-        ukuran
+        dims
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
@@ -1423,12 +1428,12 @@ impl RenderNode for TableHeaderBox {
         if alpha > 0.0 {
             let k = self.hovered.or(self.pressed);
             if let Some(w) = k.and_then(|k| widths.get(k)) {
-                let warna = if self.pressed.is_some() {
+                let color = if self.pressed.is_some() {
                     self.style.pressed
                 } else {
                     self.style.hover
                 };
-                if warna.a > 0.0 {
+                if color.a > 0.0 {
                     ctx.quad(
                         Quad::new(Rect::new(
                             self.hover_x.position(),
@@ -1436,7 +1441,7 @@ impl RenderNode for TableHeaderBox {
                             *w,
                             bounds.size.height,
                         ))
-                        .background(warna.with_alpha(warna.a * alpha.clamp(0.0, 1.0))),
+                        .background(color.with_alpha(color.a * alpha.clamp(0.0, 1.0))),
                     );
                 }
             }
@@ -1453,15 +1458,16 @@ impl RenderNode for TableHeaderBox {
                     } else {
                         0.0
                     };
-                let disorot = self.handle == Some(k);
-                let (warna, tebal) = if disorot {
+                let is_highlighted = self.handle == Some(k);
+                let (color, thickness) = if is_highlighted {
                     (self.style.handle, self.style.handle_width)
                 } else {
                     (self.style.separator, self.style.separator_width)
                 };
-                if warna.a > 0.0 {
+                if color.a > 0.0 {
                     ctx.quad(
-                        Quad::new(Rect::new(x, 0.0, tebal, bounds.size.height)).background(warna),
+                        Quad::new(Rect::new(x, 0.0, thickness, bounds.size.height))
+                            .background(color),
                     );
                 }
             }
@@ -1482,18 +1488,18 @@ impl RenderNode for TableHeaderBox {
             if let Some(k) = self.columns.iter().position(|c| c.source == sort.column) {
                 if let Some(w) = widths.get(k) {
                     let x = self.column_x(&widths, k);
-                    let sisi = self.style.indicator_size * 2.0;
-                    let kotak = if self.rtl {
-                        Rect::new(x, 0.0, sisi.min(*w), bounds.size.height)
+                    let side = self.style.indicator_size * 2.0;
+                    let area_box = if self.rtl {
+                        Rect::new(x, 0.0, side.min(*w), bounds.size.height)
                     } else {
                         Rect::new(
-                            x + (*w - sisi).max(0.0),
+                            x + (*w - side).max(0.0),
                             0.0,
-                            sisi.min(*w),
+                            side.min(*w),
                             bounds.size.height,
                         )
                     };
-                    self.gambar_indikator(ctx, kotak, sort.direction.is_ascending());
+                    self.draw_indicator(ctx, area_box, sort.direction.is_ascending());
                 }
             }
         }
@@ -1533,7 +1539,7 @@ impl RenderNode for TableHeaderBox {
 
     fn event(&mut self, ctx: &mut EventCtx<'_>, event: &Event) {
         if let Event::Pointer(p) = event {
-            self.penunjuk(ctx, p);
+            self.pointer(ctx, p);
         }
     }
 }
@@ -1596,7 +1602,7 @@ impl RenderNode for TableRowBox {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.rtl = ctx.direction().is_rtl();
-        let ukuran = Size::new(
+        let dims = Size::new(
             if constraints.has_bounded_width() {
                 constraints.max_width
             } else {
@@ -1608,22 +1614,22 @@ impl RenderNode for TableRowBox {
                 constraints.min_height
             },
         );
-        let widths = solve_widths(&self.columns, ukuran.width);
-        let tepi = offsets(&widths);
+        let widths = solve_widths(&self.columns, dims.width);
+        let edge = offsets(&widths);
         let n = ctx.child_count().min(widths.len());
         for k in 0..n {
-            let anak = ctx.child(k);
+            let child = ctx.child(k);
             let w = widths[k];
-            let c = BoxConstraints::new(w, w, ukuran.height, ukuran.height);
-            ctx.layout_child_boundary(anak, c);
+            let c = BoxConstraints::new(w, w, dims.height, dims.height);
+            ctx.layout_child_boundary(child, c);
             let x = if self.rtl {
-                ukuran.width - tepi[k] - w
+                dims.width - edge[k] - w
             } else {
-                tepi[k]
+                edge[k]
             };
-            ctx.place_child(anak, Point::new(x, 0.0));
+            ctx.place_child(child, Point::new(x, 0.0));
         }
-        ukuran
+        dims
     }
 
     fn access(&self, node: &mut AccessNode) {
@@ -1673,7 +1679,7 @@ impl RenderNode for TableCellBox {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.rtl = ctx.direction().is_rtl();
-        let ukuran = Size::new(
+        let dims = Size::new(
             if constraints.has_bounded_width() {
                 constraints.max_width
             } else {
@@ -1686,24 +1692,24 @@ impl RenderNode for TableCellBox {
             },
         );
         if ctx.child_count() == 0 {
-            return ukuran;
+            return dims;
         }
-        let anak = ctx.child(0);
-        let isi = ctx.layout_child(anak, constraints.deflate(self.padding).loosen());
+        let child = ctx.child(0);
+        let content = ctx.layout_child(child, constraints.deflate(self.padding).loosen());
 
-        let ruang = (ukuran.width - self.padding.horizontal()).max(0.0);
-        let sisa = (ruang - isi.width).max(0.0);
+        let space = (dims.width - self.padding.horizontal()).max(0.0);
+        let remaining = (space - content.width).max(0.0);
         // "start"/"end" alignment follows the reading direction, not screen
         // left/right (§9.8): a numeric column still aligns to the end of the
         // row in RTL.
-        let geser = match (self.align, self.rtl) {
+        let drag = match (self.align, self.rtl) {
             (CellAlign::Start, false) | (CellAlign::End, true) => 0.0,
-            (CellAlign::Center, _) => sisa / 2.0,
-            (CellAlign::End, false) | (CellAlign::Start, true) => sisa,
+            (CellAlign::Center, _) => remaining / 2.0,
+            (CellAlign::End, false) | (CellAlign::Start, true) => remaining,
         };
-        let y = ((ukuran.height - isi.height) / 2.0).max(0.0);
-        ctx.place_child(anak, Point::new(self.padding.left + geser, y));
-        ukuran
+        let y = ((dims.height - content.height) / 2.0).max(0.0);
+        ctx.place_child(child, Point::new(self.padding.left + drag, y));
+        dims
     }
 
     fn access(&self, node: &mut AccessNode) {

@@ -295,7 +295,7 @@ impl TagRemoveBox {
     }
 
     fn retarget(&mut self) {
-        let warna = if self.disabled {
+        let color = if self.disabled {
             Color::TRANSPARENT
         } else if self.pressed && self.hovered {
             self.style.pressed
@@ -304,7 +304,7 @@ impl TagRemoveBox {
         } else {
             Color::TRANSPARENT
         };
-        self.halo.set_target(warna);
+        self.halo.set_target(color);
         self.ring.set_target(if self.focused && !self.disabled {
             1.0
         } else {
@@ -314,7 +314,7 @@ impl TagRemoveBox {
 
     /// Run the removal. The callback is copied out first: it almost always
     /// writes a signal, and that must not happen while this node is borrowed.
-    fn buang(&mut self) {
+    fn discard(&mut self) {
         if self.disabled {
             return;
         }
@@ -332,9 +332,9 @@ impl RenderNode for TagRemoveBox {
     fn layout(&mut self, _ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         // A square as tall as the pill: the drawn cross is small, the touchable
         // band around it is not.
-        let sisi = self.style.remove_size.max(0.0);
+        let side = self.style.remove_size.max(0.0);
         self.size = constraints.constrain(Size::new(
-            sisi.max(self.style.height * 0.75),
+            side.max(self.style.height * 0.75),
             self.style.height,
         ));
         self.size
@@ -347,14 +347,14 @@ impl RenderNode for TagRemoveBox {
             // A circle, not a rounded rectangle: a square halo inside a pill
             // reads as a second, misaligned control.
             let d = bounds.size.min_side();
-            let kotak = Rect::new(
+            let area_box = Rect::new(
                 (bounds.size.width - d) * 0.5,
                 (bounds.size.height - d) * 0.5,
                 d,
                 d,
             );
             ctx.quad(
-                Quad::new(kotak)
+                Quad::new(area_box)
                     .corners(Corners::new(
                         CornerRadii::all(d * 0.5),
                         self.style.corners.style,
@@ -363,18 +363,18 @@ impl RenderNode for TagRemoveBox {
             );
         }
 
-        let warna = self.style.foreground_for(self.disabled);
-        let tebal = self.style.remove_stroke;
-        if warna.a > 0.0 && tebal > 0.0 {
-            for [a, b] in cross_path(self.glyph_rect(), tebal) {
-                ctx.stroke(Stroke::line(a, b, warna, tebal).cap(LineCap::Round));
+        let color = self.style.foreground_for(self.disabled);
+        let thickness = self.style.remove_stroke;
+        if color.a > 0.0 && thickness > 0.0 {
+            for [a, b] in cross_path(self.glyph_rect(), thickness) {
+                ctx.stroke(Stroke::line(a, b, color, thickness).cap(LineCap::Round));
             }
         }
 
         let ring = self.ring.position().clamp(0.0, 1.0) * self.style.focus_ring_width;
         if ring > 0.01 && self.style.focus_ring.a > 0.0 && !self.disabled {
             let d = bounds.size.min_side();
-            let kotak = Rect::new(
+            let area_box = Rect::new(
                 (bounds.size.width - d) * 0.5,
                 (bounds.size.height - d) * 0.5,
                 d,
@@ -382,7 +382,7 @@ impl RenderNode for TagRemoveBox {
             )
             .deflate(Insets::all(ring * 0.5));
             ctx.quad(
-                Quad::new(kotak)
+                Quad::new(area_box)
                     .corners(Corners::new(
                         CornerRadii::all((d - ring) * 0.5),
                         self.style.corners.style,
@@ -449,14 +449,14 @@ impl RenderNode for TagRemoveBox {
                     ctx.handled();
                 }
                 PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                    let jadi = self.pressed && HitShape::Rect.contains(ctx.size(), ctx.local());
+                    let became = self.pressed && HitShape::Rect.contains(ctx.size(), ctx.local());
                     self.pressed = false;
                     self.retarget();
                     ctx.release_pointer();
                     ctx.request_animation();
                     ctx.handled();
-                    if jadi {
-                        self.buang();
+                    if became {
+                        self.discard();
                     }
                 }
                 PointerPhase::Cancel if self.pressed => {
@@ -472,7 +472,7 @@ impl RenderNode for TagRemoveBox {
                     && (k.code.is(NamedKey::Space) || k.code.is(NamedKey::Enter)) =>
             {
                 ctx.handled();
-                self.buang();
+                self.discard();
             }
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
@@ -487,11 +487,11 @@ impl RenderNode for TagRemoveBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        let sebelum = (self.halo.position(), self.ring.position());
+        let before = (self.halo.position(), self.ring.position());
         tick.advance(&mut self.halo);
         tick.advance(&mut self.ring);
         let mut dirty = Dirty::NONE;
-        if sebelum != (self.halo.position(), self.ring.position()) {
+        if before != (self.halo.position(), self.ring.position()) {
             dirty |= Dirty::PAINT;
         }
         if self.is_animating() {
@@ -662,20 +662,20 @@ impl TagBox {
     }
 
     /// Ask the application to move to the other selected state.
-    fn pilih(&mut self) {
+    fn select(&mut self) {
         if self.disabled {
             return;
         }
-        let tujuan = !self.selected.unwrap_or(false);
+        let destination = !self.selected.unwrap_or(false);
         if let Some(cb) = self.on_select.clone() {
-            cb.call(tujuan);
+            cb.call(destination);
         }
     }
 
     /// Delete/Backspace on a focused chip removes it — the habit of every token
     /// field, and the only way a keyboard user reaches the cross without
     /// tabbing past every chip on the row first.
-    fn buang(&mut self) {
+    fn discard(&mut self) {
         if self.disabled {
             return;
         }
@@ -684,20 +684,20 @@ impl TagBox {
         }
     }
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         if !k.modifiers.is_empty() {
             return;
         }
         if (k.code.is(NamedKey::Space) || k.code.is(NamedKey::Enter)) && self.selectable {
             ctx.handled();
-            self.pilih();
+            self.select();
             return;
         }
         if (k.code.is(NamedKey::Delete) || k.code.is(NamedKey::Backspace))
             && self.on_remove.is_some()
         {
             ctx.handled();
-            self.buang();
+            self.discard();
         }
     }
 }
@@ -717,7 +717,7 @@ impl RenderNode for TagBox {
             return self.size;
         }
         let child = ctx.child(0);
-        let isi = ctx.layout_child(
+        let content = ctx.layout_child(
             child,
             BoxConstraints::new(
                 0.0,
@@ -730,17 +730,20 @@ impl RenderNode for TagBox {
         // tag is a circle rather than a squashed oval — the same rule the badge
         // next door follows.
         self.size = constraints.constrain(Size::new(
-            (isi.width + p.horizontal()).max(self.style.height),
-            (isi.height + p.vertical())
+            (content.width + p.horizontal()).max(self.style.height),
+            (content.height + p.vertical())
                 .max(self.style.height)
                 .max(self.style.min_height),
         ));
         let x = if ctx.direction().is_rtl() {
-            (self.size.width - p.right - isi.width).max(p.left)
+            (self.size.width - p.right - content.width).max(p.left)
         } else {
             p.left
         };
-        ctx.place_child(child, Point::new(x, (self.size.height - isi.height) * 0.5));
+        ctx.place_child(
+            child,
+            Point::new(x, (self.size.height - content.height) * 0.5),
+        );
         self.size
     }
 
@@ -749,8 +752,8 @@ impl RenderNode for TagBox {
         let corners = self.style.corners.clamp_to(pill.size);
         let bg = self.bg.position();
         let border = self.border.position();
-        let ada_border = self.style.border_width > 0.0 && border.a > 0.0;
-        if bg.a > 0.0 || ada_border {
+        let has_border = self.style.border_width > 0.0 && border.a > 0.0;
+        if bg.a > 0.0 || has_border {
             ctx.quad(
                 Quad::new(pill)
                     .corners(corners)
@@ -859,14 +862,15 @@ impl RenderNode for TagBox {
                     ctx.handled();
                 }
                 PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                    let jadi = self.pressed && self.style.corners.contains(ctx.size(), ctx.local());
+                    let became =
+                        self.pressed && self.style.corners.contains(ctx.size(), ctx.local());
                     self.pressed = false;
                     self.retarget();
                     ctx.release_pointer();
                     ctx.request_animation();
                     ctx.handled();
-                    if jadi {
-                        self.pilih();
+                    if became {
+                        self.select();
                     }
                 }
                 PointerPhase::Cancel if self.pressed => {
@@ -876,7 +880,7 @@ impl RenderNode for TagBox {
                 }
                 _ => {}
             },
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
                 if !self.focused {
@@ -890,7 +894,7 @@ impl RenderNode for TagBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        let sebelum = (
+        let before = (
             self.bg.position(),
             self.border.position(),
             self.ring.position(),
@@ -899,7 +903,7 @@ impl RenderNode for TagBox {
         tick.advance(&mut self.border);
         tick.advance(&mut self.ring);
         let mut dirty = Dirty::NONE;
-        if sebelum
+        if before
             != (
                 self.bg.position(),
                 self.border.position(),
@@ -1210,13 +1214,13 @@ impl From<Tag> for View {
         let removable = chip.on_remove.is_some();
         // The chip carries the name whenever it speaks for itself; otherwise
         // the text does. Either way, exactly once.
-        let nama = chip.label.clone().unwrap_or_else(|| chip.text.clone());
+        let name = chip.label.clone().unwrap_or_else(|| chip.text.clone());
 
-        let mut isi: Vec<View> = Vec::new();
+        let mut content: Vec<View> = Vec::new();
         if let Some(leading) = chip.leading {
-            isi.push(leading);
+            content.push(leading);
         }
-        isi.push(View::from(
+        content.push(View::from(
             text_in(&chip.fonts, chip.text.clone())
                 .type_style(t.typography.footnote)
                 .weight(FontWeight::MEDIUM)
@@ -1229,7 +1233,7 @@ impl From<Tag> for View {
                 }),
         ));
         if removable {
-            isi.push(
+            content.push(
                 Builder::new(TagRemoveProps {
                     style,
                     label: chip
@@ -1249,7 +1253,7 @@ impl From<Tag> for View {
             selected: chip.selected,
             disabled: chip.disabled,
             label: if selectable || chip.label.is_some() {
-                Some(nama)
+                Some(name)
             } else {
                 None
             },
@@ -1257,7 +1261,7 @@ impl From<Tag> for View {
             on_select: chip.on_select.clone(),
             on_remove: chip.on_remove.clone(),
         })
-        .child(row(isi).spacing(style.gap).cross(CrossAlign::Center));
+        .child(row(content).spacing(style.gap).cross(CrossAlign::Center));
         if let Some(key) = chip.key {
             builder = builder.key(key);
         }
@@ -1404,8 +1408,8 @@ mod tests {
 
     #[test]
     fn picking_a_chip_asks_the_application_rather_than_moving_by_itself() {
-        let diminta: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
-        let sink = diminta.clone();
+        let requested: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
+        let sink = requested.clone();
         let mut tree = laid_out(
             tag_in(&fonts(), &theme(), "Unpaid")
                 .selected(false)
@@ -1421,7 +1425,7 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(diminta.get(), Some(true));
+        assert_eq!(requested.get(), Some(true));
         // The node did not change its own state.
         assert_eq!(tree.node_ref::<TagBox>(id).unwrap().selected, Some(false));
     }
@@ -1431,8 +1435,8 @@ mod tests {
         // The habit of every token field, and the only way a keyboard user
         // reaches the cross without tabbing past every chip on the row.
         for key in [NamedKey::Delete, NamedKey::Backspace] {
-            let dibuang = Rc::new(Cell::new(0u32));
-            let sink = dibuang.clone();
+            let discarded = Rc::new(Cell::new(0u32));
+            let sink = discarded.clone();
             let mut tree = laid_out(
                 tag_in(&fonts(), &theme(), "Urgent")
                     .on_select(|_| {})
@@ -1445,7 +1449,7 @@ mod tests {
                 &mut tree,
                 &Event::Key(KeyEvent::pressed(KeyCode::Named(key), Duration::ZERO)),
             );
-            assert_eq!(dibuang.get(), 1, "{key:?}");
+            assert_eq!(discarded.get(), 1, "{key:?}");
         }
     }
 
@@ -1453,40 +1457,40 @@ mod tests {
     fn clicking_the_cross_removes_without_selecting() {
         // Hit-testing walks children first, so the cross wins over the chip it
         // sits in — otherwise removing a filter would also toggle it.
-        let dibuang = Rc::new(Cell::new(0u32));
-        let dipilih = Rc::new(Cell::new(0u32));
-        let b = dibuang.clone();
-        let p = dipilih.clone();
+        let discarded = Rc::new(Cell::new(0u32));
+        let picked = Rc::new(Cell::new(0u32));
+        let b = discarded.clone();
+        let p = picked.clone();
         let mut tree = laid_out(
             tag_in(&fonts(), &theme(), "Urgent")
                 .on_select(move |_| p.set(p.get() + 1))
                 .on_remove(move || b.set(b.get() + 1)),
         );
         let cross = find::<TagRemoveBox>(&tree, tree.root()).expect("a cross node");
-        let tengah = tree.bounds(cross).center();
+        let center = tree.bounds(cross).center();
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Down, tengah, Duration::ZERO)
+                PointerEvent::new(PointerPhase::Down, center, Duration::ZERO)
                     .button(PointerButton::Primary),
             ),
         );
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Up, tengah, Duration::from_millis(30))
+                PointerEvent::new(PointerPhase::Up, center, Duration::from_millis(30))
                     .button(PointerButton::Primary),
             ),
         );
-        assert_eq!(dibuang.get(), 1);
-        assert_eq!(dipilih.get(), 0, "removing a chip must not also pick it");
+        assert_eq!(discarded.get(), 1);
+        assert_eq!(picked.get(), 0, "removing a chip must not also pick it");
     }
 
     #[test]
     fn a_disabled_chip_asks_for_nothing_and_takes_no_focus() {
-        let dipilih = Rc::new(Cell::new(0u32));
-        let sink = dipilih.clone();
+        let picked = Rc::new(Cell::new(0u32));
+        let sink = picked.clone();
         let mut tree = laid_out(
             tag_in(&fonts(), &theme(), "Unpaid")
                 .disabled(true)
@@ -1494,23 +1498,23 @@ mod tests {
         );
         let id = find::<TagBox>(&tree, tree.root()).unwrap();
         assert!(!tree.render(id).unwrap().focus_policy().focusable);
-        let tengah = tree.bounds(id).center();
+        let center = tree.bounds(id).center();
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Down, tengah, Duration::ZERO)
+                PointerEvent::new(PointerPhase::Down, center, Duration::ZERO)
                     .button(PointerButton::Primary),
             ),
         );
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Up, tengah, Duration::from_millis(30))
+                PointerEvent::new(PointerPhase::Up, center, Duration::from_millis(30))
                     .button(PointerButton::Primary),
             ),
         );
-        assert_eq!(dipilih.get(), 0);
+        assert_eq!(picked.get(), 0);
     }
 
     #[test]
@@ -1566,11 +1570,11 @@ mod tests {
     fn the_cross_stays_inside_its_own_circle() {
         let t = theme();
         let style = TagStyle::from_theme(&t, BadgeTone::Neutral, BadgeVariant::Soft);
-        let kotak = Rect::new(0.0, 0.0, style.remove_size, style.remove_size);
-        for [a, b] in cross_path(kotak, style.remove_stroke) {
+        let area_box = Rect::new(0.0, 0.0, style.remove_size, style.remove_size);
+        for [a, b] in cross_path(area_box, style.remove_stroke) {
             for p in [a, b] {
-                assert!(p.x >= kotak.min_x() && p.x <= kotak.max_x());
-                assert!(p.y >= kotak.min_y() && p.y <= kotak.max_y());
+                assert!(p.x >= area_box.min_x() && p.x <= area_box.max_x());
+                assert!(p.y >= area_box.min_y() && p.y <= area_box.max_y());
             }
         }
     }

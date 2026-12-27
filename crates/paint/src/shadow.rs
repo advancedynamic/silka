@@ -229,41 +229,41 @@ mod tests {
     use crate::corner::CornerStyle;
     use crate::geometry::Size;
 
-    fn kotak() -> Rect {
+    fn bounds() -> Rect {
         Rect::new(20.0, 20.0, 100.0, 60.0)
     }
 
     #[test]
-    fn sigma_setengah_blur() {
+    fn sigma_is_half_the_blur() {
         assert_eq!(Shadow::new(Color::BLACK, 24.0).sigma(), 12.0);
         // A negative blur must not invert the gaussian.
         assert_eq!(Shadow::new(Color::BLACK, -4.0).sigma(), 0.0);
     }
 
     #[test]
-    fn offset_menggeser_tanpa_mengubah_ukuran() {
+    fn offset_moves_without_changing_the_size() {
         let s = Shadow::new(Color::BLACK, 8.0).offset(0.0, 4.0);
-        let r = s.shape(kotak());
+        let r = s.shape(bounds());
         assert_eq!(r.origin, Point::new(20.0, 24.0));
         assert_eq!(r.size, Size::new(100.0, 60.0));
     }
 
     #[test]
-    fn spread_memuaikan_ke_segala_arah() {
+    fn spread_expands_in_every_direction() {
         let s = Shadow::new(Color::BLACK, 0.0).spread(3.0);
-        let r = s.shape(kotak());
+        let r = s.shape(bounds());
         assert_eq!(r.origin, Point::new(17.0, 17.0));
         assert_eq!(r.size, Size::new(106.0, 66.0));
     }
 
     #[test]
-    fn spread_negatif_mengecilkan_dan_tidak_pernah_negatif() {
+    fn negative_spread_shrinks_and_never_goes_negative() {
         let s = Shadow::new(Color::BLACK, 0.0).spread(-80.0);
-        assert_eq!(s.shape(kotak()).size, Size::ZERO);
+        assert_eq!(s.shape(bounds()).size, Size::ZERO);
     }
 
     #[test]
-    fn spread_menumbuhkan_radius_dan_menjaga_bentuk_sudut() {
+    fn spread_grows_the_radius_and_keeps_the_corner_shape() {
         let c = Corners::uniform(10.0, CornerStyle::squircle());
         let s = Shadow::new(Color::BLACK, 0.0).spread(4.0).shape_corners(c);
         assert_eq!(s.radii.top_left, 14.0);
@@ -277,16 +277,16 @@ mod tests {
     }
 
     #[test]
-    fn bounds_menyertakan_ekor_gaussian() {
+    fn bounds_include_the_gaussian_tail() {
         let s = Shadow::new(Color::BLACK, 20.0).offset(0.0, 4.0);
-        let b = s.bounds(kotak());
+        let b = s.bounds(bounds());
         // sigma = 10 → a 30 margin on every side, on top of the displaced shape.
         assert_eq!(b.origin, Point::new(-10.0, -6.0));
         assert_eq!(b.size, Size::new(160.0, 120.0));
     }
 
     #[test]
-    fn lapis_transparan_tidak_terlihat() {
+    fn a_transparent_layer_is_invisible() {
         assert!(!Shadow::NONE.is_visible());
         assert!(!ShadowPair::NONE.is_visible());
         let p = ShadowPair::new(Shadow::new(Color::BLACK.with_alpha(0.1), 8.0), Shadow::NONE);
@@ -294,15 +294,12 @@ mod tests {
     }
 
     #[test]
-    fn ambient_digambar_sebelum_key() {
+    fn ambient_is_drawn_before_key() {
         let ambient = Shadow::new(Color::BLACK.with_alpha(0.08), 40.0);
         let key = Shadow::new(Color::BLACK.with_alpha(0.14), 12.0).offset(0.0, 4.0);
-        let [pertama, kedua] = ShadowPair::new(ambient, key).layers();
-        assert_eq!(pertama, ambient);
-        assert_eq!(kedua, key);
-        assert!(
-            pertama.blur > kedua.blur,
-            "ambient harus lapis yang lebih lebar"
-        );
+        let [first, second] = ShadowPair::new(ambient, key).layers();
+        assert_eq!(first, ambient);
+        assert_eq!(second, key);
+        assert!(first.blur > second.blur, "ambient must be the wider layer");
     }
 }

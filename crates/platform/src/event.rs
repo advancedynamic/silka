@@ -115,19 +115,19 @@ impl From<HotkeyActivation> for ShellEvent {
 /// uncontended in practice, since these callbacks fire one user gesture at a
 /// time.
 pub fn forward_native_events(proxy: EventLoopProxy<ShellEvent>) {
-    static SEKALI: std::sync::Once = std::sync::Once::new();
-    SEKALI.call_once(move || {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(move || {
         // Also remembered for [`wake_notifier`]: the async bridge (§9.6) needs a
         // way to poke this loop from a worker thread, and this is the one place
         // in the process that holds a proxy.
         let _ = PROXY.set(Mutex::new(proxy.clone()));
         let menu = Mutex::new(proxy.clone());
         muda::MenuEvent::set_event_handler(Some(move |e: muda::MenuEvent| {
-            let aktivasi = MenuActivation::new(e.id().0.clone());
+            let activation = MenuActivation::new(e.id().0.clone());
             if let Ok(p) = menu.lock() {
                 // The loop being gone is the normal shutdown race, not an
                 // error worth reporting from inside an OS callback.
-                let _ = p.send_event(ShellEvent::Menu(aktivasi));
+                let _ = p.send_event(ShellEvent::Menu(activation));
             }
         }));
 
@@ -137,11 +137,11 @@ pub fn forward_native_events(proxy: EventLoopProxy<ShellEvent>) {
 
         let tray = Mutex::new(proxy);
         tray_icon::TrayIconEvent::set_event_handler(Some(move |e: tray_icon::TrayIconEvent| {
-            let Some(aktivasi) = crate::tray::activation_from_tray_icon(e) else {
+            let Some(activation) = crate::tray::activation_from_tray_icon(e) else {
                 return;
             };
             if let Ok(p) = tray.lock() {
-                let _ = p.send_event(ShellEvent::Tray(aktivasi));
+                let _ = p.send_event(ShellEvent::Tray(activation));
             }
         }));
     });
@@ -196,23 +196,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wake_notifier_tanpa_event_loop_tidak_panik() {
+    fn wake_notifier_without_an_event_loop_does_not_panic() {
         let wake = wake_notifier();
         wake();
         wake();
     }
 
     #[test]
-    fn aktivasi_menu_masuk_sebagai_shell_event() {
+    fn menu_activation_arrives_as_a_shell_event() {
         let e = ShellEvent::from(MenuActivation::new("file.save"));
         match e {
             ShellEvent::Menu(a) => assert!(a.is("file.save")),
-            lain => panic!("harusnya Menu, dapat {lain:?}"),
+            other => panic!("should be Menu, got {other:?}"),
         }
     }
 
     #[test]
-    fn aktivasi_hotkey_masuk_sebagai_shell_event() {
+    fn hotkey_activation_arrives_as_a_shell_event() {
         use crate::hotkey::{HotkeyActivation, HotkeyId, HotkeyState};
 
         let e = ShellEvent::from(HotkeyActivation::new(
@@ -225,16 +225,16 @@ mod tests {
                 assert!(a.is("app.quick_open"));
                 assert!(a.is_pressed());
             }
-            lain => panic!("harusnya Hotkey, dapat {lain:?}"),
+            other => panic!("should be Hotkey, got {other:?}"),
         }
     }
 
     #[test]
-    fn aktivasi_tray_masuk_sebagai_shell_event() {
-        let e = ShellEvent::from(TrayActivation::Leave { id: "utama".into() });
+    fn tray_activation_arrives_as_a_shell_event() {
+        let e = ShellEvent::from(TrayActivation::Leave { id: "main".into() });
         match e {
-            ShellEvent::Tray(a) => assert_eq!(a.id(), "utama"),
-            lain => panic!("harusnya Tray, dapat {lain:?}"),
+            ShellEvent::Tray(a) => assert_eq!(a.id(), "main"),
+            other => panic!("should be Tray, got {other:?}"),
         }
     }
 }

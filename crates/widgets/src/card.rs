@@ -287,11 +287,11 @@ impl RenderNode for CardBox {
             (constraints.max_height - p.vertical()).max(0.0),
         )
         .normalized();
-        let isi = ctx.layout_child(child, inner);
+        let content = ctx.layout_child(child, inner);
         ctx.place_child(child, Point::new(p.left, p.top));
         constraints.constrain(Size::new(
-            isi.width + p.horizontal(),
-            (isi.height + p.vertical()).max(self.style.min_height),
+            content.width + p.horizontal(),
+            (content.height + p.vertical()).max(self.style.min_height),
         ))
     }
 
@@ -607,7 +607,7 @@ impl Card {
 impl From<Card> for View {
     fn from(c: Card) -> View {
         let style = c.style();
-        let isi = column(c.children)
+        let content = column(c.children)
             // Stretch, not Start: a card's sections span its width, and a
             // header that shrink-wrapped its title would leave its trailing
             // action floating in the middle of the panel.
@@ -636,7 +636,7 @@ impl From<Card> for View {
                     label: None,
                     role: c.role,
                 })
-                .child(isi),
+                .child(content),
             )
             .role(AccessRole::Button)
             .disabled(c.disabled)
@@ -668,7 +668,7 @@ impl From<Card> for View {
             label: c.label.clone(),
             role: c.role,
         })
-        .child(isi);
+        .child(content);
         if let Some(key) = c.key.clone() {
             builder = builder.key(key);
         }
@@ -807,7 +807,7 @@ impl From<CardHeader> for View {
         let t = &h.theme;
         let inset = h.resolved_inset();
 
-        let mut judul = vec![View::from(
+        let mut title = vec![View::from(
             text_in(&h.fonts, h.title.clone())
                 .type_style(t.typography.headline)
                 .weight(FontWeight::SEMIBOLD)
@@ -815,7 +815,7 @@ impl From<CardHeader> for View {
                 .single_line(),
         )];
         if let Some(sub) = h.subtitle.clone() {
-            judul.push(View::from(
+            title.push(View::from(
                 text_in(&h.fonts, sub)
                     .type_style(t.typography.footnote)
                     .color(t.color_of(ColorToken::SecondaryLabel))
@@ -823,23 +823,23 @@ impl From<CardHeader> for View {
             ));
         }
 
-        let mut baris: Vec<View> = Vec::new();
+        let mut row_view: Vec<View> = Vec::new();
         if let Some(leading) = h.leading {
-            baris.push(leading);
+            row_view.push(leading);
         }
-        baris.push(
-            column(judul)
+        row_view.push(
+            column(title)
                 .spacing(t.space(0.5))
                 .cross(CrossAlign::Start)
                 .into(),
         );
         // The gap belongs to the layout engine, not to a hand-computed number.
-        baris.push(View::from(spacer()));
+        row_view.push(View::from(spacer()));
         if let Some(trailing) = h.trailing {
-            baris.push(trailing);
+            row_view.push(trailing);
         }
 
-        let band = row(baris)
+        let band = row(row_view)
             .spacing(t.space(3.0))
             .cross(CrossAlign::Center)
             .padding(inset);
@@ -1054,16 +1054,16 @@ mod tests {
         use std::cell::Cell;
         use std::rc::Rc;
         let f = fonts();
-        let ditekan = Rc::new(Cell::new(0u32));
-        let n = ditekan.clone();
+        let pressed = Rc::new(Cell::new(0u32));
+        let n = pressed.clone();
         let tree = laid_out(
-            card_in(&f, &theme(), [View::from(text_in(&f, "Buat faktur"))])
-                .label("Buat faktur")
+            card_in(&f, &theme(), [View::from(text_in(&f, "Create invoice"))])
+                .label("Create invoice")
                 .on_press(move || n.set(n.get() + 1)),
         );
         let a11y = tree.access_tree(None);
         let e = a11y
-            .find_label("Buat faktur")
+            .find_label("Create invoice")
             .unwrap_or_else(|| panic!("{}", a11y.dump()));
         assert_eq!(e.node.role, AccessRole::Button);
         let id = tree.children(tree.root())[0];
@@ -1077,9 +1077,9 @@ mod tests {
     fn a_static_card_is_not_a_tab_stop() {
         let f = fonts();
         let tree =
-            laid_out(card_in(&f, &theme(), [View::from(text_in(&f, "x"))]).label("Statistik"));
+            laid_out(card_in(&f, &theme(), [View::from(text_in(&f, "x"))]).label("Statistics"));
         let a11y = tree.access_tree(None);
-        let e = a11y.find_label("Statistik").unwrap();
+        let e = a11y.find_label("Statistics").unwrap();
         assert!(
             !e.node
                 .actions
@@ -1109,7 +1109,7 @@ mod tests {
 
         // The two documents cannot place the trailing view at the same x, or
         // the row is not mirroring at all.
-        let ambil = |tree: &RenderTree| -> Vec<f32> {
+        let take = |tree: &RenderTree| -> Vec<f32> {
             fn walk(tree: &RenderTree, id: silka_core::tree::NodeId, out: &mut Vec<f32>) {
                 out.push(tree.global_offset(id).x);
                 for c in tree.children(id) {
@@ -1120,7 +1120,7 @@ mod tests {
             walk(tree, tree.root(), &mut out);
             out
         };
-        assert_ne!(ambil(&ltr), ambil(&rtl));
+        assert_ne!(take(&ltr), take(&rtl));
     }
 
     #[test]

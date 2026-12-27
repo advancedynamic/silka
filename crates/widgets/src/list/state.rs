@@ -172,11 +172,11 @@ impl ListState {
         if !self.request.is_alive() {
             return None;
         }
-        let permintaan = self.request.peek();
-        if permintaan.is_some() {
+        let request = self.request.peek();
+        if request.is_some() {
             self.request.set(None);
         }
-        permintaan
+        request
     }
 
     /// The pending `jump_to` request — **tracks**, for the same reason
@@ -190,11 +190,11 @@ impl ListState {
         if !self.jump.is_alive() {
             return None;
         }
-        let permintaan = self.jump.peek();
-        if permintaan.is_some() {
+        let request = self.jump.peek();
+        if request.is_some() {
             self.jump.set(None);
         }
-        permintaan
+        request
     }
 
     /// The currently selected row — **tracks** when called during build.
@@ -243,15 +243,15 @@ impl ListState {
         if !self.scroll.is_alive() {
             return false;
         }
-        let lama = self.scroll.peek();
-        if lama.content == content && lama.extent == extent && lama.header == header {
+        let old = self.scroll.peek();
+        if old.content == content && old.extent == extent && old.header == header {
             return false;
         }
         self.publish(ListScroll {
             content,
             extent,
             header,
-            ..lama
+            ..old
         })
     }
 
@@ -264,14 +264,14 @@ impl ListState {
         if !self.scroll.is_alive() {
             return false;
         }
-        let lama = self.scroll.peek();
-        if lama.offset == offset && lama.viewport == viewport {
+        let old = self.scroll.peek();
+        if old.offset == offset && old.viewport == viewport {
             return false;
         }
         self.publish(ListScroll {
             offset,
             viewport,
-            ..lama
+            ..old
         })
     }
 
@@ -326,7 +326,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn publish_hanya_menulis_saat_berubah() {
+    fn publish_only_writes_on_change() {
         let rt = Runtime::new();
         let state = ListState::new(&rt);
         let s = ListScroll {
@@ -336,16 +336,13 @@ mod tests {
             extent: 44.0,
             header: 0.0,
         };
-        assert!(state.publish(s), "nilai pertama selalu berubah");
-        assert!(
-            !state.publish(s),
-            "nilai sama tidak boleh membangunkan frame"
-        );
+        assert!(state.publish(s), "the first value is always a change");
+        assert!(!state.publish(s), "an equal value must not wake a frame");
         assert_eq!(state.offset(), 10.0);
     }
 
     #[test]
-    fn scroll_to_adalah_permintaan_bukan_hasil_pengukuran() {
+    fn scroll_to_is_a_request_not_a_measurement() {
         let rt = Runtime::new();
         let state = ListState::new(&rt);
         state.publish(ListScroll {
@@ -364,15 +361,11 @@ mod tests {
         assert_eq!(s.viewport, 440.0);
 
         assert_eq!(state.take_request(), Some(120.0));
-        assert_eq!(
-            state.take_request(),
-            None,
-            "permintaan hanya dilayani sekali"
-        );
+        assert_eq!(state.take_request(), None, "a request is served only once");
     }
 
     #[test]
-    fn scroll_to_item_memakai_ukuran_hasil_layout() {
+    fn scroll_to_item_uses_the_laid_out_size() {
         let rt = Runtime::new();
         let state = ListState::new(&rt);
         state.publish(ListScroll {
@@ -390,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn rentang_terlihat_bisa_dibaca_aplikasi_untuk_prefetch() {
+    fn visible_range_can_be_read_by_the_app_for_prefetch() {
         let rt = Runtime::new();
         let state = ListState::new(&rt);
         state.publish(ListScroll {
@@ -406,7 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn seleksi_hanya_menandai_dirty_saat_benar_benar_berubah() {
+    fn selection_marks_dirty_only_when_it_really_changes() {
         let rt = Runtime::new();
         let state = ListState::new(&rt);
         assert!(state.publish_selection(Some(3)));
@@ -415,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn kunci_komponen_berbeda_untuk_dua_daftar() {
+    fn component_keys_differ_for_two_lists() {
         let rt = Runtime::new();
         let a = ListState::new(&rt);
         let b = ListState::new(&rt);

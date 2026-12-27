@@ -11,19 +11,19 @@
 //! let state = rt.signal(MenuState::new());
 //!
 //! let m = menu([
-//!     item("view.zoom_in", "Perbesar").into(),
-//!     item("view.zoom_out", "Perkecil").into(),
+//!     item("view.zoom_in", "Zoom in").into(),
+//!     item("view.zoom_out", "Zoom out").into(),
 //!     separator(),
-//!     item("view.mode", "Tampilan")
+//!     item("view.mode", "Appearance")
 //!         .submenu([item("view.list", "List").radio(true)])
 //!         .into(),
 //! ])
-//! .label("Tampilan")
+//! .label("Appearance")
 //! .bind(state)
-//! .on_activate(|id| println!("dipilih: {id}"));
+//! .on_activate(|id| println!("picked: {id}"));
 //!
 //! // The trigger stands in the content; every panel lives in the overlay layer.
-//! let mut layer = overlay_layer(column([m.trigger("Tampilan")]));
+//! let mut layer = overlay_layer(column([m.trigger("Appearance")]));
 //! for panel in m.overlays() {
 //!     layer = layer.overlay(panel);
 //! }
@@ -410,9 +410,9 @@ impl Menu {
         if s.is_empty() {
             return 0.0;
         }
-        let gaya = self.text_style();
+        let style = self.text_style();
         self.fonts.with(|m| {
-            m.measure(s, &gaya, TextConstraints::UNBOUNDED)
+            m.measure(s, &style, TextConstraints::UNBOUNDED)
                 .content_size
                 .width
         })
@@ -429,23 +429,23 @@ impl Menu {
         // that the user sees, and a box around it would be a lie about what is
         // interactive.
         if mode == MenuTriggerMode::Context {
-            let bening = t.color.surface.with_alpha(0.0);
+            let clear_color = t.color.surface.with_alpha(0.0);
             return MenuTriggerStyle {
-                rest: bening,
-                hover: bening,
-                pressed: bening,
-                disabled: bening,
+                rest: clear_color,
+                hover: clear_color,
+                pressed: clear_color,
+                disabled: clear_color,
                 corners: t.corners(0.0),
                 border_width: 0.0,
-                border: bening,
-                border_disabled: bening,
+                border: clear_color,
+                border_disabled: clear_color,
                 shadows: silka_paint::ShadowPair::NONE,
                 focus_ring_width: t.space(0.5),
                 focus_ring: t.color.focus_ring,
                 padding: Insets::ZERO,
                 gap: 0.0,
                 indicator: 0.0,
-                indicator_color: bening,
+                indicator_color: clear_color,
                 min_height: 0.0,
                 // A context region is as big as what it wraps.
                 drawn_height: None,
@@ -502,11 +502,11 @@ impl Menu {
             .model
             .level(&self.state.path_at(depth))
             .unwrap_or(&[][..]);
-        let ada_tanda = entries
+        let has_mark = entries
             .iter()
             .filter_map(MenuEntry::item)
             .any(|i| i.mark().is_some());
-        let ada_submenu = entries
+        let has_submenu = entries
             .iter()
             .filter_map(MenuEntry::item)
             .any(MenuItem::has_submenu);
@@ -521,8 +521,8 @@ impl Menu {
             highlight: t.color.surface_hover,
             corners: t.corners(t.radius.sm),
             padding: Insets::symmetric(t.space(2.0), t.space(1.0)),
-            leading: if ada_tanda { t.space(5.0) } else { 0.0 },
-            trailing: if ada_submenu { t.space(4.0) } else { 0.0 },
+            leading: if has_mark { t.space(5.0) } else { 0.0 },
+            trailing: if has_submenu { t.space(4.0) } else { 0.0 },
             mark: t.color.accent,
             arrow: t.color.secondary_label,
             // A row is content: the menu-row token, no 44pt floor — same as
@@ -541,29 +541,30 @@ impl Menu {
     /// and have nothing to line up with.
     pub fn level_width(&self, depth: usize) -> f32 {
         let t = &self.theme;
-        let gaya = self.row_style(depth);
+        let style = self.row_style(depth);
         let entries = self
             .model
             .level(&self.state.path_at(depth))
             .unwrap_or(&[][..]);
-        let jarak = t.space(2.0);
-        let mut isi: f32 = t.space(24.0); // a floor, so a one-word menu is not a sliver
+        let distance = t.space(2.0);
+        let mut content: f32 = t.space(24.0); // a floor, so a one-word menu is not a sliver
         for it in entries.iter().filter_map(MenuEntry::item) {
-            let ikon = it
+            let icon = it
                 .icon_text()
-                .map(|s| self.measure(s) + jarak)
+                .map(|s| self.measure(s) + distance)
                 .unwrap_or(0.0);
-            let pintasan = it
+            let shortcut = it
                 .accelerator()
-                .map(|s| self.measure(&s.display(self.shortcut_style)) + jarak * 2.0)
+                .map(|s| self.measure(&s.display(self.shortcut_style)) + distance * 2.0)
                 .unwrap_or(0.0);
-            isi = isi.max(ikon + self.measure(it.label()) + pintasan);
+            content = content.max(icon + self.measure(it.label()) + shortcut);
         }
-        let lebar =
-            (isi + gaya.leading + gaya.trailing + gaya.padding.horizontal() + t.space(2.0)).ceil();
+        let width =
+            (content + style.leading + style.trailing + style.padding.horizontal() + t.space(2.0))
+                .ceil();
         match self.min_width {
-            Some(w) if depth == 0 => lebar.max(w),
-            _ => lebar,
+            Some(w) if depth == 0 => width.max(w),
+            _ => width,
         }
     }
 
@@ -572,12 +573,12 @@ impl Menu {
         let model = self.model.clone();
         let state = self.state.clone();
         let bound = self.bound;
-        let luar = self.on_intent.clone();
-        let dipilih = self.on_activate.clone();
+        let outer = self.on_intent.clone();
+        let picked = self.on_activate.clone();
         MenuHandler::new(move |intent| {
             // Resolve the activation **before** applying: applying closes the
             // menu and clears the path the item was found through.
-            if let (MenuIntent::Activate { depth, index }, Some(f)) = (intent, &dipilih) {
+            if let (MenuIntent::Activate { depth, index }, Some(f)) = (intent, &picked) {
                 if let Some(it) = state.activated(&model, depth, index) {
                     f(it.id());
                 }
@@ -585,12 +586,12 @@ impl Menu {
             if let Some(sig) = bound {
                 // `peek`, not `get`: the handler runs outside of build, and
                 // subscribing from inside an event handler is never right.
-                let mut baru = sig.peek();
-                if baru.apply(intent, &model) {
-                    sig.set(baru);
+                let mut new = sig.peek();
+                if new.apply(intent, &model) {
+                    sig.set(new);
                 }
             }
-            if let Some(h) = &luar {
+            if let Some(h) = &outer {
                 h.emit(intent);
             }
         })
@@ -602,19 +603,19 @@ impl Menu {
     pub fn trigger(&self, label: impl Into<String>) -> View {
         let t = &self.theme;
         let label = label.into();
-        let warna = if self.disabled {
+        let color = if self.disabled {
             t.color.disabled_label
         } else {
             t.color.label
         };
-        let isi = text_in(&self.fonts, label)
+        let content = text_in(&self.fonts, label)
             .size(t.typography.body_size)
             .weight(FontWeight::MEDIUM)
-            .color(warna)
+            .color(color)
             .single_line()
             // The control's name is announced once, from the trigger node.
             .role(AccessRole::Container);
-        self.trigger_with(isi)
+        self.trigger_with(content)
     }
 
     /// The trigger with arbitrary content inside it.
@@ -623,7 +624,7 @@ impl Menu {
     /// the click that is supposed to open the menu, so what belongs in here is
     /// a label, an icon, or a row of both.
     pub fn trigger_with(&self, child: impl Into<View>) -> View {
-        self.pemicu(MenuTriggerMode::Press, child.into())
+        self.trigger_for(MenuTriggerMode::Press, child.into())
     }
 
     /// A region whose **right-click** (or Shift+F10) opens this menu.
@@ -632,10 +633,10 @@ impl Menu {
     /// region joins the hit path without absorbing anything
     /// ([`HitBehavior::Translucent`](silka_core::input::HitBehavior)).
     pub fn context_area(&self, child: impl Into<View>) -> View {
-        self.pemicu(MenuTriggerMode::Context, child.into())
+        self.trigger_for(MenuTriggerMode::Context, child.into())
     }
 
-    fn pemicu(&self, mode: MenuTriggerMode, child: View) -> View {
+    fn trigger_for(&self, mode: MenuTriggerMode, child: View) -> View {
         Builder::new(MenuTriggerProps {
             style: self.trigger_style_for(mode),
             mode,
@@ -668,8 +669,8 @@ impl Menu {
         let handler = self.handler();
         let mut out = Vec::new();
 
-        let tutup = handler.clone();
-        let mut akar = overlay(self.panel(0))
+        let close = handler.clone();
+        let mut root = overlay(self.panel(0))
             .open(self.state.open)
             .anchor(self.state.anchor)
             .placement(
@@ -685,11 +686,11 @@ impl Menu {
             .role(AccessRole::Menu)
             .spring(self.spring)
             .key(format!("{}::level0", self.key))
-            .on_dismiss(move || tutup.emit(MenuIntent::Close));
+            .on_dismiss(move || close.emit(MenuIntent::Close));
         if let Some(label) = &self.label {
-            akar = akar.label(label.clone());
+            root = root.label(label.clone());
         }
-        out.push(akar);
+        out.push(root);
 
         for depth in 1..self.state.visible_levels() {
             let Some(anchor) = self.state.levels[depth - 1].anchor else {
@@ -731,16 +732,16 @@ impl Menu {
     fn panel(&self, depth: usize) -> View {
         let t = &self.theme;
         let handler = self.handler();
-        let gaya = self.row_style(depth);
+        let style = self.row_style(depth);
         let path = self.state.path_at(depth);
         let entries: Vec<MenuEntry> = self
             .model
             .level(&path)
             .map(<[MenuEntry]>::to_vec)
             .unwrap_or_default();
-        let disorot = self.state.highlight_at(depth);
+        let is_highlighted = self.state.highlight_at(depth);
 
-        let baris: Vec<View> = entries
+        let row: Vec<View> = entries
             .iter()
             .enumerate()
             .map(|(i, entry)| match entry {
@@ -754,9 +755,9 @@ impl Menu {
                 .key(i)
                 .into(),
                 MenuEntry::Item(it) => {
-                    let submenu_terbuka = self.state.is_submenu_open(depth, i);
+                    let open_submenu = self.state.is_submenu_open(depth, i);
                     Builder::new(MenuRowProps {
-                        style: gaya,
+                        style,
                         depth,
                         index: i,
                         label: Some(it.label().to_string()),
@@ -764,58 +765,58 @@ impl Menu {
                         mark: it.mark(),
                         checked: it.is_checked(),
                         has_submenu: it.has_submenu(),
-                        submenu_open: submenu_terbuka,
-                        highlighted: self.state.open && disorot == Some(i),
+                        submenu_open: open_submenu,
+                        highlighted: self.state.open && is_highlighted == Some(i),
                         // The state opened this submenu without knowing where
                         // the row is; the sync pass fills that in.
-                        wants_anchor: submenu_terbuka && self.state.levels[depth].anchor.is_none(),
+                        wants_anchor: open_submenu && self.state.levels[depth].anchor.is_none(),
                         spring: self.spring,
                         on_intent: Some(handler.clone()),
                     })
                     .key(i)
-                    .child(self.isi_baris(it))
+                    .child(self.row_content(it))
                     .into()
                 }
             })
             .collect();
 
-        let isi = column(baris).cross(CrossAlign::Stretch);
-        let panel = pad(Insets::all(t.space(1.0)), isi)
+        let content = column(row).cross(CrossAlign::Stretch);
+        let panel = pad(Insets::all(t.space(1.0)), content)
             .background(t.color.surface_elevated)
             .corners(t.corners(t.radius.lg))
             .border(t.space_of(SpaceToken::Px), t.color.separator)
             .shadow(t.shadow.lg);
-        let lebar = self.level_width(depth);
-        constrained(BoxConstraints::new(lebar, lebar, 0.0, f32::INFINITY), panel).into()
+        let width = self.level_width(depth);
+        constrained(BoxConstraints::new(width, width, 0.0, f32::INFINITY), panel).into()
     }
 
     /// The content of one row: icon, label, and the shortcut pushed to the end.
-    fn isi_baris(&self, it: &MenuItem) -> View {
+    fn row_content(&self, it: &MenuItem) -> View {
         let t = &self.theme;
-        let warna = if it.is_enabled() {
+        let color = if it.is_enabled() {
             t.color.label
         } else {
             t.color.disabled_label
         };
-        let mut anak: Vec<View> = Vec::with_capacity(4);
-        if let Some(ikon) = it.icon_text() {
-            anak.push(
-                text_in(&self.fonts, ikon)
+        let mut child: Vec<View> = Vec::with_capacity(4);
+        if let Some(icon) = it.icon_text() {
+            child.push(
+                text_in(&self.fonts, icon)
                     .size(t.typography.body_size)
                     // Token line height, not `TextStyle`'s 1.35 default: an off-scale
                     // line made rows 1.55pt taller than `row_height()`.
                     .line_height(t.typography.body_line_height)
-                    .color(warna)
+                    .color(color)
                     .single_line()
                     .role(AccessRole::Container)
                     .into(),
             );
         }
-        anak.push(
+        child.push(
             text_in(&self.fonts, it.label())
                 .size(t.typography.body_size)
                 .line_height(t.typography.body_line_height)
-                .color(warna)
+                .color(color)
                 .single_line()
                 // The row's name is announced from the row node, not twice.
                 .role(AccessRole::Container)
@@ -823,9 +824,9 @@ impl Menu {
         );
         // The shortcut sits at the end of the line whatever the label's length:
         // it is the flex spacer that puts it there, not arithmetic (§3.4).
-        anak.push(expanded(fixed(0.0, 0.0)).into());
+        child.push(expanded(fixed(0.0, 0.0)).into());
         if let Some(s) = it.accelerator() {
-            anak.push(
+            child.push(
                 text_in(&self.fonts, s.display(self.shortcut_style))
                     .size(t.typography.body_size)
                     // Token line height, not `TextStyle`'s 1.35 default: an off-scale
@@ -841,7 +842,7 @@ impl Menu {
                     .into(),
             );
         }
-        row(anak)
+        row(child)
             .spacing(t.space(2.0))
             .cross(CrossAlign::Center)
             .into()
@@ -864,28 +865,28 @@ impl core::fmt::Debug for Menu {
 // ---------------------------------------------------------------------------
 
 /// Every node of the tree, parent before child.
-fn semua(tree: &RenderTree) -> Vec<NodeId> {
+fn all(tree: &RenderTree) -> Vec<NodeId> {
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
-fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
     out.push(id);
-    for anak in tree.children(id) {
-        kumpulkan(tree, *anak, out);
+    for child in tree.children(id) {
+        collect(tree, *child, out);
     }
 }
 
 /// The nearest [`OverlayLayer`] above `id` — the coordinate space every anchor
 /// is expressed in.
 fn layer_of(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
-    let mut kini = tree.parent(id);
-    while let Some(n) = kini {
+    let mut current = tree.parent(id);
+    while let Some(n) = current {
         if tree.node_ref::<OverlayLayer>(n).is_some() {
             return Some(n);
         }
-        kini = tree.parent(n);
+        current = tree.parent(n);
     }
     None
 }
@@ -896,12 +897,12 @@ fn layer_of(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
 /// from inside the frame pass because that is the only place that may look at
 /// another node's geometry (`silka_core::tree`: a node never knows its own
 /// position).
-pub(crate) fn rect_lokal(tree: &RenderTree, id: NodeId) -> Rect {
-    let asal = layer_of(tree, id)
+pub(crate) fn local_rect(tree: &RenderTree, id: NodeId) -> Rect {
+    let origin = layer_of(tree, id)
         .map(|l| tree.global_offset(l))
         .unwrap_or(Point::ZERO);
     let g = tree.global_offset(id);
-    Rect::from_origin_size(Point::new(g.x - asal.x, g.y - asal.y), tree.size(id))
+    Rect::from_origin_size(Point::new(g.x - origin.x, g.y - origin.y), tree.size(id))
 }
 
 /// Advance every menu animation by one frame, then publish the geometry the
@@ -914,40 +915,43 @@ pub(crate) fn rect_lokal(tree: &RenderTree, id: NodeId) -> Rect {
 /// panel never flashes at the wrong place before sliding to the right one.
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
-    for id in semua(tree) {
+    for id in all(tree) {
         // 1. Springs.
-        let gerak = if let Some(t) = tree.node_mut_ref::<MenuTriggerBox>(id) {
+        let motion = if let Some(t) = tree.node_mut_ref::<MenuTriggerBox>(id) {
             Some((t.advance(tick), t.is_animating()))
         } else {
             tree.node_mut_ref::<MenuRowBox>(id)
                 .map(|r| (r.advance(tick), r.is_animating()))
         };
-        if let Some((bergeser, bergerak)) = gerak {
-            if bergeser {
+        if let Some((shifted, moving)) = motion {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
         }
 
         // 2. A trigger waiting for its anchor.
-        let tertunda = tree
+        let pending = tree
             .node_mut_ref::<MenuTriggerBox>(id)
             .and_then(MenuTriggerBox::take_pending);
-        if let Some(p) = tertunda {
-            let kotak = rect_lokal(tree, id);
+        if let Some(p) = pending {
+            let bounds = local_rect(tree, id);
             let anchor = match p {
-                trigger::Pending::Rect => Anchor::Rect(crate::overlay::drawn_part(tree, id, kotak)),
+                trigger::Pending::Rect => {
+                    Anchor::Rect(crate::overlay::drawn_part(tree, id, bounds))
+                }
                 // A context menu opens where the cursor is, not where the
                 // region is.
-                trigger::Pending::At(lokal) => {
-                    Anchor::Point(Point::new(kotak.min_x() + lokal.x, kotak.min_y() + lokal.y))
-                }
+                trigger::Pending::At(local) => Anchor::Point(Point::new(
+                    bounds.min_x() + local.x,
+                    bounds.min_y() + local.y,
+                )),
             };
             if let Some(t) = tree.node_ref::<MenuTriggerBox>(id) {
-                t.kirim(MenuIntent::Open(anchor));
+                t.send(MenuIntent::Open(anchor));
             }
             dirty |= Dirty::LAYOUT | Dirty::PAINT | Dirty::ANIMATION;
         }
@@ -957,9 +961,9 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
             .node_ref::<MenuRowBox>(id)
             .is_some_and(MenuRowBox::wants_anchor)
         {
-            let kotak = rect_lokal(tree, id);
+            let bounds = local_rect(tree, id);
             if let Some(r) = tree.node_ref::<MenuRowBox>(id) {
-                r.kirim_anchor(kotak);
+                r.send_anchor(bounds);
             }
             dirty |= Dirty::LAYOUT | Dirty::PAINT | Dirty::ANIMATION;
         }
@@ -969,7 +973,7 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
 
 /// True while any menu transition is still running.
 pub fn is_animating(tree: &RenderTree) -> bool {
-    semua(tree).into_iter().any(|id| {
+    all(tree).into_iter().any(|id| {
         tree.node_ref::<MenuTriggerBox>(id)
             .is_some_and(MenuTriggerBox::is_animating)
             || tree
@@ -980,8 +984,8 @@ pub fn is_animating(tree: &RenderTree) -> bool {
 
 /// Finish every menu transition instantly (tests, snapshots, reduced-motion).
 pub fn settle(tree: &mut RenderTree) {
-    for id in semua(tree) {
-        let kena = if let Some(t) = tree.node_mut_ref::<MenuTriggerBox>(id) {
+    for id in all(tree) {
+        let hit = if let Some(t) = tree.node_mut_ref::<MenuTriggerBox>(id) {
             t.settle();
             true
         } else if let Some(r) = tree.node_mut_ref::<MenuRowBox>(id) {
@@ -990,7 +994,7 @@ pub fn settle(tree: &mut RenderTree) {
         } else {
             false
         };
-        if kena {
+        if hit {
             tree.mark_needs_paint(id);
         }
     }

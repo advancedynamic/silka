@@ -378,8 +378,8 @@ mod tests {
     }
 
     #[test]
-    fn membaca_direktori_mengembalikan_baris_terurut() {
-        let dir = temp("baca");
+    fn reading_a_directory_returns_sorted_rows() {
+        let dir = temp("read");
         fs::create_dir(dir.join("sub")).unwrap();
         fs::write(dir.join("b.txt"), b"hello").unwrap();
         fs::write(dir.join("a.txt"), b"hi").unwrap();
@@ -395,15 +395,15 @@ mod tests {
     }
 
     #[test]
-    fn direktori_yang_tidak_ada_dilaporkan_bukan_panik() {
-        let missing = std::env::temp_dir().join("silka-files-tidak-ada-sama-sekali");
+    fn a_missing_directory_is_reported_without_panic() {
+        let missing = std::env::temp_dir().join("silka-files-does-not-exist-at-all");
         let _ = fs::remove_dir_all(&missing);
         assert!(read_dir(&missing, &Cancel::detached()).is_err());
     }
 
     #[test]
-    fn pemindaian_yang_dibatalkan_berhenti_lebih_awal() {
-        let dir = temp("batal");
+    fn a_cancelled_scan_stops_early() {
+        let dir = temp("cancel");
         for i in 0..50 {
             fs::write(dir.join(format!("f{i}.txt")), b"x").unwrap();
         }
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn kunci_stabil_dan_bolak_balik() {
+    fn keys_are_stable_and_round_trip() {
         let keys = PathKeys::new();
         let a = keys.key_dir(Path::new("/tmp/a"), false);
         let b = keys.key_dir(Path::new("/tmp/b"), false);
@@ -434,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn kunci_semu_tidak_pernah_punya_lintasan() {
+    fn a_synthetic_key_never_has_a_path() {
         // A click on "Loading…" must not try to open a directory.
         let keys = PathKeys::new();
         let real = keys.key_dir(Path::new("/tmp/a"), true);
@@ -445,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn cache_menolak_pemindaian_kedua_untuk_lintasan_yang_sama() {
+    fn the_cache_refuses_a_second_scan_of_the_same_path() {
         // Hammering a disclosure triangle must not start twenty scans.
         let cache = DirCache::new();
         let path = Path::new("/tmp/anything");
@@ -455,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn versi_cache_naik_pada_setiap_perubahan() {
+    fn the_cache_version_rises_on_every_change() {
         // Without this the tree keeps showing a flattening of a directory
         // whose contents have already arrived.
         let cache = DirCache::new();
@@ -476,12 +476,12 @@ mod tests {
     }
 
     #[test]
-    fn sumber_pohon_tidak_pernah_menyentuh_disk() {
+    fn the_tree_source_never_touches_the_disk() {
         // The root is a directory that does not exist. If `children` did any
         // I/O at all this would be visible as an error row; instead it is the
         // placeholder, because the answer comes from the cache and the cache
         // knows nothing yet.
-        let root = PathBuf::from("/tmp/silka-files-tidak-ada-sama-sekali");
+        let root = PathBuf::from("/tmp/silka-files-does-not-exist-at-all");
         let cache = DirCache::new();
         let keys = PathKeys::new();
         let source = FilesSource::new(root.clone(), cache.clone(), keys.clone());
@@ -497,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn sumber_pohon_memetakan_baris_cache_menjadi_simpul() {
+    fn the_tree_source_maps_cached_rows_to_nodes() {
         let root = PathBuf::from("/tmp/silka-files-fake");
         let cache = DirCache::new();
         let keys = PathKeys::new();
@@ -522,8 +522,8 @@ mod tests {
     }
 
     #[test]
-    fn direktori_yang_ditolak_mengatakannya() {
-        let root = PathBuf::from("/tmp/silka-files-ditolak");
+    fn a_denied_directory_says_so() {
+        let root = PathBuf::from("/tmp/silka-files-denied");
         let cache = DirCache::new();
         cache.finish(&root, Err("permission denied".into()));
         let source = FilesSource::new(root, cache, PathKeys::new());

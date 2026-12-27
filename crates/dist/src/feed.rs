@@ -849,26 +849,26 @@ mod tests {
     }
 
     #[test]
-    fn feed_terbaca() {
-        let feed = Feed::parse(&sample()).expect("feed harus terbaca");
+    fn feed_is_readable() {
+        let feed = Feed::parse(&sample()).expect("the feed must be readable");
         assert_eq!(feed.app(), "dev.silka.dashboard");
         assert_eq!(feed.channel(), "stable");
         assert_eq!(feed.releases().len(), 2);
     }
 
     #[test]
-    fn rilis_diurutkan_terbaru_dulu_apa_pun_urutan_dokumennya() {
+    fn releases_are_sorted_newest_first_whatever_the_document_order() {
         let feed = Feed::parse(&sample()).unwrap();
         assert_eq!(feed.releases()[0].version(), &Version::new(1, 4, 0));
         assert_eq!(feed.latest().unwrap().version(), &Version::new(1, 4, 0));
     }
 
     #[test]
-    fn bawaan_saat_bidang_opsional_hilang() {
+    fn defaults_when_optional_fields_are_missing() {
         let feed = Feed::parse(&sample()).unwrap();
         let older = &feed.releases()[1];
-        assert!(!older.is_mandatory(), "mandatory bawaan harus false");
-        assert_eq!(older.rollout(), 100, "rollout bawaan harus 100");
+        assert!(!older.is_mandatory(), "mandatory must default to false");
+        assert_eq!(older.rollout(), 100, "rollout must default to 100");
         assert_eq!(older.notes(), None);
         assert_eq!(older.minimum_os(), &MinimumOs::default());
         assert!(older.artifacts()[0].deltas().is_empty());
@@ -876,7 +876,7 @@ mod tests {
     }
 
     #[test]
-    fn bidang_rilis_terbaca() {
+    fn release_fields_are_read() {
         let feed = Feed::parse(&sample()).unwrap();
         let newest = &feed.releases()[0];
         assert!(newest.is_mandatory());
@@ -886,7 +886,7 @@ mod tests {
     }
 
     #[test]
-    fn minimum_os_kosong_berarti_tanpa_lantai() {
+    fn an_empty_minimum_os_means_no_floor() {
         let feed = Feed::parse(&sample()).unwrap();
         let minimum = feed.releases()[0].minimum_os();
         assert_eq!(minimum.macos(), Some(&Version::new(12, 0, 0)));
@@ -894,11 +894,11 @@ mod tests {
             minimum.windows(),
             Some(&Version::parse("10.0.19041").unwrap())
         );
-        assert_eq!(minimum.linux(), None, "string kosong = tanpa lantai");
+        assert_eq!(minimum.linux(), None, "empty string = no floor");
     }
 
     #[test]
-    fn minimum_os_membandingkan_per_os() {
+    fn minimum_os_compares_per_os() {
         let feed = Feed::parse(&sample()).unwrap();
         let minimum = feed.releases()[0].minimum_os();
 
@@ -916,7 +916,7 @@ mod tests {
     }
 
     #[test]
-    fn artefak_universal_melayani_dua_arsitektur_mac() {
+    fn a_universal_artifact_serves_both_mac_architectures() {
         let feed = Feed::parse(&sample()).unwrap();
         let newest = &feed.releases()[0];
         assert!(newest.artifact_for(Platform::MacosArm64).is_some());
@@ -929,21 +929,21 @@ mod tests {
     }
 
     #[test]
-    fn delta_dicari_lewat_versi_asalnya() {
+    fn a_delta_is_looked_up_by_its_source_version() {
         let feed = Feed::parse(&sample()).unwrap();
         let artifact = feed.releases()[0]
             .artifact_for(Platform::MacosArm64)
             .unwrap();
         let delta = artifact
             .delta_from(&Version::new(1, 3, 0))
-            .expect("delta 1.3.0 ada");
+            .expect("the 1.3.0 delta exists");
         assert_eq!(delta.size(), 2_345_678);
         assert_eq!(delta.sha256(), Digest::parse(DIGEST_B).unwrap());
         assert!(artifact.delta_from(&Version::new(1, 2, 0)).is_none());
     }
 
     #[test]
-    fn bidang_artefak_terbaca() {
+    fn artifact_fields_are_read() {
         let feed = Feed::parse(&sample()).unwrap();
         let artifact = feed.releases()[0]
             .artifact_for(Platform::MacosArm64)
@@ -957,13 +957,13 @@ mod tests {
     }
 
     #[test]
-    fn format_feed_yang_lebih_baru_ditolak_bukan_ditebak() {
+    fn a_newer_feed_format_is_rejected_not_guessed() {
         let document = r#"{"feed": 2, "app": "a", "channel": "stable", "releases": []}"#;
         assert_eq!(Feed::parse(document), Err(FeedError::UnsupportedFormat(2)));
     }
 
     #[test]
-    fn bidang_wajib_yang_hilang() {
+    fn missing_required_fields() {
         let document = r#"{"feed": 1, "channel": "stable", "releases": []}"#;
         assert_eq!(
             Feed::parse(document),
@@ -986,7 +986,7 @@ mod tests {
     }
 
     #[test]
-    fn tipe_yang_salah_dan_nilai_yang_salah() {
+    fn wrong_types_and_wrong_values() {
         let document = r#"{"feed": 1, "app": 7, "channel": "stable", "releases": []}"#;
         assert_eq!(
             Feed::parse(document),
@@ -994,7 +994,7 @@ mod tests {
         );
 
         let document = r#"{"feed": 1, "app": "a", "channel": "stable",
-            "releases": [{"version": "bukan versi", "artifacts": []}]}"#;
+            "releases": [{"version": "not a version", "artifacts": []}]}"#;
         assert!(matches!(
             Feed::parse(document),
             Err(FeedError::BadVersion { key: "version", .. })
@@ -1019,12 +1019,12 @@ mod tests {
     }
 
     #[test]
-    fn dokumen_rusak_menyebut_json() {
+    fn a_broken_document_mentions_json() {
         assert!(matches!(Feed::parse("{"), Err(FeedError::Json(_))));
     }
 
     #[test]
-    fn galat_punya_pesan_yang_menyebut_bidangnya() {
+    fn errors_have_messages_naming_the_field() {
         assert!(FeedError::Missing { key: "app" }
             .to_string()
             .contains("app"));
@@ -1033,7 +1033,7 @@ mod tests {
     }
 
     #[test]
-    fn platform_bolak_balik() {
+    fn platform_round_trip() {
         for text in [
             "macos-universal",
             "macos-aarch64",
@@ -1053,7 +1053,7 @@ mod tests {
     }
 
     #[test]
-    fn platform_tahu_os_nya() {
+    fn a_platform_knows_its_os() {
         assert_eq!(Platform::MacosUniversal.os(), Os::Macos);
         assert_eq!(Platform::WindowsArm64.os(), Os::Windows);
         assert_eq!(Platform::LinuxX64.os(), Os::Linux);
@@ -1062,7 +1062,7 @@ mod tests {
     }
 
     #[test]
-    fn universal_melayani_satu_arah_saja() {
+    fn universal_serves_in_one_direction_only() {
         assert!(Platform::MacosUniversal.serves(&Platform::MacosArm64));
         assert!(Platform::MacosUniversal.serves(&Platform::MacosX64));
         assert!(Platform::MacosUniversal.serves(&Platform::MacosUniversal));
@@ -1072,7 +1072,7 @@ mod tests {
     }
 
     #[test]
-    fn platform_saat_ini_bukan_universal() {
+    fn the_current_platform_is_not_universal() {
         let current = Platform::current();
         assert_ne!(current, Platform::MacosUniversal);
         assert!(!current.as_str().is_empty());

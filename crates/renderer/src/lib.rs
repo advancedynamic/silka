@@ -96,7 +96,7 @@
 //! The same path is available without a window through [`Gpu::headless`] +
 //! [`OffscreenTarget`] — the foundation for visual golden/snapshot tests in CI
 //! (§9.5), including the "text really does produce pixels" check in
-//! `tests/teks.rs`.
+//! `tests/text.rs`.
 //!
 //! ## The boundaries being kept
 //!
@@ -110,7 +110,7 @@
 //! use silka_paint::{Color, Scene, Size};
 //! use silka_renderer::{Gpu, SurfaceGeometry};
 //!
-//! # fn contoh<W: silka_renderer::WindowTarget>(window: Arc<W>) -> Result<(), Box<dyn std::error::Error>> {
+//! # fn example<W: silka_renderer::WindowTarget>(window: Arc<W>) -> Result<(), Box<dyn std::error::Error>> {
 //! let geometry = SurfaceGeometry::from_logical(Size::new(1024.0, 720.0), 2.0);
 //! let (gpu, mut surface) = Gpu::with_surface(window, geometry)?;
 //!

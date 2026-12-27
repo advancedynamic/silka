@@ -8,13 +8,13 @@
 //! # let rt = Runtime::new();
 //! # let fonts = Fonts::bundled_only();
 //! # let t = Theme::cupertino(Appearance::Dark);
-//! let naskah = rt.signal(Document::from_plain("Halo dunia"));
+//! let script = rt.signal(Document::from_plain("Good earth"));
 //!
-//! wysiwyg_in(&fonts, &t, naskah.get())
-//!     .placeholder("Tulis sesuatu…")
-//!     .label("Naskah")
+//! wysiwyg_in(&fonts, &t, script.get())
+//!     .placeholder("Write something…")
+//!     .label("Draft")
 //!     .auto_grow(6, 18)
-//!     .on_change(move |d| naskah.set(d.clone()));
+//!     .on_change(move |d| script.set(d.clone()));
 //! ```
 //!
 //! ## The heaviest component in the catalogue, and what makes it heavy
@@ -464,31 +464,31 @@ impl Wysiwyg {
 
     /// The height range the frame will clamp the content to, in points.
     pub fn height_range(&self) -> (f32, f32) {
-        let baris = self.body.style.body.line_height_px();
-        let sisip = self.body.padding.vertical();
-        let min = (baris * self.min_rows.max(1) as f32 + sisip).max(MIN_HIT_TARGET);
-        let max = (baris * self.max_rows.max(self.min_rows) as f32 + sisip).max(min);
+        let row = self.body.style.body.line_height_px();
+        let insert = self.body.padding.vertical();
+        let min = (row * self.min_rows.max(1) as f32 + insert).max(MIN_HIT_TARGET);
+        let max = (row * self.max_rows.max(self.min_rows) as f32 + insert).max(min);
         (min, max)
     }
 }
 
 impl From<Wysiwyg> for View {
     fn from(e: Wysiwyg) -> View {
-        let baris = e.body.style.body.line_height_px();
+        let row = e.body.style.body.line_height_px();
         let (min_height, max_height) = e.height_range();
         // The link is taken **before** the body's props move into the view: the
         // frame and the body share exactly one of them, which is the whole
         // point of `AreaLink`.
         let link = e.body.link.clone();
-        let isi: View = Builder::new(e.body).into();
+        let content: View = Builder::new(e.body).into();
         // **Riding `scroll_view`, not reimplementing it** — momentum, rubber
         // banding, the auto-hiding scrollbar, and the working `SCROLL` action
         // all come from the Tier 1 widget. It is not focusable here because the
         // editing body already is: one editor, one Tab stop.
-        let gulir = scroll_view_in(&e.theme, isi)
+        let scroll = scroll_view_in(&e.theme, content)
             .vertical()
             .scrollbar(e.scrollbar)
-            .line_height(baris)
+            .line_height(row)
             .focusable(false)
             .no_focus_ring();
         let frame = TextAreaFrameProps::new(
@@ -499,7 +499,7 @@ impl From<Wysiwyg> for View {
             e.spring,
             link,
         );
-        let mut b = Builder::new(frame).child(View::from(gulir));
+        let mut b = Builder::new(frame).child(View::from(scroll));
         if let Some(key) = e.key {
             b = b.key(key);
         }
@@ -513,16 +513,16 @@ impl From<Wysiwyg> for View {
 
 /// Every [`WysiwygBody`] in `tree`, in tree order.
 pub fn bodies(tree: &RenderTree) -> Vec<NodeId> {
-    fn jelajah(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn explore(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if tree.node_ref::<WysiwygBody>(id).is_some() {
             out.push(id);
         }
-        for anak in tree.children(id) {
-            jelajah(tree, *anak, out);
+        for child in tree.children(id) {
+            explore(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    jelajah(tree, tree.root(), &mut out);
+    explore(tree, tree.root(), &mut out);
     out
 }
 
@@ -554,16 +554,16 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
             continue;
         };
 
-        let perintah = handle.drain();
-        if !perintah.is_empty() {
-            let mut berubah = false;
+        let command = handle.drain();
+        if !command.is_empty() {
+            let mut changed = false;
             if let Some(b) = tree.node_mut_ref::<WysiwygBody>(id) {
-                for p in perintah {
-                    berubah |= b.apply_command(p);
+                for p in command {
+                    changed |= b.apply_command(p);
                 }
-                b.after_external_change(berubah);
+                b.after_external_change(changed);
             }
-            if berubah {
+            if changed {
                 tree.mark_needs_layout(id);
                 dirty |= Dirty::LAYOUT | Dirty::PAINT;
             } else {
@@ -591,17 +591,17 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
             continue;
         }
         link.clear_reveal();
-        let Some(wadah) = scroll_view::enclosing(tree, id) else {
+        let Some(container) = scroll_view::enclosing(tree, id) else {
             continue;
         };
         let Some(caret) = tree.node_ref::<WysiwygBody>(id).map(|b| b.caret_rect()) else {
             continue;
         };
-        let berubah = tree
-            .node_mut_ref::<ScrollView>(wadah)
+        let changed = tree
+            .node_mut_ref::<ScrollView>(container)
             .is_some_and(|s| s.reveal(caret.origin.y, caret.size.height, REVEAL_PADDING));
-        if berubah {
-            tree.mark_needs_layout(wadah);
+        if changed {
+            tree.mark_needs_layout(container);
             dirty |= Dirty::LAYOUT | Dirty::PAINT | Dirty::ANIMATION;
         }
     }
@@ -638,14 +638,14 @@ pub fn apply_access_action(tree: &mut RenderTree, request: &AccessActionRequest)
     if request.action != AccessAction::SetValue {
         return false;
     }
-    let Some(nilai) = request.value.clone() else {
+    let Some(value) = request.value.clone() else {
         return false;
     };
-    let berubah = tree
+    let changed = tree
         .node_mut_ref::<WysiwygBody>(request.target)
-        .is_some_and(|b| b.set_access_value(&nilai));
-    if berubah {
+        .is_some_and(|b| b.set_access_value(&value));
+    if changed {
         tree.mark_needs_layout(request.target);
     }
-    berubah
+    changed
 }

@@ -54,15 +54,15 @@
 //!
 //! // The example stashes the signal outside only so it can be written from
 //! // here; a real application writes it from a button's `on_press`.
-//! let pegangan: Rc<Cell<Option<Signal<i32>>>> = Rc::default();
-//! let simpan = pegangan.clone();
+//! let handle: Rc<Cell<Option<Signal<i32>>>> = Rc::default();
+//! let save = handle.clone();
 //!
 //! let mut ui = app(move |_cx| {
 //!     let count = use_signal(|| 0i32);
-//!     simpan.set(Some(count));
+//!     save.set(Some(count));
 //!     column([
-//!         component("judul", |_| fixed(80.0, 20.0).background(Color::WHITE).into()),
-//!         component("angka", move |_| {
+//!         component("title", |_| fixed(80.0, 20.0).background(Color::WHITE).into()),
+//!         component("number", move |_| {
 //!             fixed(20.0 + count.get() as f32 * 10.0, 20.0)
 //!                 .background(Color::WHITE)
 //!                 .into()
@@ -72,18 +72,18 @@
 //! })
 //! .sized(320.0, 200.0);
 //!
-//! let awal = ui.frame();
+//! let initial = ui.frame();
 //! assert_eq!(ui.scene().len(), 2);
 //! assert!(ui.is_idle());
 //!
-//! pegangan.get().unwrap().set(3);
+//! handle.get().unwrap().set(3);
 //! assert!(!ui.is_idle(), "a signal change schedules a frame");
 //!
-//! let berikut = ui.frame();
-//! assert_eq!(berikut.rebuilt, 1, "only the 'angka' component is rebuilt");
-//! assert_eq!(berikut.diff.created, 0);
+//! let following = ui.frame();
+//! assert_eq!(following.rebuilt, 1, "only the 'number' component is rebuilt");
+//! assert_eq!(following.diff.created, 0);
 //! assert!(ui.is_idle());
-//! # let _ = awal;
+//! # let _ = initial;
 //! ```
 
 mod component;

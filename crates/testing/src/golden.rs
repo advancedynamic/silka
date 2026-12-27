@@ -350,7 +350,7 @@ impl Golden {
         match self.check(capture) {
             Ok(Outcome::Matched(diff)) => diff,
             Ok(Outcome::Written(path)) => {
-                eprintln!("golden ditulis: {}", path.display());
+                eprintln!("golden written: {}", path.display());
                 Diff {
                     total: capture.pixel_count(),
                     different: 0,
@@ -412,58 +412,58 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("silka-golden-{}-{label}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("buat direktori sementara");
+        std::fs::create_dir_all(&dir).expect("create a temporary directory");
         dir
     }
 
-    fn gambar(warna: [u8; 4]) -> Image {
-        Image::filled(16, 12, warna)
+    fn draw(color: [u8; 4]) -> Image {
+        Image::filled(16, 12, color)
     }
 
     #[test]
-    fn mode_compare_gagal_bila_golden_belum_ada() {
-        let dir = temp_dir("hilang");
-        let g = Golden::in_dir(&dir, "belum-ada").mode(Mode::Compare);
-        let e = g.check(&gambar([1, 2, 3, 255])).unwrap_err();
+    fn compare_mode_fails_when_the_golden_does_not_exist() {
+        let dir = temp_dir("missing");
+        let g = Golden::in_dir(&dir, "not-there-yet").mode(Mode::Compare);
+        let e = g.check(&draw([1, 2, 3, 255])).unwrap_err();
         assert!(matches!(e, GoldenFailure::Missing { .. }));
         assert!(e.to_string().contains("SILKA_GOLDEN=new"), "{e}");
     }
 
     #[test]
-    fn mode_new_menulis_lalu_membandingkan() {
-        let dir = temp_dir("baru");
-        let g = Golden::in_dir(&dir, "kotak").mode(Mode::New);
-        let img = gambar([9, 9, 9, 255]);
+    fn new_mode_writes_then_compares() {
+        let dir = temp_dir("new");
+        let g = Golden::in_dir(&dir, "box").mode(Mode::New);
+        let img = draw([9, 9, 9, 255]);
         assert!(matches!(g.check(&img), Ok(Outcome::Written(_))));
-        assert!(dir.join("kotak.png").exists());
+        assert!(dir.join("box.png").exists());
         // Second run compares instead of rewriting.
         assert!(matches!(g.check(&img), Ok(Outcome::Matched(_))));
     }
 
     #[test]
-    fn mode_update_menimpa_yang_sudah_ada() {
-        let dir = temp_dir("timpa");
-        let g = Golden::in_dir(&dir, "kotak").mode(Mode::New);
-        g.check(&gambar([0, 0, 0, 255])).expect("tulis awal");
+    fn update_mode_overwrites_what_exists() {
+        let dir = temp_dir("overwrite");
+        let g = Golden::in_dir(&dir, "box").mode(Mode::New);
+        g.check(&draw([0, 0, 0, 255])).expect("first write");
 
-        let baru = gambar([255, 0, 0, 255]);
+        let new = draw([255, 0, 0, 255]);
         let g = g.mode(Mode::Update);
-        assert!(matches!(g.check(&baru), Ok(Outcome::Written(_))));
+        assert!(matches!(g.check(&new), Ok(Outcome::Written(_))));
 
         let g = g.mode(Mode::Compare);
-        assert!(matches!(g.check(&baru), Ok(Outcome::Matched(_))));
+        assert!(matches!(g.check(&new), Ok(Outcome::Matched(_))));
     }
 
     #[test]
-    fn ketidakcocokan_menulis_hasil_dan_selisih() {
-        let dir = temp_dir("beda");
-        let g = Golden::in_dir(&dir, "kotak")
+    fn a_mismatch_writes_the_result_and_the_difference() {
+        let dir = temp_dir("different");
+        let g = Golden::in_dir(&dir, "box")
             .mode(Mode::New)
             .tolerance(Tolerance::EXACT);
-        g.check(&gambar([0, 0, 0, 255])).expect("tulis awal");
+        g.check(&draw([0, 0, 0, 255])).expect("first write");
 
         let g = g.mode(Mode::Compare);
-        let e = g.check(&gambar([255, 255, 255, 255])).unwrap_err();
+        let e = g.check(&draw([255, 255, 255, 255])).unwrap_err();
         let GoldenFailure::Mismatch {
             diff,
             actual,
@@ -471,54 +471,54 @@ mod tests {
             ..
         } = &e
         else {
-            panic!("harus Mismatch, bukan {e:?}");
+            panic!("must be Mismatch, not {e:?}");
         };
         assert_eq!(diff.different, 16 * 12);
-        assert!(actual.exists(), "hasil tangkapan harus ditulis");
-        assert!(visual.exists(), "gambar selisih harus ditulis");
+        assert!(actual.exists(), "the captured result must be written");
+        assert!(visual.exists(), "the difference image must be written");
         // Both artefacts must be readable back — a diff nobody can open is a
         // diff nobody looks at.
-        let v = png::decode(&std::fs::read(visual).expect("baca selisih")).expect("dekode");
+        let v = png::decode(&std::fs::read(visual).expect("read the difference")).expect("decode");
         assert_eq!((v.width(), v.height()), (16, 12));
         assert!(e.to_string().contains("SILKA_GOLDEN=update"), "{e}");
     }
 
     #[test]
-    fn ukuran_berbeda_dilaporkan_terpisah() {
-        let dir = temp_dir("ukuran");
-        let g = Golden::in_dir(&dir, "kotak").mode(Mode::New);
+    fn a_different_size_is_reported_separately() {
+        let dir = temp_dir("size");
+        let g = Golden::in_dir(&dir, "box").mode(Mode::New);
         g.check(&Image::filled(8, 8, [0, 0, 0, 255]))
-            .expect("tulis");
+            .expect("write");
         let g = g.mode(Mode::Compare);
         let e = g.check(&Image::filled(8, 9, [0, 0, 0, 255])).unwrap_err();
         assert!(matches!(e, GoldenFailure::Size { .. }), "{e:?}");
     }
 
     #[test]
-    fn golden_khusus_platform_menang_bila_ada() {
+    fn a_platform_specific_golden_wins_when_present() {
         let dir = temp_dir("platform");
-        let g = Golden::in_dir(&dir, "kotak");
-        assert_eq!(g.path(), dir.join("kotak.png"), "tanpa berkas khusus");
+        let g = Golden::in_dir(&dir, "box");
+        assert_eq!(g.path(), dir.join("box.png"), "without a specific file");
 
-        std::fs::write(dir.join(format!("kotak.{}.png", os_slug())), b"x").expect("tulis");
+        std::fs::write(dir.join(format!("box.{}.png", os_slug())), b"x").expect("write");
         assert_eq!(
             g.path(),
-            dir.join(format!("kotak.{}.png", os_slug())),
-            "berkas khusus platform harus menang"
+            dir.join(format!("box.{}.png", os_slug())),
+            "the platform-specific file must win"
         );
     }
 
     #[test]
-    fn berkas_golden_rusak_dilaporkan_sebagai_png_bukan_ketidakcocokan() {
-        let dir = temp_dir("rusak");
-        std::fs::write(dir.join("kotak.png"), b"jelas bukan png").expect("tulis");
-        let g = Golden::in_dir(&dir, "kotak").mode(Mode::Compare);
-        let e = g.check(&gambar([0, 0, 0, 255])).unwrap_err();
+    fn a_corrupt_golden_file_is_reported_as_png_not_mismatch() {
+        let dir = temp_dir("broken");
+        std::fs::write(dir.join("box.png"), b"clearly not png").expect("write");
+        let g = Golden::in_dir(&dir, "box").mode(Mode::Compare);
+        let e = g.check(&draw([0, 0, 0, 255])).unwrap_err();
         assert!(matches!(e, GoldenFailure::Png { .. }), "{e:?}");
     }
 
     #[test]
-    fn mode_dari_lingkungan_default_ke_yang_ketat() {
+    fn mode_from_the_environment_defaults_to_the_strict_one() {
         // Whatever the environment says, an unknown value must never turn the
         // suite into one that rewrites its own expectations.
         assert_eq!(Mode::default(), Mode::Compare);

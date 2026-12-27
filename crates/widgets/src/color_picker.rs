@@ -403,7 +403,7 @@ impl ColorSwatchBox {
         });
     }
 
-    fn pilih(&mut self) {
+    fn select(&mut self) {
         let (cb, color) = (self.on_pick.clone(), self.color);
         if let Some(cb) = cb {
             cb.call(color);
@@ -524,12 +524,12 @@ impl RenderNode for ColorSwatchBox {
                 // instead of moving it.
             }
             PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                let jadi = self.pressed && self.style.corners.contains(ctx.size(), ctx.local());
+                let became = self.pressed && self.style.corners.contains(ctx.size(), ctx.local());
                 self.pressed = false;
                 ctx.release_pointer();
                 ctx.handled();
-                if jadi {
-                    self.pilih();
+                if became {
+                    self.select();
                 }
             }
             PointerPhase::Cancel if self.pressed => self.pressed = false,
@@ -538,10 +538,10 @@ impl RenderNode for ColorSwatchBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        let sebelum = self.ring.position();
+        let before = self.ring.position();
         tick.advance(&mut self.ring);
         let mut dirty = Dirty::NONE;
-        if sebelum != self.ring.position() {
+        if before != self.ring.position() {
             dirty |= Dirty::PAINT;
         }
         if self.ring.is_animating() {
@@ -688,41 +688,43 @@ impl ColorGridBox {
         Rect::new(x, row * step, self.style.swatch, self.style.swatch)
     }
 
-    fn ke(&mut self, ctx: &mut EventCtx<'_>, index: isize) {
+    fn to(&mut self, ctx: &mut EventCtx<'_>, index: isize) {
         if self.count == 0 {
             return;
         }
-        let tujuan = index.clamp(0, self.count as isize - 1) as usize;
+        let destination = index.clamp(0, self.count as isize - 1) as usize;
         ctx.handled();
-        if tujuan == self.cursor {
+        if destination == self.cursor {
             return;
         }
-        self.cursor = tujuan;
-        self.ring_col.set_target((tujuan % self.columns) as f32);
-        self.ring_row.set_target((tujuan / self.columns) as f32);
+        self.cursor = destination;
+        self.ring_col
+            .set_target((destination % self.columns) as f32);
+        self.ring_row
+            .set_target((destination / self.columns) as f32);
         ctx.request_animation();
         ctx.request_paint();
     }
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         if !k.modifiers.is_empty() || self.count == 0 {
             return;
         }
         let i = self.cursor as isize;
         let cols = self.columns as isize;
-        let maju = if self.rtl {
+        let forward = if self.rtl {
             NamedKey::ArrowLeft
         } else {
             NamedKey::ArrowRight
         };
-        let mundur = if self.rtl {
+        let backward = if self.rtl {
             NamedKey::ArrowRight
         } else {
             NamedKey::ArrowLeft
         };
-        let tujuan = match &k.code {
-            c if c.is(maju) => Some(i + 1),
-            c if c.is(mundur) => Some(i - 1),
+        let destination = match &k.code {
+            c if c.is(forward) => Some(i + 1),
+            c if c.is(backward) => Some(i - 1),
             c if c.is(NamedKey::ArrowDown) => Some(i + cols),
             c if c.is(NamedKey::ArrowUp) => Some(i - cols),
             // Home and End are the whole palette, not the row: a palette is a
@@ -732,16 +734,16 @@ impl ColorGridBox {
             c if c.is(NamedKey::End) => Some(self.count as isize - 1),
             c if c.is(NamedKey::Enter) || c.is(NamedKey::Space) => {
                 ctx.handled();
-                let (cb, warna) = (self.on_pick.clone(), self.colors.get(self.cursor).copied());
-                if let (Some(cb), Some(warna)) = (cb, warna) {
-                    cb.call(warna);
+                let (cb, color) = (self.on_pick.clone(), self.colors.get(self.cursor).copied());
+                if let (Some(cb), Some(color)) = (cb, color) {
+                    cb.call(color);
                 }
                 return;
             }
             _ => None,
         };
-        if let Some(t) = tujuan {
-            self.ke(ctx, t);
+        if let Some(t) = destination {
+            self.to(ctx, t);
         }
     }
 }
@@ -759,12 +761,12 @@ impl RenderNode for ColorGridBox {
             self.style.grid_width(cols),
             self.style.grid_height(rows),
         ));
-        let sel = BoxConstraints::tight(Size::new(self.style.swatch, self.style.swatch));
+        let cell = BoxConstraints::tight(Size::new(self.style.swatch, self.style.swatch));
         for i in 0..n {
             let id = ctx.child(i);
-            ctx.layout_child_boundary(id, sel);
-            let kotak = self.cell_rect((i % self.columns) as f32, (i / self.columns) as f32);
-            ctx.place_child(id, kotak.origin);
+            ctx.layout_child_boundary(id, cell);
+            let bounds = self.cell_rect((i % self.columns) as f32, (i / self.columns) as f32);
+            ctx.place_child(id, bounds.origin);
         }
         size
     }
@@ -774,11 +776,11 @@ impl RenderNode for ColorGridBox {
         let t = self.ring.position().clamp(0.0, 1.0);
         let w = t * self.style.focus_ring_width;
         if w > 0.01 && self.style.focus_ring.a > 0.0 {
-            let kotak = self
+            let bounds = self
                 .cell_rect(self.ring_col.position(), self.ring_row.position())
                 .deflate(Insets::all(-w));
             ctx.quad(
-                Quad::new(kotak)
+                Quad::new(bounds)
                     .corners(Corners::new(
                         CornerRadii::all(self.style.corners.radii.max() + w),
                         self.style.corners.style,
@@ -813,7 +815,7 @@ impl RenderNode for ColorGridBox {
                 ctx.request_focus();
                 ctx.handled();
             }
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
                 self.ring.set_target(if self.focused { 1.0 } else { 0.0 });
@@ -825,7 +827,7 @@ impl RenderNode for ColorGridBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        let sebelum = (
+        let before = (
             self.ring_col.position(),
             self.ring_row.position(),
             self.ring.position(),
@@ -834,7 +836,7 @@ impl RenderNode for ColorGridBox {
         tick.advance(&mut self.ring_row);
         tick.advance(&mut self.ring);
         let mut dirty = Dirty::NONE;
-        if sebelum
+        if before
             != (
                 self.ring_col.position(),
                 self.ring_row.position(),
@@ -1114,8 +1116,8 @@ impl ColorPicker {
 impl From<ColorPicker> for View {
     fn from(p: ColorPicker) -> View {
         let style = p.style();
-        let dipilih = p.selected_index();
-        let anak: Vec<View> = p
+        let picked = p.selected_index();
+        let child: Vec<View> = p
             .colors
             .iter()
             .enumerate()
@@ -1124,7 +1126,7 @@ impl From<ColorPicker> for View {
                     Builder::new(ColorSwatchProps {
                         color: *c,
                         style,
-                        selected: dipilih == Some(i),
+                        selected: picked == Some(i),
                         label: p.name_of(i),
                         spring: p.spring,
                         on_pick: p.on_change.clone(),
@@ -1141,12 +1143,12 @@ impl From<ColorPicker> for View {
             style,
             columns: p.columns,
             colors: p.colors.clone(),
-            selected: dipilih,
+            selected: picked,
             label: p.label.clone(),
             spring: p.spring,
             on_pick: p.on_change.clone(),
         })
-        .children(anak);
+        .children(child);
         if let Some(key) = p.key {
             builder = builder.key(key);
         }
@@ -1323,32 +1325,32 @@ mod tests {
         let grid = find::<ColorGridBox>(&tree, tree.root()).unwrap();
         let mut router = InputRouter::new();
         router.focus_node(&mut tree, Some(grid));
-        let tekan = |tree: &mut RenderTree, router: &mut InputRouter, k: NamedKey| {
+        let press = |tree: &mut RenderTree, router: &mut InputRouter, k: NamedKey| {
             router.dispatch(
                 tree,
                 &Event::Key(KeyEvent::pressed(KeyCode::Named(k), Duration::ZERO)),
             );
         };
 
-        tekan(&mut tree, &mut router, NamedKey::ArrowRight);
+        press(&mut tree, &mut router, NamedKey::ArrowRight);
         assert_eq!(tree.node_ref::<ColorGridBox>(grid).unwrap().cursor(), 1);
-        tekan(&mut tree, &mut router, NamedKey::ArrowDown);
+        press(&mut tree, &mut router, NamedKey::ArrowDown);
         assert_eq!(tree.node_ref::<ColorGridBox>(grid).unwrap().cursor(), 5);
-        tekan(&mut tree, &mut router, NamedKey::End);
+        press(&mut tree, &mut router, NamedKey::End);
         assert_eq!(tree.node_ref::<ColorGridBox>(grid).unwrap().cursor(), 7);
         // Past the end it stops rather than wrapping: a palette is a list, and
         // wrapping makes "the last colour" impossible to hold on to.
-        tekan(&mut tree, &mut router, NamedKey::ArrowRight);
+        press(&mut tree, &mut router, NamedKey::ArrowRight);
         assert_eq!(tree.node_ref::<ColorGridBox>(grid).unwrap().cursor(), 7);
-        tekan(&mut tree, &mut router, NamedKey::Home);
+        press(&mut tree, &mut router, NamedKey::Home);
         assert_eq!(tree.node_ref::<ColorGridBox>(grid).unwrap().cursor(), 0);
     }
 
     #[test]
     fn enter_picks_the_cursor_without_the_node_deciding_anything() {
         let hues = palette();
-        let dipilih: Rc<RefCell<Vec<Color>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = dipilih.clone();
+        let picked: Rc<RefCell<Vec<Color>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = picked.clone();
         let mut tree = laid_out(
             color_picker_in(&theme(), Some(hues[0]))
                 .swatches(hues.clone())
@@ -1371,14 +1373,14 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(dipilih.borrow().as_slice(), [hues[1]]);
+        assert_eq!(picked.borrow().as_slice(), [hues[1]]);
     }
 
     #[test]
     fn clicking_a_swatch_asks_the_application_rather_than_moving_by_itself() {
         let hues = palette();
-        let dipilih: Rc<RefCell<Vec<Color>>> = Rc::new(RefCell::new(Vec::new()));
-        let sink = dipilih.clone();
+        let picked: Rc<RefCell<Vec<Color>>> = Rc::new(RefCell::new(Vec::new()));
+        let sink = picked.clone();
         let mut tree = laid_out(
             color_picker_in(&theme(), None)
                 .swatches(hues.clone())
@@ -1386,23 +1388,23 @@ mod tests {
         );
         let grid = find::<ColorGridBox>(&tree, tree.root()).unwrap();
         let cell = tree.children(grid)[3];
-        let tengah = tree.bounds(cell).center();
+        let center = tree.bounds(cell).center();
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Down, tengah, Duration::ZERO)
+                PointerEvent::new(PointerPhase::Down, center, Duration::ZERO)
                     .button(PointerButton::Primary),
             ),
         );
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Up, tengah, Duration::from_millis(30))
+                PointerEvent::new(PointerPhase::Up, center, Duration::from_millis(30))
                     .button(PointerButton::Primary),
             ),
         );
-        assert_eq!(dipilih.borrow().as_slice(), [hues[3]]);
+        assert_eq!(picked.borrow().as_slice(), [hues[3]]);
         // The node did not select anything on its own.
         assert!(!tree.node_ref::<ColorSwatchBox>(cell).unwrap().selected);
     }
@@ -1421,10 +1423,10 @@ mod tests {
                 .filter(|c| matches!(c, Command::Quad(_)))
                 .count()
         };
-        let padat = quads(Color::hex(0x1E90FF));
-        let tembus = quads(Color::hex(0x1E90FF).with_alpha(0.4));
-        assert_eq!(padat, 1, "an opaque swatch is exactly one quad");
-        assert!(tembus > padat);
+        let compact = quads(Color::hex(0x1E90FF));
+        let translucent = quads(Color::hex(0x1E90FF).with_alpha(0.4));
+        assert_eq!(compact, 1, "an opaque swatch is exactly one quad");
+        assert!(translucent > compact);
     }
 
     #[test]
@@ -1459,13 +1461,13 @@ mod tests {
         rtl.set_direction(TextDirection::Rtl);
         rtl.layout(BoxConstraints::loose(BOX));
 
-        let ambil = |tree: &RenderTree| -> (f32, f32) {
+        let take = |tree: &RenderTree| -> (f32, f32) {
             let g = find::<ColorGridBox>(tree, tree.root()).unwrap();
-            let anak = tree.children(g);
-            (tree.offset(anak[0]).x, tree.offset(anak[3]).x)
+            let child = tree.children(g);
+            (tree.offset(child[0]).x, tree.offset(child[3]).x)
         };
-        let (a0, a3) = ambil(&ltr);
-        let (b0, b3) = ambil(&rtl);
+        let (a0, a3) = take(&ltr);
+        let (b0, b3) = take(&rtl);
         assert!(a0 < a3);
         assert!(b0 > b3);
     }

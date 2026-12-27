@@ -292,29 +292,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn epoch_adalah_1970_01_01() {
+    fn the_epoch_is_1970_01_01() {
         assert_eq!(Date::from_days(0), Date::new(1970, 1, 1));
         assert_eq!(Date::new(1970, 1, 1).to_days(), 0);
     }
 
     #[test]
-    fn bolak_balik_konsisten_lintas_abad() {
+    fn round_trips_are_consistent_across_centuries() {
         // A round trip over a wide span is what catches an era-arithmetic
         // mistake: those are invisible near the epoch and wrong by a day
         // centuries away.
-        for hari in [-100_000i64, -1, 0, 1, 10_000, 20_675, 100_000] {
-            let d = Date::from_days(hari);
-            assert_eq!(d.to_days(), hari, "{d:?}");
+        for day in [-100_000i64, -1, 0, 1, 10_000, 20_675, 100_000] {
+            let d = Date::from_days(day);
+            assert_eq!(d.to_days(), day, "{d:?}");
         }
     }
 
     #[test]
-    fn tahun_kabisat_bukan_kasus_khusus() {
+    fn leap_years_are_not_a_special_case() {
         assert!(is_leap_year(2024));
         assert!(!is_leap_year(2023));
         assert!(
             !is_leap_year(1900),
-            "abad bukan kelipatan 400 bukan kabisat"
+            "a century that is not a multiple of 400 is not a leap year"
         );
         assert!(is_leap_year(2000));
         assert_eq!(days_in_month(2024, 2), 29);
@@ -330,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn awal_periode_menjepit_ke_batasnya() {
+    fn period_starts_clamp_to_their_boundary() {
         let d = Date::new(2026, 8, 10);
         assert_eq!(d.start_of_month(), Date::new(2026, 8, 1));
         assert_eq!(d.start_of_year(), Date::new(2026, 1, 1));
@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn tambah_bulan_melintasi_tahun_dan_memendekkan_hari() {
+    fn adding_months_crosses_years_and_shortens_the_day() {
         assert_eq!(
             Date::new(2026, 11, 15).add_months(3),
             Date::new(2027, 2, 15)
@@ -359,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn satuan_waktu_mengikuti_rentangnya() {
+    fn the_time_unit_follows_its_range() {
         assert_eq!(TimeUnit::for_span(7.0, 5), TimeUnit::Day);
         assert_eq!(TimeUnit::for_span(40.0, 5), TimeUnit::Week);
         assert_eq!(TimeUnit::for_span(365.0, 12), TimeUnit::Month);
@@ -369,20 +369,20 @@ mod tests {
     }
 
     #[test]
-    fn kolom_kalender_bergeser_dengan_hari_pertama() {
+    fn calendar_columns_shift_with_the_first_weekday() {
         // 2026-08-10 is a Monday. With a Monday-first week it is column 0; with
         // a Sunday-first week it is column 1 — the off-by-one that makes a
         // calendar look right to its author and wrong to everyone else.
-        let senin = Date::new(2026, 8, 10);
-        assert_eq!(senin.column_from(0), 0);
-        assert_eq!(senin.column_from(6), 1);
-        let minggu = Date::new(2026, 8, 16);
-        assert_eq!(minggu.column_from(0), 6);
-        assert_eq!(minggu.column_from(6), 0);
+        let monday = Date::new(2026, 8, 10);
+        assert_eq!(monday.column_from(0), 0);
+        assert_eq!(monday.column_from(6), 1);
+        let sunday = Date::new(2026, 8, 16);
+        assert_eq!(sunday.column_from(0), 6);
+        assert_eq!(sunday.column_from(6), 0);
     }
 
     #[test]
-    fn tambah_hari_dan_akhir_bulan() {
+    fn adding_days_and_the_end_of_the_month() {
         assert_eq!(Date::new(2026, 8, 31).add_days(1), Date::new(2026, 9, 1));
         assert_eq!(Date::new(2026, 1, 1).add_days(-1), Date::new(2025, 12, 31));
         assert_eq!(Date::new(2024, 2, 3).end_of_month(), Date::new(2024, 2, 29));
@@ -390,7 +390,7 @@ mod tests {
     }
 
     #[test]
-    fn hari_dalam_pekan_dan_awal_pekan() {
+    fn weekday_and_start_of_the_week() {
         // 1970-01-01 was a Thursday → index 3 in ISO order.
         assert_eq!(Date::new(1970, 1, 1).weekday(), 3);
         // 2026-08-10 is a Monday.

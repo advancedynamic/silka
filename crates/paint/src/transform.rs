@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn identity_tidak_mengubah_apa_pun() {
+    fn identity_changes_nothing() {
         let t = Transform::IDENTITY;
         assert!(t.is_identity());
         assert_eq!(t.apply(Point::new(3.0, 7.0)), Point::new(3.0, 7.0));
@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn translate_dan_scale_terpisah() {
+    fn translate_and_scale_are_separate() {
         assert_eq!(
             Transform::translate(5.0, -2.0).apply(Point::new(1.0, 1.0)),
             Point::new(6.0, -1.0)
@@ -343,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn then_berjalan_kiri_ke_kanan() {
+    fn then_runs_left_to_right() {
         // The composition order is the mistake this test exists to catch:
         // translate-then-scale is not scale-then-translate.
         let a = Transform::translate(10.0, 0.0).then(Transform::scale(2.0, 2.0));
@@ -359,19 +359,19 @@ mod tests {
     }
 
     #[test]
-    fn scale_around_mempertahankan_titik_tetapnya() {
+    fn scale_around_keeps_its_fixed_point() {
         // The core of scale-on-press: the centre must not drift, or the button
         // appears to slide as it shrinks.
-        let kotak = Rect::new(20.0, 10.0, 120.0, 44.0);
-        let t = Transform::scale_around(kotak.center(), 0.96, 0.96);
-        assert!(approx(t.apply(kotak.center()), kotak.center()));
-        let kecil = t.map_rect(kotak);
-        assert!((kecil.size.width - 120.0 * 0.96).abs() < 1e-3);
-        assert!(approx(kecil.center(), kotak.center()));
+        let bounds = Rect::new(20.0, 10.0, 120.0, 44.0);
+        let t = Transform::scale_around(bounds.center(), 0.96, 0.96);
+        assert!(approx(t.apply(bounds.center()), bounds.center()));
+        let small = t.map_rect(bounds);
+        assert!((small.size.width - 120.0 * 0.96).abs() < 1e-3);
+        assert!(approx(small.center(), bounds.center()));
     }
 
     #[test]
-    fn rotate_seperempat_putaran_searah_jarum_jam() {
+    fn rotate_a_quarter_turn_goes_clockwise() {
         // y grows downwards, so a positive angle turns clockwise on screen.
         let t = Transform::rotate(core::f32::consts::FRAC_PI_2);
         assert!(approx(t.apply(Point::new(1.0, 0.0)), Point::new(0.0, 1.0)));
@@ -379,14 +379,14 @@ mod tests {
     }
 
     #[test]
-    fn rotate_around_mempertahankan_pusatnya() {
-        let pusat = Point::new(50.0, 30.0);
-        let t = Transform::rotate_around(pusat, 0.7);
-        assert!(approx(t.apply(pusat), pusat));
+    fn rotate_around_keeps_its_center() {
+        let middle = Point::new(50.0, 30.0);
+        let t = Transform::rotate_around(middle, 0.7);
+        assert!(approx(t.apply(middle), middle));
     }
 
     #[test]
-    fn map_rect_membungkus_rotasi() {
+    fn map_rect_bounds_the_rotation() {
         // A 45° rotation of a square must produce a bounding box √2 times wider,
         // because a scissor rect can only ever be axis aligned.
         let r = Rect::new(-5.0, -5.0, 10.0, 10.0);
@@ -396,17 +396,17 @@ mod tests {
     }
 
     #[test]
-    fn inverse_membatalkan_transform() {
+    fn inverse_undoes_the_transform() {
         let t = Transform::scale_around(Point::new(12.0, 8.0), 1.5, 0.5)
             .then(Transform::rotate(0.4))
             .then(Transform::translate(3.0, -9.0));
-        let inv = t.inverse().expect("boleh dibalik");
+        let inv = t.inverse().expect("invertible");
         let p = Point::new(17.0, 23.0);
         assert!(approx(inv.apply(t.apply(p)), p));
     }
 
     #[test]
-    fn transform_runtuh_atau_nan_ditolak() {
+    fn a_collapsed_or_nan_transform_is_rejected() {
         assert!(!Transform::scale(0.0, 1.0).is_invertible());
         assert!(Transform::scale(0.0, 1.0).inverse().is_none());
         let nan = Transform::new(f32::NAN, 0.0, 0.0, 1.0, 0.0, 0.0);
@@ -415,21 +415,21 @@ mod tests {
     }
 
     #[test]
-    fn axis_aligned_hanya_untuk_translate_dan_scale() {
+    fn axis_aligned_only_for_translate_and_scale() {
         assert!(Transform::translate(4.0, 5.0).is_axis_aligned());
         assert!(Transform::scale(2.0, 0.5).is_axis_aligned());
         assert!(!Transform::rotate(0.3).is_axis_aligned());
     }
 
     #[test]
-    fn average_scale_adalah_akar_determinan() {
+    fn average_scale_is_the_root_of_the_determinant() {
         assert!((Transform::scale(2.0, 8.0).average_scale() - 4.0).abs() < 1e-4);
         // Rotation does not change area, so it does not change the scale.
         assert!((Transform::rotate(1.1).average_scale() - 1.0).abs() < 1e-4);
     }
 
     #[test]
-    fn linear_row_major_urut_a_c_b_d() {
+    fn linear_row_major_is_ordered_a_c_b_d() {
         let t = Transform::new(1.0, 2.0, 3.0, 4.0, 9.0, 9.0);
         assert_eq!(t.linear_row_major(), [1.0, 3.0, 2.0, 4.0]);
     }

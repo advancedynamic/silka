@@ -153,7 +153,7 @@ impl Screen {
     fn rect(&self, label: &str) -> Rect {
         let tree = self.tree();
         tree.find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", tree.dump()))
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
@@ -161,7 +161,7 @@ impl Screen {
         let tree = self.tree();
         tree.find_label(label)
             .and_then(|e| e.node.value.clone())
-            .unwrap_or_else(|| panic!("{label:?} tanpa nilai:\n{}", tree.dump()))
+            .unwrap_or_else(|| panic!("{label:?} has no value:\n{}", tree.dump()))
     }
 
     fn has(&self, label: &str) -> bool {
@@ -255,7 +255,7 @@ impl Screen {
             .store()
             .library
             .peek_with(|l| l.notes().iter().find(|n| n.title == title).map(|n| n.id))
-            .unwrap_or_else(|| panic!("tidak ada catatan berjudul {title:?}"))
+            .unwrap_or_else(|| panic!("there is no note titled {title:?}"))
     }
 
     /// The file behind a note.
@@ -264,7 +264,7 @@ impl Screen {
             .store()
             .library
             .peek_with(|l| l.note(note).map(|n| n.file.clone()))
-            .expect("catatan punya berkas")
+            .expect("the note has a file")
     }
 
     /// Open a note the way the palette does.
@@ -315,10 +315,10 @@ fn a_thousand_paragraph_note_stays_responsive() {
     let note = screen.note_named("Long");
     screen.open(note);
 
-    let document = screen.document(note).expect("dokumen termuat");
+    let document = screen.document(note).expect("the document is loaded");
     assert!(
         document.block_count() > 1000,
-        "catatan uji harus lebih dari 1000 blok, bukan {}",
+        "the test note must have more than 1000 blocks, not {}",
         document.block_count()
     );
 
@@ -338,16 +338,16 @@ fn a_thousand_paragraph_note_stays_responsive() {
     let median = samples[samples.len() / 2];
     assert!(
         median < BUDGET,
-        "satu ketukan di catatan {PARAGRAPHS} paragraf makan {median:?} \
-         (anggaran {BUDGET:?}); sampel: {samples:?}"
+        "one keystroke in a note of {PARAGRAPHS} paragraphs takes {median:?} \
+         (budget {BUDGET:?}); samples: {samples:?}"
     );
 
     // And it really typed into the document rather than merely being fast.
-    let after = screen.document(note).expect("dokumen masih ada");
+    let after = screen.document(note).expect("the document still exists");
     assert_eq!(after.block_count(), document.block_count());
     assert!(
         after.plain_text().contains("responsive"),
-        "sepuluh ketukan harus sampai ke dokumen"
+        "ten keystrokes must reach the document"
     );
 }
 
@@ -367,7 +367,7 @@ fn fifty_undos_walk_the_block_structure_back() {
     screen.open(note);
     screen.focus_editor();
 
-    let before = screen.document(note).expect("dokumen termuat");
+    let before = screen.document(note).expect("the document is loaded");
     let kinds_before: Vec<BlockKind> = before.blocks().iter().map(|b| b.kind).collect();
     let text_before = before.plain_text();
 
@@ -382,11 +382,11 @@ fn fifty_undos_walk_the_block_structure_back() {
         );
     }
     screen.frame();
-    let grown = screen.document(note).expect("dokumen ada");
+    let grown = screen.document(note).expect("the document exists");
     assert_eq!(
         grown.block_count(),
         before.block_count() + 50,
-        "lima puluh Return harus menambah lima puluh blok"
+        "fifty Returns must add fifty blocks"
     );
 
     // A hundred undos: fifty typed characters and fifty splits. Typing one
@@ -397,14 +397,17 @@ fn fifty_undos_walk_the_block_structure_back() {
     }
     screen.frame();
 
-    let after = screen.document(note).expect("dokumen ada");
+    let after = screen.document(note).expect("the document exists");
     let kinds_after: Vec<BlockKind> = after.blocks().iter().map(|b| b.kind).collect();
     assert_eq!(
         kinds_after, kinds_before,
-        "undo harus mengembalikan jenis setiap blok, bukan sekadar teksnya"
+        "undo must restore the kind of every block, not just its text"
     );
     assert_eq!(after.plain_text(), text_before);
-    assert_eq!(after, before, "dokumen harus identik dengan sebelum diedit");
+    assert_eq!(
+        after, before,
+        "the document must be identical to what it was before editing"
+    );
 }
 
 #[test]
@@ -422,7 +425,7 @@ fn pasting_from_outside_the_application_lands_as_plain_text() {
     screen.focus_editor();
     screen.key(KeyCode::Named(NamedKey::End), Modifiers::COMMAND);
 
-    let before = screen.document(note).expect("dokumen termuat");
+    let before = screen.document(note).expect("the document is loaded");
     screen
         .shell
         .chrome()
@@ -433,15 +436,15 @@ fn pasting_from_outside_the_application_lands_as_plain_text() {
     // toolbar command.
     screen.frame();
 
-    let after = screen.document(note).expect("dokumen ada");
+    let after = screen.document(note).expect("the document exists");
     let text = after.plain_text();
     assert!(
         text.contains("# Not a heading"),
-        "tanda pagar harus tetap jadi huruf, bukan jadi judul: {text:?}"
+        "the hash sign must stay a character, not become a heading: {text:?}"
     );
     assert!(
         text.contains("**not bold**"),
-        "bintang harus tetap jadi huruf: {text:?}"
+        "the asterisks must stay characters: {text:?}"
     );
     // Nothing gained a mark, and no block became a heading.
     assert!(
@@ -449,7 +452,7 @@ fn pasting_from_outside_the_application_lands_as_plain_text() {
             .blocks()
             .iter()
             .all(|b| b.kind == BlockKind::Paragraph),
-        "tempelan luar tidak boleh mengubah jenis blok: {:?}",
+        "a paste from outside must not change the block kind: {:?}",
         after.blocks().iter().map(|b| b.kind).collect::<Vec<_>>()
     );
     assert!(
@@ -458,7 +461,7 @@ fn pasting_from_outside_the_application_lands_as_plain_text() {
             .iter()
             .flat_map(|b| b.spans.iter())
             .all(|s| s.style.marks.is_empty() && !s.style.is_link()),
-        "tempelan luar tidak boleh membawa gaya"
+        "a paste from outside must not bring styles"
     );
     assert!(after.block_count() > before.block_count());
 }
@@ -482,7 +485,7 @@ fn switching_notes_with_unsaved_writing_keeps_every_word() {
     let on_disk = fs::read_to_string(screen.file_of(first)).expect("read");
     assert!(
         !on_disk.contains("UNSAVED"),
-        "prasyarat uji: tulisan belum sampai ke berkas"
+        "test precondition: the writing has not reached the file yet"
     );
 
     // Switch — the pump notices the open note changed and flushes.
@@ -490,22 +493,22 @@ fn switching_notes_with_unsaved_writing_keeps_every_word() {
     assert_eq!(
         screen.open_note(),
         Some(second),
-        "catatan kedua harus terbuka"
+        "the second note must be open"
     );
 
     // In memory, first.
     let kept = screen
         .document(first)
-        .expect("penyangga catatan pertama tetap ada");
+        .expect("the buffer of the first note still exists");
     assert!(
         kept.plain_text().contains("UNSAVED"),
-        "berpindah catatan tidak boleh membuang tulisan yang belum tersimpan"
+        "switching notes must not discard unsaved writing"
     );
     // …and on disk.
     let on_disk = fs::read_to_string(screen.file_of(first)).expect("read");
     assert!(
         on_disk.contains("UNSAVED"),
-        "berpindah catatan harus menyiram tulisan ke berkas:\n{on_disk}"
+        "switching notes must flush the writing to its file:\n{on_disk}"
     );
     assert_eq!(screen.shell.store().status(), SaveStatus::Saved);
 
@@ -529,11 +532,14 @@ fn the_window_opens_on_a_note_with_an_outline_beside_it() {
     let editor = screen
         .tree()
         .find_label(EDITOR_LABEL)
-        .expect("editor ada")
+        .expect("the editor exists")
         .node
         .clone();
     assert_eq!(editor.role, AccessRole::MultilineTextInput);
-    assert!(editor.text_selection.is_some(), "caret harus dilaporkan");
+    assert!(
+        editor.text_selection.is_some(),
+        "the caret must be reported"
+    );
     assert!(screen.value(EDITOR_LABEL).starts_with("Welcome"));
 
     // The outline really is a tree, with the folders as branches.
@@ -554,11 +560,11 @@ fn the_editor_is_wide_enough_to_be_the_main_pane() {
     let editor = screen.rect(EDITOR_LABEL);
     assert!(
         editor.size.width > outline.size.width,
-        "editor {editor:?} harus lebih lebar daripada daftar {outline:?}"
+        "the editor {editor:?} must be wider than the list {outline:?}"
     );
     assert!(
         editor.origin.x > outline.origin.x,
-        "editor ada di kanan daftar"
+        "the editor is to the right of the list"
     );
 }
 
@@ -568,18 +574,18 @@ fn the_word_count_follows_the_writing() {
     let note = screen.note_named("Welcome");
     screen.open(note);
 
-    let counted = stats::count(&screen.document(note).expect("dokumen"));
+    let counted = stats::count(&screen.document(note).expect("document"));
     assert!(counted.words > 20, "{counted:?}");
     assert!(
         screen.labels().iter().any(|l| l == &counted.summary()),
-        "baris status harus menyebut hitungan kata: {:?}",
+        "the status bar must state the word count: {:?}",
         screen.labels()
     );
 
     screen.focus_editor();
     screen.key(KeyCode::Named(NamedKey::End), Modifiers::COMMAND);
     screen.type_text(" plus three more words");
-    let after = stats::count(&screen.document(note).expect("dokumen"));
+    let after = stats::count(&screen.document(note).expect("document"));
     assert_eq!(after.words, counted.words + 4);
     assert!(screen.labels().iter().any(|l| l == &after.summary()));
 }
@@ -595,7 +601,7 @@ fn the_search_field_turns_the_outline_into_results() {
     screen.quiesce();
     assert!(
         screen.has(sidebar::NO_MATCHES),
-        "kata yang tidak ada harus memberi hasil kosong: {:?}",
+        "a word that does not exist must give an empty result: {:?}",
         screen.labels()
     );
 
@@ -604,7 +610,7 @@ fn the_search_field_turns_the_outline_into_results() {
     assert!(screen.labels().iter().any(|l| l == "Roadmap"));
     assert!(
         !screen.labels().iter().any(|l| l == "Projects"),
-        "saat mencari, folder tidak ditampilkan: {:?}",
+        "folders are not shown while searching: {:?}",
         screen.labels()
     );
 
@@ -613,7 +619,7 @@ fn the_search_field_turns_the_outline_into_results() {
     screen.quiesce();
     assert!(
         screen.labels().iter().any(|l| l == "Silka"),
-        "pencarian harus menembus isi catatan: {:?}",
+        "the search must reach into note contents: {:?}",
         screen.labels()
     );
 }
@@ -662,7 +668,7 @@ fn command_n_makes_a_real_file_and_opens_it() {
     assert_eq!(screen.open_note(), Some(created));
     assert!(
         screen.file_of(created).is_file(),
-        "catatan baru harus jadi berkas sungguhan"
+        "a new note must become a real file"
     );
 }
 
@@ -698,7 +704,7 @@ fn the_auto_save_waits_for_the_typing_to_stop() {
         screen.frame();
     }
     let on_disk = fs::read_to_string(screen.file_of(note)).expect("read");
-    assert!(!on_disk.contains("DEBOUNCE"), "terlalu cepat menyimpan");
+    assert!(!on_disk.contains("DEBOUNCE"), "it saved too early");
 
     screen.wait(state::AUTOSAVE_DELAY + Duration::from_millis(50));
     let on_disk = fs::read_to_string(screen.file_of(note)).expect("read");
@@ -728,12 +734,12 @@ fn what_is_written_to_disk_is_markdown_a_human_would_recognise() {
     let on_disk = fs::read_to_string(screen.file_of(note)).expect("read");
     assert!(
         on_disk.contains("# a heading"),
-        "judul harus ditulis sebagai Markdown:\n{on_disk}"
+        "the heading must be written as Markdown:\n{on_disk}"
     );
     // …and reading it back gives exactly the document that was on screen.
     assert_eq!(
         markdown::from_markdown(&on_disk),
-        screen.document(note).expect("dokumen")
+        screen.document(note).expect("document")
     );
 }
 
@@ -750,7 +756,7 @@ fn a_note_is_read_off_the_thread_that_draws() {
     screen.shell.ui.frame();
     assert!(
         screen.has(crate::editor::LOADING) || screen.has(EDITOR_LABEL),
-        "panel harus menyebut pemuatan, bukan membeku: {:?}",
+        "the panel must mention loading, not freeze: {:?}",
         screen.labels()
     );
 
@@ -769,11 +775,11 @@ fn a_copy_made_here_keeps_its_styling_when_it_comes_back() {
     let note = screen.note_named("Copy");
     screen.open(note);
 
-    let before = screen.document(note).expect("dokumen");
+    let before = screen.document(note).expect("document");
     assert_eq!(
         bold_runs(&before),
         1,
-        "prasyarat: catatan mulai dengan satu rentang tebal"
+        "precondition: the note starts with one bold span"
     );
 
     screen.focus_editor();
@@ -790,16 +796,16 @@ fn a_copy_made_here_keeps_its_styling_when_it_comes_back() {
     screen.key(KeyCode::Character('v'), Modifiers::COMMAND);
     screen.quiesce();
 
-    let after = screen.document(note).expect("dokumen");
+    let after = screen.document(note).expect("document");
     assert!(
         after.plain_text().ends_with("bold"),
-        "tempelan harus mendarat di ujung: {:?}",
+        "the paste must land at the end: {:?}",
         after.plain_text()
     );
     assert_eq!(
         bold_runs(&after),
         2,
-        "salinan dari dalam aplikasi harus membawa gaya inline-nya: {:?}",
+        "a copy from inside the app must carry its inline styles: {:?}",
         after.blocks()
     );
 }
@@ -829,7 +835,7 @@ fn clicking_a_note_in_the_outline_opens_it() {
     screen.quiesce();
     assert!(
         screen.labels().iter().any(|l| l == "Reading"),
-        "membuka folder harus memperlihatkan isinya: {:?}",
+        "opening a folder must show its contents: {:?}",
         screen.labels()
     );
     // A folder is not a note: selecting it must not have changed what is open.
@@ -869,7 +875,7 @@ fn the_application_settles_in_both_presets_and_both_appearances() {
                     break;
                 }
             }
-            assert!(settled, "{preset:?}/{appearance:?} tidak pernah diam");
+            assert!(settled, "{preset:?}/{appearance:?} never goes idle");
             assert_eq!(shell.ui.scene().clear_color(), theme.color.background);
             assert!(shell.ui.access_tree().find_label(EDITOR_LABEL).is_some());
         }
@@ -882,7 +888,7 @@ fn a_shortcut_never_reaches_the_editor_as_a_character() {
     let note = screen.note_named("Welcome");
     screen.open(note);
     screen.focus_editor();
-    let before = screen.document(note).expect("dokumen");
+    let before = screen.document(note).expect("document");
 
     for code in ['k', 's', 'n'] {
         screen.key(KeyCode::Character(code), Modifiers::COMMAND);
@@ -891,11 +897,11 @@ fn a_shortcut_never_reaches_the_editor_as_a_character() {
 
     // ⌘N made a note, so the open one changed — but the note that was open must
     // not have gained the letters.
-    let after = screen.document(note).expect("dokumen");
+    let after = screen.document(note).expect("document");
     assert_eq!(
         after.plain_text(),
         before.plain_text(),
-        "pintasan aplikasi tidak boleh ikut diketikkan"
+        "an app shortcut must not be typed as text"
     );
 }
 

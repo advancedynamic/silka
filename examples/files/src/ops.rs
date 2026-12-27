@@ -9,7 +9,7 @@
 //! the kind of difference that gets "temporarily" swapped out during debugging
 //! and never swapped back. So there is a test in this module that reads this
 //! module's own source and fails if a permanent delete ever appears in it
-//! (`tests::menghapus_tidak_pernah_permanen`).
+//! (`tests::deleting_is_never_permanent`).
 //!
 //! Everything here is **blocking**, and none of it is called from a view: the
 //! shell hands each [`Op`] to `silka_core::task`, which runs [`run`] on a
@@ -227,7 +227,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menghapus_tidak_pernah_permanen() {
+    fn deleting_is_never_permanent() {
         // The guard, and the reason it is written this way: "delete goes
         // through the trash" is a claim about *code*, and the way it stops
         // being true is somebody swapping in `remove_file` while chasing an
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn membuang_benar_benar_memindahkan_ke_trash() {
+    fn trashing_really_moves_to_the_trash() {
         // The behavioural half of the claim above: a real file, really trashed,
         // and really gone from where it was. Where it *lands* is the platform's
         // business (`silka_platform::trash` tests that); what this asserts is
@@ -280,14 +280,14 @@ mod tests {
     }
 
     #[test]
-    fn membuang_yang_sudah_hilang_bukan_kegagalan() {
-        let missing = std::env::temp_dir().join("silka-files-tidak-pernah-ada");
+    fn trashing_something_already_gone_is_not_a_failure() {
+        let missing = std::env::temp_dir().join("silka-files-never-existed");
         let outcome = run(&Op::Trash(missing));
         assert!(outcome.ok, "already gone is success: {}", outcome.message);
     }
 
     #[test]
-    fn nama_yang_menyamar_sebagai_lintasan_ditolak() {
+    fn a_name_posing_as_a_path_is_rejected() {
         // A name with a separator silently renames into another directory.
         assert_eq!(validate_name("../etc/passwd"), Err(NameError::HasSeparator));
         assert_eq!(validate_name("a\\b"), Err(NameError::HasSeparator));
@@ -302,7 +302,7 @@ mod tests {
     }
 
     #[test]
-    fn setiap_galat_nama_punya_kalimat_sendiri() {
+    fn every_name_error_has_its_own_sentence() {
         for err in [
             NameError::Empty,
             NameError::HasSeparator,
@@ -315,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn ganti_nama_tetap_di_folder_yang_sama() {
+    fn rename_stays_in_the_same_folder() {
         assert_eq!(
             rename_target(Path::new("/tmp/a/old.txt"), " new.txt "),
             Some(PathBuf::from("/tmp/a/new.txt")),
@@ -326,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn ganti_nama_menolak_menimpa_berkas_yang_ada() {
+    fn rename_refuses_to_overwrite_an_existing_file() {
         let dir = std::env::temp_dir().join("silka-files-rename");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
@@ -350,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn setiap_operasi_tahu_folder_mana_yang_harus_dipindai_ulang() {
+    fn every_operation_knows_which_folders_to_rescan() {
         assert_eq!(
             Op::Trash(PathBuf::from("/tmp/a/x")).folder(),
             Some(PathBuf::from("/tmp/a"))
@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn setiap_operasi_punya_kata_kerja() {
+    fn every_operation_has_a_verb() {
         for op in [
             Op::Open(PathBuf::from("/tmp/x")),
             Op::Reveal(PathBuf::from("/tmp/x")),

@@ -28,64 +28,64 @@ use silka_theme::{Appearance, Preset, Theme};
 use super::*;
 use crate::fonts::Fonts;
 
-const RUANG: Size = Size::new(320.0, 200.0);
+const SPACE: Size = Size::new(320.0, 200.0);
 
 /// ZWJ family emoji: one grapheme, 25 bytes.
-const KELUARGA: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+const FAMILY: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
 
 /// A single text field inside a tree, wired up to an input router.
-struct Uji {
+struct Test {
     tree: RenderTree,
     router: InputRouter,
     id: NodeId,
-    jam: Duration,
+    clock: Duration,
 }
 
-impl Uji {
-    fn baru(view: impl Into<View>) -> Self {
+impl Test {
+    fn new(view: impl Into<View>) -> Self {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, view);
-        tree.layout(BoxConstraints::loose(RUANG));
-        let id = first(&tree).expect("kolom teks harus ada di pohon");
+        tree.layout(BoxConstraints::loose(SPACE));
+        let id = first(&tree).expect("the text field must be in the tree");
         Self {
             tree,
             router: InputRouter::new(),
             id,
-            jam: Duration::ZERO,
+            clock: Duration::ZERO,
         }
     }
 
-    fn kolom(&self) -> &TextFieldBox {
-        self.tree.node_ref::<TextFieldBox>(self.id).expect("kolom")
+    fn column(&self) -> &TextFieldBox {
+        self.tree.node_ref::<TextFieldBox>(self.id).expect("column")
     }
 
-    fn teks(&self) -> String {
-        self.kolom().text().to_string()
+    fn text(&self) -> String {
+        self.column().text().to_string()
     }
 
-    fn ukuran(&self) -> Size {
+    fn size(&self) -> Size {
         self.tree.size(self.id)
     }
 
-    fn maju(&mut self, ms: u64) -> Duration {
-        self.jam += Duration::from_millis(ms);
-        self.jam
+    fn forward(&mut self, ms: u64) -> Duration {
+        self.clock += Duration::from_millis(ms);
+        self.clock
     }
 
-    fn fokus(&mut self) -> Response {
+    fn focus(&mut self) -> Response {
         let id = self.id;
         self.router.focus_node(&mut self.tree, Some(id))
     }
 
-    fn tombol(&mut self, code: KeyCode, modifiers: Modifiers) -> Response {
-        let t = self.maju(20);
+    fn button(&mut self, code: KeyCode, modifiers: Modifiers) -> Response {
+        let t = self.forward(20);
         let e = KeyEvent::pressed(code, t).modifiers(modifiers);
         self.router.dispatch(&mut self.tree, &Event::Key(e))
     }
 
-    fn ketik(&mut self, teks: &str) {
-        for c in teks.chars() {
-            self.tombol(KeyCode::Character(c), Modifiers::NONE);
+    fn type_text(&mut self, text: &str) {
+        for c in text.chars() {
+            self.button(KeyCode::Character(c), Modifiers::NONE);
         }
     }
 
@@ -95,9 +95,9 @@ impl Uji {
 
     /// Press at `x` (local == global coordinates: the field sits at the tree's
     /// corner).
-    fn tekan(&mut self, x: f32) {
-        let y = self.ukuran().height / 2.0;
-        let t = self.maju(300);
+    fn press(&mut self, x: f32) {
+        let y = self.size().height / 2.0;
+        let t = self.forward(300);
         self.router.dispatch(
             &mut self.tree,
             &Event::Pointer(
@@ -107,17 +107,17 @@ impl Uji {
         );
     }
 
-    fn seret(&mut self, x: f32) {
-        let y = self.ukuran().height / 2.0;
-        let t = self.maju(16);
+    fn drag_by(&mut self, x: f32) {
+        let y = self.size().height / 2.0;
+        let t = self.forward(16);
         let mut e = PointerEvent::new(PointerPhase::Move, Point::new(x, y), t);
         e.buttons.insert(PointerButton::Primary);
         self.router.dispatch(&mut self.tree, &Event::Pointer(e));
     }
 
-    fn lepas(&mut self, x: f32) {
-        let y = self.ukuran().height / 2.0;
-        let t = self.maju(16);
+    fn release(&mut self, x: f32) {
+        let y = self.size().height / 2.0;
+        let t = self.forward(16);
         self.router.dispatch(
             &mut self.tree,
             &Event::Pointer(
@@ -127,18 +127,18 @@ impl Uji {
         );
     }
 
-    fn klik(&mut self, x: f32) {
-        self.tekan(x);
-        self.lepas(x);
+    fn click(&mut self, x: f32) {
+        self.press(x);
+        self.release(x);
     }
 
     /// Rapid-fire clicks **with no pause**: the router is what counts them as
     /// double/triple, using the framework's own thresholds — not a number
     /// written down here.
-    fn klik_beruntun(&mut self, x: f32, kali: u32) {
-        let y = self.ukuran().height / 2.0;
-        for _ in 0..kali {
-            let t = self.maju(60);
+    fn click_streak(&mut self, x: f32, times: u32) {
+        let y = self.size().height / 2.0;
+        for _ in 0..times {
+            let t = self.forward(60);
             for phase in [PointerPhase::Down, PointerPhase::Up] {
                 self.router.dispatch(
                     &mut self.tree,
@@ -169,8 +169,8 @@ impl Uji {
     }
 
     /// Re-layout the way the frame cycle does once something is marked dirty.
-    fn tata(&mut self) {
-        self.tree.layout(BoxConstraints::loose(RUANG));
+    fn lay_out(&mut self) {
+        self.tree.layout(BoxConstraints::loose(SPACE));
     }
 }
 
@@ -178,25 +178,25 @@ fn fonts() -> Fonts {
     Fonts::bundled_only()
 }
 
-fn tema() -> Theme {
+fn theme() -> Theme {
     Theme::cupertino(Appearance::Dark)
 }
 
 /// An `on_change` recorder: how many times it fired, and with what.
 #[derive(Default, Clone)]
-struct Catatan(Rc<RefCell<Vec<String>>>);
+struct Notes(Rc<RefCell<Vec<String>>>);
 
-impl Catatan {
-    fn rekam(&self) -> impl Fn(&str) + 'static {
-        let sisi = self.0.clone();
-        move |s: &str| sisi.borrow_mut().push(s.to_string())
+impl Notes {
+    fn record(&self) -> impl Fn(&str) + 'static {
+        let side = self.0.clone();
+        move |s: &str| side.borrow_mut().push(s.to_string())
     }
 
-    fn terakhir(&self) -> Option<String> {
+    fn last(&self) -> Option<String> {
         self.0.borrow().last().cloned()
     }
 
-    fn jumlah(&self) -> usize {
+    fn count(&self) -> usize {
         self.0.borrow().len()
     }
 }
@@ -206,18 +206,18 @@ impl Catatan {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn hit_target_minimal_44pt_walau_barisnya_pendek() {
+fn the_hit_target_is_at_least_44pt_even_when_the_line_is_short() {
     let f = fonts();
-    let t = tema();
-    let u = Uji::baru(text_field_in(&f, &t, ""));
-    let ukuran = u.ukuran();
+    let t = theme();
+    let u = Test::new(text_field_in(&f, &t, ""));
+    let size = u.size();
     assert!(
-        ukuran.height >= MIN_HIT_TARGET,
-        "hit target cuma {ukuran:?} (HIG minta {MIN_HIT_TARGET}pt)"
+        size.height >= MIN_HIT_TARGET,
+        "the hit target is only {size:?} (HIG asks for {MIN_HIT_TARGET}pt)"
     );
     assert_eq!(
-        ukuran.width, RUANG.width,
-        "kolom mengisi lebar yang tersedia"
+        size.width, SPACE.width,
+        "the field fills the available width"
     );
 }
 
@@ -225,34 +225,34 @@ fn hit_target_minimal_44pt_walau_barisnya_pendek() {
 /// the ring is how a keyboard user finds the field, and a field that is
 /// invisible both at rest and while focused is a bug, not a style.
 #[test]
-fn frameless_menghilangkan_bingkai_tapi_menyisakan_focus_ring() {
+fn frameless_removes_the_frame_but_keeps_the_focus_ring() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
 
     // Framed: the surface quad and the hairline border are both drawn.
-    let mut berbingkai = Uji::baru(text_field_in(&f, &t, "x"));
-    berbingkai.fokus();
-    crate::settle(&mut berbingkai.tree);
-    let s = berbingkai.scene();
-    let latar = s
+    let mut framed = Test::new(text_field_in(&f, &t, "x"));
+    framed.focus();
+    crate::settle(&mut framed.tree);
+    let s = framed.scene();
+    let background = s
         .commands()
         .iter()
         .any(|c| matches!(c, Command::Quad(q) if q.background == t.color.surface));
-    let bingkai = s.commands().iter().any(|c| {
+    let frame_box = s.commands().iter().any(|c| {
         matches!(c, Command::Quad(q) if q.border_width == t.space_of(silka_theme::SpaceToken::Px))
     });
-    assert!(latar, "kolom berbingkai harus menggambar latar");
-    assert!(bingkai, "kolom berbingkai harus menggambar bingkai");
+    assert!(background, "a framed field must draw a background");
+    assert!(frame_box, "a framed field must draw a frame");
 
     // Frameless: neither is drawn, at rest **or** focused.
-    let mut polos = Uji::baru(text_field_in(&f, &t, "x").frameless());
-    polos.fokus();
-    crate::settle(&mut polos.tree);
-    let s = polos.scene();
+    let mut plain = Test::new(text_field_in(&f, &t, "x").frameless());
+    plain.focus();
+    crate::settle(&mut plain.tree);
+    let s = plain.scene();
     assert!(
         !s.commands().iter().any(|c| matches!(c,
             Command::Quad(q) if q.background == t.color.surface)),
-        "kolom frameless tidak boleh menggambar latar"
+        "a frameless field must not draw a background"
     );
     // The only stroked quad left is the **focus ring** — wider than the 1pt
     // hairline border and coloured with the accent, not `border`. That is the
@@ -280,23 +280,23 @@ fn frameless_menghilangkan_bingkai_tapi_menyisakan_focus_ring() {
                 && (b.b - accent.b).abs() < 1e-4
                 && b.a > 0.0
         }),
-        "kolom frameless hanya boleh menggambar ring, bukan bingkai: {strokes:?}"
+        "a frameless field may only draw the ring, not a frame: {strokes:?}"
     );
     assert!(
         !strokes.is_empty(),
-        "kolom frameless fokus tetap harus menggambar ring"
+        "a focused frameless field must still draw the ring"
     );
 }
 
 #[test]
-fn dibacakan_screen_reader_sebagai_kolom_teks_berisi_nilainya() {
+fn a_screen_reader_announces_a_text_field_with_its_value() {
     let f = fonts();
-    let t = tema();
-    let u = Uji::baru(text_field_in(&f, &t, "Ubud").label("Kota"));
-    let pohon = u.tree.access_tree(None);
-    let e = pohon
-        .find_label("Kota")
-        .unwrap_or_else(|| panic!("{}", pohon.dump()));
+    let t = theme();
+    let u = Test::new(text_field_in(&f, &t, "Ubud").label("City"));
+    let tree = u.tree.access_tree(None);
+    let e = tree
+        .find_label("City")
+        .unwrap_or_else(|| panic!("{}", tree.dump()));
 
     assert_eq!(e.node.role, AccessRole::TextInput);
     assert_eq!(e.node.value.as_deref(), Some("Ubud"));
@@ -304,44 +304,44 @@ fn dibacakan_screen_reader_sebagai_kolom_teks_berisi_nilainya() {
     assert!(e.node.actions.contains(AccessActions::CLICK));
     assert!(
         e.node.actions.contains(AccessActions::SET_VALUE),
-        "dikte suara harus bisa mengisi kolom"
+        "voice dictation must be able to fill the field"
     );
     // The bounds come from the layout result, not from the widget.
-    assert_eq!(e.bounds.size, u.ukuran());
+    assert_eq!(e.bounds.size, u.size());
 }
 
 #[test]
-fn kolom_mati_dibacakan_tapi_tidak_bisa_dipakai() {
+fn a_disabled_field_is_announced_but_cannot_be_used() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "beku").label("Kunci").disabled(true));
-    let pohon = u.tree.access_tree(None);
-    let e = pohon.find_label("Kunci").expect("tetap dibacakan");
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "frozen").label("Key").disabled(true));
+    let tree = u.tree.access_tree(None);
+    let e = tree.find_label("Key").expect("is still announced");
     assert!(e.node.disabled);
     assert!(!e.node.actions.contains(AccessActions::FOCUS));
     assert!(!e.node.actions.contains(AccessActions::SET_VALUE));
 
     // Clicking grants no focus, and keystrokes go nowhere.
-    u.klik(20.0);
-    u.ketik("x");
-    assert_eq!(u.teks(), "beku");
+    u.click(20.0);
+    u.type_text("x");
+    assert_eq!(u.text(), "frozen");
     assert!(u.router.focus().focused().is_none());
 }
 
 #[test]
-fn placeholder_tampil_saat_kosong_lalu_menghilang_saat_diketik() {
+fn the_placeholder_shows_when_empty_and_disappears_on_typing() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "").placeholder("Cari…"));
-    assert!(u.kolom().shows_placeholder());
-    let kosong = u.glyph_count();
-    assert!(kosong > 0, "placeholder harus benar-benar tergambar");
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "").placeholder("Search…"));
+    assert!(u.column().shows_placeholder());
+    let empty = u.glyph_count();
+    assert!(empty > 0, "the placeholder must really be drawn");
 
-    u.fokus();
-    u.ketik("a");
-    u.tata();
-    assert!(!u.kolom().shows_placeholder());
-    assert_eq!(u.teks(), "a");
+    u.focus();
+    u.type_text("a");
+    u.lay_out();
+    assert!(!u.column().shows_placeholder());
+    assert_eq!(u.text(), "a");
 }
 
 // ---------------------------------------------------------------------------
@@ -349,117 +349,120 @@ fn placeholder_tampil_saat_kosong_lalu_menghilang_saat_diketik() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn mengetik_lewat_lapisan_input_mengisi_kolom_dan_melapor_sekali_per_huruf() {
+fn typing_through_the_input_layer_fills_the_field_one_report_per_letter() {
     let f = fonts();
-    let t = tema();
-    let catatan = Catatan::default();
-    let mut u = Uji::baru(text_field_in(&f, &t, "").on_change(catatan.rekam()));
-    u.fokus();
-    u.ketik("halo");
-    assert_eq!(u.teks(), "halo");
-    assert_eq!(catatan.jumlah(), 4);
-    assert_eq!(catatan.terakhir().as_deref(), Some("halo"));
+    let t = theme();
+    let notes = Notes::default();
+    let mut u = Test::new(text_field_in(&f, &t, "").on_change(notes.record()));
+    u.focus();
+    u.type_text("good");
+    assert_eq!(u.text(), "good");
+    assert_eq!(notes.count(), 4);
+    assert_eq!(notes.last().as_deref(), Some("good"));
 
     // Space is a named key, not a character — and it still produces text.
-    u.tombol(KeyCode::Named(NamedKey::Space), Modifiers::NONE);
-    assert_eq!(u.teks(), "halo ");
+    u.button(KeyCode::Named(NamedKey::Space), Modifiers::NONE);
+    assert_eq!(u.text(), "good ");
 }
 
 #[test]
-fn tanpa_fokus_ketikan_tidak_masuk_ke_mana_pun() {
+fn without_focus_typing_goes_nowhere() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, ""));
-    u.ketik("hantu");
-    assert_eq!(u.teks(), "");
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, ""));
+    u.type_text("ghost");
+    assert_eq!(u.text(), "");
 }
 
 #[test]
-fn backspace_menghapus_satu_grapheme_utuh_bukan_satu_byte() {
+fn backspace_deletes_a_whole_grapheme_not_one_byte() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, format!("a{KELUARGA}")));
-    u.fokus();
-    u.tombol(KeyCode::Named(NamedKey::Backspace), Modifiers::NONE);
-    assert_eq!(u.teks(), "a", "emoji ZWJ tidak boleh terbelah");
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, format!("a{FAMILY}")));
+    u.focus();
+    u.button(KeyCode::Named(NamedKey::Backspace), Modifiers::NONE);
+    assert_eq!(u.text(), "a", "a ZWJ emoji must not be split");
 }
 
 #[test]
-fn pintasan_pilih_semua_lalu_ketik_mengganti_seluruh_isi() {
+fn the_select_all_shortcut_then_typing_replaces_everything() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "lama"));
-    u.fokus();
-    u.tombol(KeyCode::Character('a'), Modifiers::COMMAND);
-    assert_eq!(u.kolom().selection().range(), 0..4);
-    u.ketik("baru");
-    assert_eq!(u.teks(), "baru");
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "old"));
+    u.focus();
+    u.button(KeyCode::Character('a'), Modifiers::COMMAND);
+    assert_eq!(u.column().selection().range(), 0..3);
+    u.type_text("new");
+    assert_eq!(u.text(), "new");
 }
 
 #[test]
-fn undo_dan_redo_lewat_pintasan() {
+fn undo_and_redo_through_shortcuts() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, ""));
-    u.fokus();
-    u.ketik("draf");
-    u.tombol(KeyCode::Character('z'), Modifiers::COMMAND);
-    assert_eq!(u.teks(), "", "satu kata yang diketik = satu langkah undo");
-    u.tombol(
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, ""));
+    u.focus();
+    u.type_text("draft");
+    u.button(KeyCode::Character('z'), Modifiers::COMMAND);
+    assert_eq!(u.text(), "", "one typed word = one undo step");
+    u.button(
         KeyCode::Character('z'),
         Modifiers::COMMAND | Modifiers::SHIFT,
     );
-    assert_eq!(u.teks(), "draf");
+    assert_eq!(u.text(), "draft");
 }
 
 #[test]
-fn enter_memanggil_on_submit_dengan_isi_kolom() {
+fn enter_calls_on_submit_with_the_field_content() {
     let f = fonts();
-    let t = tema();
-    let catatan = Catatan::default();
-    let mut u = Uji::baru(text_field_in(&f, &t, "kirim").on_submit(catatan.rekam()));
-    u.fokus();
-    u.tombol(KeyCode::Named(NamedKey::Enter), Modifiers::NONE);
-    assert_eq!(catatan.terakhir().as_deref(), Some("kirim"));
+    let t = theme();
+    let notes = Notes::default();
+    let mut u = Test::new(text_field_in(&f, &t, "send").on_submit(notes.record()));
+    u.focus();
+    u.button(KeyCode::Named(NamedKey::Enter), Modifiers::NONE);
+    assert_eq!(notes.last().as_deref(), Some("send"));
 }
 
 #[test]
-fn kolom_read_only_bisa_diseleksi_tapi_tidak_bisa_diubah() {
+fn a_read_only_field_can_be_selected_but_not_changed() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "tetap").read_only(true));
-    u.fokus();
-    u.ketik("x");
-    u.tombol(KeyCode::Named(NamedKey::Backspace), Modifiers::NONE);
-    assert_eq!(u.teks(), "tetap");
-    u.tombol(KeyCode::Character('a'), Modifiers::COMMAND);
-    assert_eq!(u.kolom().selection().range(), 0..5);
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "unchanged").read_only(true));
+    u.focus();
+    u.type_text("x");
+    u.button(KeyCode::Named(NamedKey::Backspace), Modifiers::NONE);
+    assert_eq!(u.text(), "unchanged");
+    u.button(KeyCode::Character('a'), Modifiers::COMMAND);
+    assert_eq!(u.column().selection().range(), 0..9);
 
-    let pohon = u.tree.access_tree(None);
-    let e = &pohon.entries()[pohon.entries().len() - 1];
+    let tree = u.tree.access_tree(None);
+    let e = &tree.entries()[tree.entries().len() - 1];
     assert!(!e.node.actions.contains(AccessActions::SET_VALUE));
 }
 
 #[test]
-fn tab_tidak_ditelan_kolom_teks() {
+fn tab_is_not_swallowed_by_the_text_field() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, ""));
-    u.fokus();
-    let r = u.tombol(KeyCode::Named(NamedKey::Tab), Modifiers::NONE);
-    assert_eq!(u.teks(), "", "Tab bukan karakter");
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, ""));
+    u.focus();
+    let r = u.button(KeyCode::Named(NamedKey::Tab), Modifiers::NONE);
+    assert_eq!(u.text(), "", "Tab is not a character");
     // The router is what uses it for focus navigation — and rightly so.
     assert!(r.handled);
 }
 
 #[test]
-fn escape_dibiarkan_menggelembung_ke_overlay() {
+fn escape_is_left_to_bubble_to_the_overlay() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "isi"));
-    u.fokus();
-    let r = u.tombol(KeyCode::Named(NamedKey::Escape), Modifiers::NONE);
-    assert!(!r.handled, "Esc milik dialog/popover, bukan kolom teks");
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "content"));
+    u.focus();
+    let r = u.button(KeyCode::Named(NamedKey::Escape), Modifiers::NONE);
+    assert!(
+        !r.handled,
+        "Esc belongs to the dialog/popover, not the text field"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -467,70 +470,70 @@ fn escape_dibiarkan_menggelembung_ke_overlay() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn klik_menaruh_caret_di_tempat_yang_diklik() {
+fn a_click_places_the_caret_where_it_was_clicked() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "satu dua tiga"));
-    u.fokus();
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "four two five"));
+    u.focus();
 
     // Clicking far to the right of the text = caret at the end.
-    u.klik(RUANG.width - 4.0);
-    assert_eq!(u.kolom().selection().range(), 13..13);
+    u.click(SPACE.width - 4.0);
+    assert_eq!(u.column().selection().range(), 13..13);
 
     // Clicking at the start of the text = caret at the beginning.
-    u.klik(1.0);
-    assert_eq!(u.kolom().selection().range(), 0..0);
-    assert!(u.kolom().selection().is_collapsed());
+    u.click(1.0);
+    assert_eq!(u.column().selection().range(), 0..0);
+    assert!(u.column().selection().is_collapsed());
 }
 
 #[test]
-fn klik_ganda_menyeleksi_kata_klik_tripel_seluruh_isi() {
+fn a_double_click_selects_a_word_and_a_triple_click_everything() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "satu dua tiga"));
-    u.fokus();
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "four two five"));
+    u.focus();
 
-    // A point in the **middle** of the word "dua" (indices 5..8): derived from
+    // A point in the **middle** of the word "two" (indices 5..8): derived from
     // two real caret positions, not from a guessed number.
-    u.klik(1.0);
-    let caret_x = |u: &mut Uji, n: usize| {
-        u.tombol(KeyCode::Named(NamedKey::Home), Modifiers::NONE);
+    u.click(1.0);
+    let caret_x = |u: &mut Test, n: usize| {
+        u.button(KeyCode::Named(NamedKey::Home), Modifiers::NONE);
         for _ in 0..n {
-            u.tombol(KeyCode::Named(NamedKey::ArrowRight), Modifiers::NONE);
+            u.button(KeyCode::Named(NamedKey::ArrowRight), Modifiers::NONE);
         }
-        u.kolom().caret_rect().origin.x
+        u.column().caret_rect().origin.x
     };
     let x = (caret_x(&mut u, 5) + caret_x(&mut u, 8)) / 2.0;
 
-    u.klik_beruntun(x, 2);
+    u.click_streak(x, 2);
     assert_eq!(
-        u.kolom().selection().range(),
+        u.column().selection().range(),
         5..8,
-        "klik ganda = satu kata"
+        "double click = one word"
     );
 
-    u.klik_beruntun(x, 3);
+    u.click_streak(x, 3);
     assert_eq!(
-        u.kolom().selection().range(),
+        u.column().selection().range(),
         0..13,
-        "klik tripel = semuanya"
+        "triple click = everything"
     );
 }
 
 #[test]
-fn seret_menyeleksi_rentang_dan_kotak_sorotnya_digambar() {
+fn a_drag_selects_a_range_and_its_highlight_box_is_drawn() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "satu dua tiga"));
-    u.fokus();
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "four two five"));
+    u.focus();
 
-    u.tekan(1.0);
-    u.seret(60.0);
-    let seleksi = u.kolom().selection();
-    assert!(!seleksi.is_collapsed(), "menyeret harus menyeleksi");
-    assert_eq!(seleksi.anchor, 0);
-    assert!(!u.kolom().selection_rects().is_empty());
-    u.lepas(60.0);
+    u.press(1.0);
+    u.drag_by(60.0);
+    let selection = u.column().selection();
+    assert!(!selection.is_collapsed(), "dragging must select");
+    assert_eq!(selection.anchor, 0);
+    assert!(!u.column().selection_rects().is_empty());
+    u.release(60.0);
     // The highlight fades along with the focus transition; the transition is
     // settled first so what gets compared is the token color, not a color
     // caught mid-animation.
@@ -538,7 +541,7 @@ fn seret_menyeleksi_rentang_dan_kotak_sorotnya_digambar() {
 
     // The highlight really does reach the draw commands, underneath the text.
     let scene = u.scene();
-    let kuas: Vec<_> = scene
+    let brush: Vec<_> = scene
         .commands()
         .iter()
         .filter_map(|c| match c {
@@ -546,76 +549,80 @@ fn seret_menyeleksi_rentang_dan_kotak_sorotnya_digambar() {
             _ => None,
         })
         .collect();
-    assert!(!kuas.is_empty(), "kotak seleksi tidak digambar");
-    assert!(kuas[0].size.width > 0.0);
+    assert!(!brush.is_empty(), "the selection box is not drawn");
+    assert!(brush[0].size.width > 0.0);
 }
 
 #[test]
-fn shift_klik_memperluas_seleksi_dari_caret_yang_ada() {
+fn shift_click_extends_the_selection_from_the_existing_caret() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "satu dua"));
-    u.fokus();
-    u.klik(1.0);
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "four two"));
+    u.focus();
+    u.click(1.0);
 
-    let y = u.ukuran().height / 2.0;
-    let t_klik = u.maju(300);
+    let y = u.size().height / 2.0;
+    let t_click = u.forward(300);
     u.router.dispatch(
         &mut u.tree,
         &Event::Pointer(
-            PointerEvent::new(PointerPhase::Down, Point::new(RUANG.width - 4.0, y), t_klik)
-                .button(PointerButton::Primary)
-                .modifiers(Modifiers::SHIFT),
+            PointerEvent::new(
+                PointerPhase::Down,
+                Point::new(SPACE.width - 4.0, y),
+                t_click,
+            )
+            .button(PointerButton::Primary)
+            .modifiers(Modifiers::SHIFT),
         ),
     );
-    assert_eq!(u.kolom().selection().range(), 0..8);
+    assert_eq!(u.column().selection().range(), 0..8);
 }
 
 #[test]
-fn caret_hanya_digambar_saat_kolom_terfokus() {
+fn the_caret_is_drawn_only_while_the_field_is_focused() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "isi"));
-    let caret = |u: &mut Uji| -> usize {
-        let kotak = u.kolom().caret_rect();
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "content"));
+    let caret = |u: &mut Test| -> usize {
+        let bounds = u.column().caret_rect();
         u.scene()
             .commands()
             .iter()
-            .filter(|c| matches!(c, Command::Quad(q) if q.rect == kotak))
+            .filter(|c| matches!(c, Command::Quad(q) if q.rect == bounds))
             .count()
     };
-    assert_eq!(caret(&mut u), 0, "kolom diam tidak punya caret");
-    u.fokus();
+    assert_eq!(caret(&mut u), 0, "an idle field has no caret");
+    u.focus();
     assert_eq!(caret(&mut u), 1);
 }
 
 #[test]
-fn caret_selalu_terlihat_walau_isinya_lebih_panjang_dari_kolom() {
+fn the_caret_stays_visible_when_content_is_longer_than_the_field() {
     let f = fonts();
-    let t = tema();
-    let panjang = "kalimat yang jauh lebih panjang daripada lebar kolomnya sendiri, sungguh";
-    let mut u = Uji::baru(text_field_in(&f, &t, panjang));
-    u.fokus();
+    let t = theme();
+    let length = "a sentence that is very much longer than the width of its own field, truly";
+    let mut u = Test::new(text_field_in(&f, &t, length));
+    u.focus();
     // Caret to the far right: the contents must scroll, not the caret vanish.
-    u.tombol(KeyCode::Named(NamedKey::End), Modifiers::NONE);
-    let kotak = u.kolom().caret_rect();
-    assert!(u.kolom().scroll() > 0.0, "isi harus tergulir");
+    u.button(KeyCode::Named(NamedKey::End), Modifiers::NONE);
+    let bounds = u.column().caret_rect();
+    assert!(u.column().scroll() > 0.0, "the content must be scrolled");
     assert!(
-        kotak.min_x() >= 0.0 && kotak.max_x() <= u.ukuran().width,
-        "caret keluar kolom: {kotak:?}"
+        bounds.min_x() >= 0.0 && bounds.max_x() <= u.size().width,
+        "the caret is outside the field: {bounds:?}"
     );
 
     // Back to the start: the scroll comes home, the caret sits at the front.
-    u.tombol(KeyCode::Named(NamedKey::Home), Modifiers::NONE);
-    assert_eq!(u.kolom().scroll(), 0.0);
+    u.button(KeyCode::Named(NamedKey::Home), Modifiers::NONE);
+    assert_eq!(u.column().scroll(), 0.0);
 }
 
 #[test]
-fn glyph_dipotong_di_tepi_kolom_bukan_menabrak_border() {
+fn glyphs_are_clipped_at_the_field_edge_instead_of_hitting_the_border() {
     let f = fonts();
-    let t = tema();
-    let panjang = "kalimat yang jauh lebih panjang daripada lebar kolomnya sendiri, sungguh";
-    let mut u = Uji::baru(text_field_in(&f, &t, panjang));
+    let t = theme();
+    let length = "a sentence that is very much longer than the width of its own field, truly";
+    let mut u = Test::new(text_field_in(&f, &t, length));
     let scene = u.scene();
     let run = scene
         .commands()
@@ -624,11 +631,11 @@ fn glyph_dipotong_di_tepi_kolom_bukan_menabrak_border() {
             Command::GlyphRun(r) => Some(r.clone()),
             _ => None,
         })
-        .expect("teks tergambar");
-    let clip = run.clip.expect("run kolom teks selalu dipotong");
+        .expect("the text is drawn");
+    let clip = run.clip.expect("a text field run is always clipped");
     assert!(
-        clip.size.width < RUANG.width,
-        "clip = kotak isi, bukan kotak node"
+        clip.size.width < SPACE.width,
+        "clip = the content box, not the node box"
     );
     assert!(clip.min_x() > 0.0);
 }
@@ -638,115 +645,121 @@ fn glyph_dipotong_di_tepi_kolom_bukan_menabrak_border() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn preedit_dirender_inline_tapi_tidak_pernah_dilaporkan_ke_aplikasi() {
+fn the_preedit_is_rendered_inline_but_never_reported_to_the_app() {
     let f = fonts();
-    let t = tema();
-    let catatan = Catatan::default();
-    let mut u = Uji::baru(text_field_in(&f, &t, "ha").on_change(catatan.rekam()));
-    u.fokus();
-    u.tombol(KeyCode::Named(NamedKey::End), Modifiers::NONE);
-    let sebelum = u.glyph_count();
+    let t = theme();
+    let notes = Notes::default();
+    let mut u = Test::new(text_field_in(&f, &t, "ha").on_change(notes.record()));
+    u.focus();
+    u.button(KeyCode::Named(NamedKey::End), Modifiers::NONE);
+    let before = u.glyph_count();
 
     u.ime(ImeEvent::Enabled);
     u.ime(ImeEvent::Preedit {
         text: "ni".into(),
         cursor: Some((2, 2)),
     });
-    u.tata();
+    u.lay_out();
 
-    assert!(u.kolom().is_composing());
-    assert_eq!(u.teks(), "ha", "preedit belum jadi isi kolom");
+    assert!(u.column().is_composing());
+    assert_eq!(u.text(), "ha", "the preedit is not field content yet");
     assert_eq!(
-        catatan.jumlah(),
+        notes.count(),
         0,
-        "aplikasi tidak boleh melihat huruf setengah jadi"
+        "the app must not see half-finished letters"
     );
-    assert!(u.glyph_count() > sebelum, "preedit harus terlihat inline");
     assert!(
-        !u.kolom().preedit_rects().is_empty(),
-        "preedit wajib bergaris bawah (§3.8)"
+        u.glyph_count() > before,
+        "the preedit must be visible inline"
+    );
+    assert!(
+        !u.column().preedit_rects().is_empty(),
+        "the preedit must be underlined (§3.8)"
     );
 
     // Commit turns it into real contents, reported exactly once.
     u.ime(ImeEvent::Commit("に".into()));
-    u.tata();
-    assert!(!u.kolom().is_composing());
+    u.lay_out();
+    assert!(!u.column().is_composing());
     assert_eq!(
-        u.teks(),
+        u.text(),
         "haに",
-        "commit membuang preedit, bukan menempelinya"
+        "a commit discards the preedit, it does not append to it"
     );
-    assert_eq!(catatan.terakhir().as_deref(), Some("haに"));
-    assert!(u.kolom().preedit_rects().is_empty());
+    assert_eq!(notes.last().as_deref(), Some("haに"));
+    assert!(u.column().preedit_rects().is_empty());
 }
 
 #[test]
-fn selama_komposisi_jalur_tombol_normal_ditahan() {
+fn the_normal_key_path_is_held_back_during_composition() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, ""));
-    u.fokus();
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, ""));
+    u.focus();
     u.ime(ImeEvent::Preedit {
         text: "ni".into(),
         cursor: None,
     });
 
     // Letters and arrows arriving mid-composition belong to the IME, not us.
-    u.ketik("x");
-    u.tombol(KeyCode::Named(NamedKey::Backspace), Modifiers::NONE);
-    assert_eq!(u.teks(), "");
-    assert!(u.kolom().is_composing());
+    u.type_text("x");
+    u.button(KeyCode::Named(NamedKey::Backspace), Modifiers::NONE);
+    assert_eq!(u.text(), "");
+    assert!(u.column().is_composing());
 }
 
 #[test]
-fn komposisi_dibatalkan_saat_ime_dimatikan_atau_fokus_pergi() {
+fn composition_is_cancelled_when_the_ime_is_disabled_or_focus_leaves() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "x"));
-    u.fokus();
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "x"));
+    u.focus();
     u.ime(ImeEvent::Preedit {
         text: "ni".into(),
         cursor: None,
     });
     u.ime(ImeEvent::Disabled);
-    assert!(!u.kolom().is_composing());
+    assert!(!u.column().is_composing());
 
     u.ime(ImeEvent::Preedit {
         text: "ni".into(),
         cursor: None,
     });
     u.router.focus_node(&mut u.tree, None);
-    assert!(!u.kolom().is_composing(), "komposisi menggantung dibuang");
-    assert_eq!(u.teks(), "x");
+    assert!(
+        !u.column().is_composing(),
+        "a dangling composition is discarded"
+    );
+    assert_eq!(u.text(), "x");
 }
 
 #[test]
-fn area_kandidat_ime_mengikuti_caret() {
+fn the_ime_candidate_area_follows_the_caret() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "halo dunia"));
-    let r = u.fokus();
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "good earth"));
+    let r = u.focus();
     let area = match r.ime {
         Some(ImeRequest::Enable { area }) => area,
-        lain => panic!("fokus harus menyalakan IME, bukan {lain:?}"),
+        other => panic!("focus must turn on the IME, not {other:?}"),
     };
     assert_eq!(
         area,
-        u.kolom().caret_rect(),
-        "kolom di pojok = lokal == global"
+        u.column().caret_rect(),
+        "a field in the corner = local == global"
     );
 
     // Caret moves → its area moves with it. An area that does **not** change
     // produces no request at all, so the caret is moved to the front first: the
     // shell is never woken for news it already has.
-    u.klik(1.0);
-    let area = u.kolom().caret_rect();
-    let r = u.tombol(KeyCode::Named(NamedKey::End), Modifiers::NONE);
-    let baru = match r.ime {
+    u.click(1.0);
+    let area = u.column().caret_rect();
+    let r = u.button(KeyCode::Named(NamedKey::End), Modifiers::NONE);
+    let new = match r.ime {
         Some(ImeRequest::Enable { area }) | Some(ImeRequest::Update { area }) => area,
-        lain => panic!("caret pindah harus memperbarui area IME, bukan {lain:?}"),
+        other => panic!("a moved caret must update the IME area, not {other:?}"),
     };
-    assert!(baru.min_x() > area.min_x());
+    assert!(new.min_x() > area.min_x());
 
     // Losing focus switches the IME off.
     let r = u.router.focus_node(&mut u.tree, None);
@@ -758,31 +771,31 @@ fn area_kandidat_ime_mengikuti_caret() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn warna_dan_bentuk_sudut_selalu_datang_dari_token_di_kedua_preset() {
+fn colors_and_corner_shape_always_come_from_tokens_in_both_presets() {
     let f = fonts();
     for preset in [Preset::Cupertino, Preset::Tailwind] {
         for appearance in [Appearance::Light, Appearance::Dark] {
             let t = Theme::new(preset, appearance);
-            let mut u = Uji::baru(text_field_in(&f, &t, "Nilai").placeholder("kosong"));
+            let mut u = Test::new(text_field_in(&f, &t, "Value").placeholder("empty"));
             let scene = u.scene();
 
-            let latar = scene
+            let background = scene
                 .commands()
                 .iter()
                 .find_map(|c| match c {
                     Command::Quad(q) => Some(q.clone()),
                     _ => None,
                 })
-                .expect("latar kolom");
-            assert_eq!(latar.background, t.color.surface);
-            assert_eq!(latar.border_color, t.color.border);
-            assert!(latar.border_width > 0.0);
+                .expect("field background");
+            assert_eq!(background.background, t.color.surface);
+            assert_eq!(background.border_color, t.color.border);
+            assert!(background.border_width > 0.0);
             assert_eq!(
-                latar.corners.style, t.radius.style,
-                "squircle di Cupertino, arc di Tailwind — parameter, bukan konstanta"
+                background.corners.style, t.radius.style,
+                "squircle in Cupertino, arc in Tailwind — a parameter, not a constant"
             );
 
-            let warna: Vec<_> = scene
+            let color: Vec<_> = scene
                 .commands()
                 .iter()
                 .filter_map(|c| match c {
@@ -790,18 +803,18 @@ fn warna_dan_bentuk_sudut_selalu_datang_dari_token_di_kedua_preset() {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(warna, vec![t.color.label]);
+            assert_eq!(color, vec![t.color.label]);
         }
     }
 }
 
 #[test]
-fn placeholder_memakai_warna_label_tersier_bukan_warna_teks() {
+fn the_placeholder_uses_the_tertiary_label_color_not_the_text_color() {
     let f = fonts();
     let t = Theme::tailwind(Appearance::Light);
-    let mut u = Uji::baru(text_field_in(&f, &t, "").placeholder("Cari…"));
+    let mut u = Test::new(text_field_in(&f, &t, "").placeholder("Search…"));
     let scene = u.scene();
-    let warna: Vec<_> = scene
+    let color: Vec<_> = scene
         .commands()
         .iter()
         .filter_map(|c| match c {
@@ -809,19 +822,19 @@ fn placeholder_memakai_warna_label_tersier_bukan_warna_teks() {
             _ => None,
         })
         .collect();
-    assert_eq!(warna, vec![t.color.tertiary_label]);
+    assert_eq!(color, vec![t.color.tertiary_label]);
     assert_ne!(t.color.tertiary_label, t.color.label);
 }
 
 #[test]
-fn dark_mode_mengganti_seluruh_warna_tanpa_menyentuh_geometri() {
+fn dark_mode_replaces_every_color_without_touching_geometry() {
     let f = fonts();
-    let terang = Theme::cupertino(Appearance::Light);
-    let gelap = Theme::cupertino(Appearance::Dark);
+    let light = Theme::cupertino(Appearance::Light);
+    let dark = Theme::cupertino(Appearance::Dark);
 
-    let ambil = |t: &Theme| {
-        let mut u = Uji::baru(text_field_in(&f, t, "Nilai"));
-        let ukuran = u.ukuran();
+    let take = |t: &Theme| {
+        let mut u = Test::new(text_field_in(&f, t, "Value"));
+        let size = u.size();
         let q = u
             .scene()
             .commands()
@@ -830,14 +843,14 @@ fn dark_mode_mengganti_seluruh_warna_tanpa_menyentuh_geometri() {
                 Command::Quad(q) => Some(q.clone()),
                 _ => None,
             })
-            .expect("latar");
-        (ukuran, q.background, q.corners)
+            .expect("background");
+        (size, q.background, q.corners)
     };
-    let (uk_t, bg_t, sudut_t) = ambil(&terang);
-    let (uk_g, bg_g, sudut_g) = ambil(&gelap);
+    let (uk_t, bg_t, t_corner) = take(&light);
+    let (uk_g, bg_g, g_corner) = take(&dark);
     assert_ne!(bg_t, bg_g);
     assert_eq!(uk_t, uk_g);
-    assert_eq!(sudut_t, sudut_g);
+    assert_eq!(t_corner, g_corner);
 }
 
 // ---------------------------------------------------------------------------
@@ -845,43 +858,46 @@ fn dark_mode_mengganti_seluruh_warna_tanpa_menyentuh_geometri() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cincin_fokus_tumbuh_lewat_spring_bukan_melompat() {
+fn the_focus_ring_grows_on_a_spring_instead_of_jumping() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "isi"));
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "content"));
     let tick = Tick::manual(Duration::from_millis(16), Motion::Full);
 
     // A field at rest asks for not a single frame.
     assert_eq!(crate::advance(&mut u.tree, &tick), Dirty::NONE);
 
-    u.fokus();
-    assert!(crate::is_animating(&u.tree), "fokus harus memulai transisi");
+    u.focus();
+    assert!(
+        crate::is_animating(&u.tree),
+        "focus must start a transition"
+    );
 
     let mut frame = 0;
-    let mut sebelumnya = 0.0f32;
+    let mut previous = 0.0f32;
     while crate::advance(&mut u.tree, &tick).contains(Dirty::ANIMATION) {
-        let cincin = tebal_cincin(&mut u, t.color.focus_ring);
-        assert!(cincin >= sebelumnya - 1e-3, "cincin mundur: {cincin}");
-        sebelumnya = cincin;
+        let ring = ring_thickness(&mut u, t.color.focus_ring);
+        assert!(ring >= previous - 1e-3, "the ring went backwards: {ring}");
+        previous = ring;
         frame += 1;
-        assert!(frame < 600, "spring tidak pernah berhenti");
+        assert!(frame < 600, "the spring never stops");
     }
     assert!(
         frame > 1,
-        "transisi selesai dalam satu frame = itu lompatan"
+        "the transition finished in one frame = that is a jump"
     );
     // Once settled, the GPU is allowed back to sleep.
     assert_eq!(crate::advance(&mut u.tree, &tick), Dirty::NONE);
-    assert!(tebal_cincin(&mut u, t.color.focus_ring) > 0.0);
+    assert!(ring_thickness(&mut u, t.color.focus_ring) > 0.0);
 }
 
 /// The focus-ring thickness actually drawn this frame.
-fn tebal_cincin(u: &mut Uji, warna: silka_paint::Color) -> f32 {
+fn ring_thickness(u: &mut Test, color: silka_paint::Color) -> f32 {
     u.scene()
         .commands()
         .iter()
         .filter_map(|c| match c {
-            Command::Quad(q) if q.border_color.r == warna.r && q.border_color.a > 0.0 => {
+            Command::Quad(q) if q.border_color.r == color.r && q.border_color.a > 0.0 => {
                 Some(q.border_width)
             }
             _ => None,
@@ -890,11 +906,11 @@ fn tebal_cincin(u: &mut Uji, warna: silka_paint::Color) -> f32 {
 }
 
 #[test]
-fn reduced_motion_tetap_menjelaskan_tapi_tanpa_pantulan() {
+fn reduced_motion_still_explains_but_without_bounce() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "isi"));
-    u.fokus();
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "content"));
+    u.focus();
 
     let tick = Tick::manual(Duration::from_millis(16), Motion::Reduced);
     let mut frame = 0;
@@ -905,15 +921,15 @@ fn reduced_motion_tetap_menjelaskan_tapi_tanpa_pantulan() {
     // The motion still happens (focus is information, not decoration), and it
     // ends up in the same place full motion would.
     assert!(frame > 0);
-    assert!(tebal_cincin(&mut u, t.color.focus_ring) > 0.0);
+    assert!(ring_thickness(&mut u, t.color.focus_ring) > 0.0);
 }
 
 #[test]
-fn settle_menyelesaikan_semuanya_seketika() {
+fn settle_finishes_everything_immediately() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "isi"));
-    u.fokus();
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "content"));
+    u.focus();
     assert!(crate::is_animating(&u.tree));
     crate::settle(&mut u.tree);
     assert!(!crate::is_animating(&u.tree));
@@ -924,94 +940,94 @@ fn settle_menyelesaikan_semuanya_seketika() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn rebuild_dengan_nilai_props_yang_sama_tidak_melempar_caret() {
+fn a_rebuild_with_the_same_props_value_does_not_throw_the_caret() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "halo"));
-    u.fokus();
-    u.klik(1.0);
-    assert_eq!(u.kolom().selection().range(), 0..0);
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "good"));
+    u.focus();
+    u.click(1.0);
+    assert_eq!(u.column().selection().range(), 0..0);
 
     // A rebuild caused by some other signal: the props are identical, so the
     // field's contents and caret must not be touched at all (the "controlled
     // component" bug).
     let stat = reconcile(
         &mut u.tree,
-        text_field_in(&f, &t, "halo").placeholder("beda"),
+        text_field_in(&f, &t, "good").placeholder("different"),
     );
-    assert_eq!(stat.created, 0, "node yang sama, hanya props-nya berganti");
-    assert_eq!(u.kolom().selection().range(), 0..0);
-    assert_eq!(u.teks(), "halo");
+    assert_eq!(stat.created, 0, "the same node, only its props change");
+    assert_eq!(u.column().selection().range(), 0..0);
+    assert_eq!(u.text(), "good");
 }
 
 #[test]
-fn nilai_baru_dari_aplikasi_benar_benar_mengganti_isi() {
+fn a_new_value_from_the_app_really_replaces_the_content() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, "lama"));
-    reconcile(&mut u.tree, text_field_in(&f, &t, "baru"));
-    u.tata();
-    assert_eq!(u.teks(), "baru");
-    assert_eq!(u.kolom().selection().range(), 4..4);
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, "old"));
+    reconcile(&mut u.tree, text_field_in(&f, &t, "new"));
+    u.lay_out();
+    assert_eq!(u.text(), "new");
+    assert_eq!(u.column().selection().range(), 3..3);
 }
 
 #[test]
-fn mengetik_lalu_rebuild_dengan_nilai_lama_dari_props_tidak_membatalkan_ketikan() {
+fn a_rebuild_with_the_old_props_value_does_not_undo_typing() {
     let f = fonts();
-    let t = tema();
-    let mut u = Uji::baru(text_field_in(&f, &t, ""));
-    u.fokus();
-    u.ketik("kete");
+    let t = theme();
+    let mut u = Test::new(text_field_in(&f, &t, ""));
+    u.focus();
+    u.type_text("typed");
     // An app that does **not** wire up `on_change` still gets a typable field:
     // props that never change never overwrite the contents.
     reconcile(&mut u.tree, text_field_in(&f, &t, ""));
-    assert_eq!(u.teks(), "kete");
+    assert_eq!(u.text(), "typed");
 }
 
 #[test]
-fn nilai_yang_dikirim_balik_lewat_on_change_tidak_menggerakkan_caret() {
+fn a_value_sent_back_through_on_change_does_not_move_the_caret() {
     let f = fonts();
-    let t = tema();
-    let nilai = Rc::new(RefCell::new(String::new()));
-    let tulis = {
-        let n = nilai.clone();
+    let t = theme();
+    let value = Rc::new(RefCell::new(String::new()));
+    let write = {
+        let n = value.clone();
         move |s: &str| *n.borrow_mut() = s.to_string()
     };
-    let mut u = Uji::baru(text_field_in(&f, &t, "").on_change(tulis));
-    u.fokus();
-    u.ketik("ab");
+    let mut u = Test::new(text_field_in(&f, &t, "").on_change(write));
+    u.focus();
+    u.type_text("ab");
     // The full round trip: the signal changes → rebuild with the new value.
-    let isi = nilai.borrow().clone();
-    reconcile(&mut u.tree, text_field_in(&f, &t, isi.clone()));
-    u.tata();
-    assert_eq!(isi, "ab");
-    assert_eq!(u.teks(), "ab");
+    let content = value.borrow().clone();
+    reconcile(&mut u.tree, text_field_in(&f, &t, content.clone()));
+    u.lay_out();
+    assert_eq!(content, "ab");
+    assert_eq!(u.text(), "ab");
     assert_eq!(
-        u.kolom().selection().range(),
+        u.column().selection().range(),
         2..2,
-        "caret harus tetap di ujung ketikan"
+        "the caret must stay at the end of the typed text"
     );
 
     // And typing again continues from there instead of starting over.
-    u.ketik("c");
-    assert_eq!(u.teks(), "abc");
+    u.type_text("c");
+    assert_eq!(u.text(), "abc");
 }
 
 #[test]
-fn kotak_seleksi_dan_caret_ikut_bergeser_saat_isi_tergulir() {
+fn selection_boxes_and_caret_shift_along_with_scrolled_content() {
     let f = fonts();
-    let t = tema();
-    let panjang = "kalimat yang jauh lebih panjang daripada lebar kolomnya sendiri, sungguh";
-    let mut u = Uji::baru(text_field_in(&f, &t, panjang));
-    u.fokus();
-    u.tombol(KeyCode::Named(NamedKey::End), Modifiers::NONE);
-    u.tombol(KeyCode::Character('a'), Modifiers::COMMAND);
+    let t = theme();
+    let length = "a sentence that is very much longer than the width of its own field, truly";
+    let mut u = Test::new(text_field_in(&f, &t, length));
+    u.focus();
+    u.button(KeyCode::Named(NamedKey::End), Modifiers::NONE);
+    u.button(KeyCode::Character('a'), Modifiers::COMMAND);
 
-    let isi = Rect::new(0.0, 0.0, u.ukuran().width, u.ukuran().height);
-    for r in u.kolom().selection_rects() {
+    let content = Rect::new(0.0, 0.0, u.size().width, u.size().height);
+    for r in u.column().selection_rects() {
         assert!(
-            r.min_x() >= isi.min_x() - 0.5 && r.max_x() <= isi.max_x() + 0.5,
-            "sorotan bocor keluar kolom: {r:?}"
+            r.min_x() >= content.min_x() - 0.5 && r.max_x() <= content.max_x() + 0.5,
+            "the highlight leaks out of the field: {r:?}"
         );
     }
 }
@@ -1021,53 +1037,53 @@ fn kotak_seleksi_dan_caret_ikut_bergeser_saat_isi_tergulir() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn dikte_suara_mengisi_kolom_lewat_aksi_set_value() {
+fn voice_dictation_fills_the_field_through_the_set_value_action() {
     use silka_core::access::{AccessAction, AccessActionRequest};
 
     let f = fonts();
-    let t = tema();
-    let catatan = Catatan::default();
-    let mut u = Uji::baru(
+    let t = theme();
+    let notes = Notes::default();
+    let mut u = Test::new(
         text_field_in(&f, &t, "")
-            .label("Kota")
-            .on_change(catatan.rekam()),
+            .label("City")
+            .on_change(notes.record()),
     );
-    let permintaan = AccessActionRequest {
+    let request = AccessActionRequest {
         target: u.id,
         action: AccessAction::SetValue,
         value: Some("Ubud".into()),
     };
-    assert!(apply_access_action(&mut u.tree, &permintaan));
-    u.tata();
-    assert_eq!(u.teks(), "Ubud");
+    assert!(apply_access_action(&mut u.tree, &request));
+    u.lay_out();
+    assert_eq!(u.text(), "Ubud");
     assert_eq!(
-        catatan.terakhir().as_deref(),
+        notes.last().as_deref(),
         Some("Ubud"),
-        "dikte suara adalah pengguna yang mengetik: aplikasi wajib diberi tahu"
+        "voice dictation is the user typing: the app must be told"
     );
     // The same value produces no second notification.
-    assert!(!apply_access_action(&mut u.tree, &permintaan));
-    assert_eq!(catatan.jumlah(), 1);
+    assert!(!apply_access_action(&mut u.tree, &request));
+    assert_eq!(notes.count(), 1);
 }
 
 #[test]
-fn kolom_mati_dan_read_only_menolak_set_value() {
+fn disabled_and_read_only_fields_reject_set_value() {
     use silka_core::access::{AccessAction, AccessActionRequest};
 
     let f = fonts();
-    let t = tema();
+    let t = theme();
     for view in [
-        text_field_in(&f, &t, "tetap").disabled(true),
-        text_field_in(&f, &t, "tetap").read_only(true),
+        text_field_in(&f, &t, "unchanged").disabled(true),
+        text_field_in(&f, &t, "unchanged").read_only(true),
     ] {
-        let mut u = Uji::baru(view);
-        let permintaan = AccessActionRequest {
+        let mut u = Test::new(view);
+        let request = AccessActionRequest {
             target: u.id,
             action: AccessAction::SetValue,
-            value: Some("ganti".into()),
+            value: Some("replace".into()),
         };
-        assert!(!apply_access_action(&mut u.tree, &permintaan));
-        assert_eq!(u.teks(), "tetap");
+        assert!(!apply_access_action(&mut u.tree, &request));
+        assert_eq!(u.text(), "unchanged");
     }
 }
 
@@ -1076,26 +1092,26 @@ fn kolom_mati_dan_read_only_menolak_set_value() {
 // ---------------------------------------------------------------------------
 
 /// One field, laid out in the given reading direction.
-fn kolom_arah(arah: silka_core::tree::TextDirection, isi: &str) -> Uji {
+fn directed_column(direction: silka_core::tree::TextDirection, content: &str) -> Test {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, text_field_in(&f, &t, isi).label("Kota"));
-    tree.set_direction(arah);
-    tree.layout(BoxConstraints::loose(RUANG));
-    let id = first(&tree).expect("kolom teks harus ada di pohon");
-    Uji {
+    reconcile(&mut tree, text_field_in(&f, &t, content).label("City"));
+    tree.set_direction(direction);
+    tree.layout(BoxConstraints::loose(SPACE));
+    let id = first(&tree).expect("the text field must be in the tree");
+    Test {
         tree,
         router: InputRouter::new(),
         id,
-        jam: Duration::ZERO,
+        clock: Duration::ZERO,
     }
 }
 
 /// The leftmost glyph edge of the run — the run has no origin of its own, so
 /// the geometry is read where it actually ends up.
-fn awal_run(u: &Uji) -> f32 {
-    u.kolom()
+fn run_start(u: &Test) -> f32 {
+    u.column()
         .run
         .glyphs
         .iter()
@@ -1104,46 +1120,46 @@ fn awal_run(u: &Uji) -> f32 {
 }
 
 #[test]
-fn teks_pendek_menempel_tepi_awal_baca() {
+fn short_text_sticks_to_the_leading_edge() {
     use silka_core::tree::TextDirection;
 
-    let ltr = kolom_arah(TextDirection::Ltr, "Ubud");
-    let rtl = kolom_arah(TextDirection::Rtl, "Ubud");
+    let ltr = directed_column(TextDirection::Ltr, "Ubud");
+    let rtl = directed_column(TextDirection::Rtl, "Ubud");
 
-    let x_ltr = awal_run(&ltr);
-    let x_rtl = awal_run(&rtl);
+    let x_ltr = run_start(&ltr);
+    let x_rtl = run_start(&rtl);
     assert!(
         x_ltr.is_finite() && x_rtl.is_finite(),
-        "mesin bundled harus menghasilkan glyph untuk \"Ubud\""
+        "the bundled engine must produce glyphs for \"Ubud\""
     );
     assert!(
         x_rtl > x_ltr,
-        "teks yang lebih sempit dari kolomnya harus menempel ke kanan di RTL: ltr={x_ltr} rtl={x_rtl}"
+        "text narrower than its field must stick to the right in RTL: ltr={x_ltr} rtl={x_rtl}"
     );
 }
 
 #[test]
-fn caret_ikut_pindah_bersama_teksnya_di_rtl() {
+fn the_caret_moves_with_its_text_in_rtl() {
     use silka_core::tree::TextDirection;
 
-    let ltr = kolom_arah(TextDirection::Ltr, "Ubud");
-    let rtl = kolom_arah(TextDirection::Rtl, "Ubud");
+    let ltr = directed_column(TextDirection::Ltr, "Ubud");
+    let rtl = directed_column(TextDirection::Rtl, "Ubud");
     assert!(
-        rtl.kolom().caret.origin.x > ltr.kolom().caret.origin.x,
-        "caret dihitung dari asal teks yang sama, jadi harus ikut pindah"
+        rtl.column().caret.origin.x > ltr.column().caret.origin.x,
+        "the caret is computed from the same text origin, so it must move along"
     );
 }
 
 #[test]
-fn teks_yang_meluap_tidak_terpengaruh_arah() {
+fn overflowing_text_is_unaffected_by_direction() {
     use silka_core::tree::TextDirection;
 
     // No slack left in the box: the caret-following scroll decides, so the
     // origin must be identical in both directions rather than shifted twice.
-    let panjang = "Ubud Gianyar Bali Indonesia Asia Tenggara dan seterusnya sampai jauh";
-    let ltr = kolom_arah(TextDirection::Ltr, panjang);
-    let rtl = kolom_arah(TextDirection::Rtl, panjang);
-    assert_eq!(awal_run(&ltr), awal_run(&rtl));
+    let length = "Ubud Gianyar Bali Indonesia Southeast Asia and so on for a very long way";
+    let ltr = directed_column(TextDirection::Ltr, length);
+    let rtl = directed_column(TextDirection::Rtl, length);
+    assert_eq!(run_start(&ltr), run_start(&rtl));
 }
 
 /// A prefix takes room from the text, on whichever side the reader starts.

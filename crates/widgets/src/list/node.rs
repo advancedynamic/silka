@@ -159,9 +159,9 @@ pub struct ListBody {
     /// Top edge of the selection highlight, in content coordinates — its
     /// spring is what makes the selection *glide* between rows instead of
     /// blinking across.
-    sel_y: SpringValue<f32>,
+    cell_y: SpringValue<f32>,
     /// Opacity of the selection highlight (0 = nothing selected).
-    sel_alpha: SpringValue<f32>,
+    cell_alpha: SpringValue<f32>,
     /// Top edge of the hover highlight.
     hover_y: SpringValue<f32>,
     /// Opacity of the hover highlight.
@@ -195,7 +195,7 @@ pub struct ListBody {
 /// **Decorative** on purpose: what carries the information is which row is
 /// selected, not the highlight's journey there. So under reduced motion the
 /// highlight simply is where it belongs — no gliding, no fading (§3.5).
-fn sorotan_spring(spring: Spring) -> SpringValue<f32> {
+fn highlight_spring(spring: Spring) -> SpringValue<f32> {
     SpringValue::new(0.0).with_spring(spring).decorative()
 }
 
@@ -216,11 +216,11 @@ impl ListBody {
             state: Some(props.state),
             on_activate: props.on_activate.clone(),
             bar_inset: props.bar_inset,
-            sel_y: sorotan_spring(props.spring),
-            sel_alpha: sorotan_spring(props.spring),
-            hover_y: sorotan_spring(props.spring),
-            hover_alpha: sorotan_spring(props.spring),
-            press_alpha: sorotan_spring(props.spring),
+            cell_y: highlight_spring(props.spring),
+            cell_alpha: highlight_spring(props.spring),
+            hover_y: highlight_spring(props.spring),
+            hover_alpha: highlight_spring(props.spring),
+            press_alpha: highlight_spring(props.spring),
             hovered: None,
             pressed: None,
             focused: false,
@@ -230,7 +230,7 @@ impl ListBody {
         };
         // A list born with a selection (restored state) does **not** animate
         // its highlight in: that is not motion, that is the initial state.
-        node.pasang_seleksi(props.selected, false);
+        node.install_selection(props.selected, false);
         node
     }
 
@@ -283,8 +283,8 @@ impl ListBody {
 
     /// True while any highlight is still moving.
     pub fn is_animating(&self) -> bool {
-        self.sel_y.is_animating()
-            || self.sel_alpha.is_animating()
+        self.cell_y.is_animating()
+            || self.cell_alpha.is_animating()
             || self.hover_y.is_animating()
             || self.hover_alpha.is_animating()
             || self.press_alpha.is_animating()
@@ -292,22 +292,22 @@ impl ListBody {
 
     /// Advance the highlights by one frame; true if any pixel changed.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let sebelum = (
-            self.sel_y.position(),
-            self.sel_alpha.position(),
+        let before = (
+            self.cell_y.position(),
+            self.cell_alpha.position(),
             self.hover_y.position(),
             self.hover_alpha.position(),
             self.press_alpha.position(),
         );
-        tick.advance(&mut self.sel_y);
-        tick.advance(&mut self.sel_alpha);
+        tick.advance(&mut self.cell_y);
+        tick.advance(&mut self.cell_alpha);
         tick.advance(&mut self.hover_y);
         tick.advance(&mut self.hover_alpha);
         tick.advance(&mut self.press_alpha);
-        sebelum
+        before
             != (
-                self.sel_y.position(),
-                self.sel_alpha.position(),
+                self.cell_y.position(),
+                self.cell_alpha.position(),
                 self.hover_y.position(),
                 self.hover_alpha.position(),
                 self.press_alpha.position(),
@@ -316,8 +316,8 @@ impl ListBody {
 
     /// Finish all highlight motion instantly (tests, snapshots).
     pub fn settle(&mut self) {
-        self.sel_y.settle();
-        self.sel_alpha.settle();
+        self.cell_y.settle();
+        self.cell_alpha.settle();
         self.hover_y.settle();
         self.hover_alpha.settle();
         self.press_alpha.settle();
@@ -325,8 +325,8 @@ impl ListBody {
 
     /// Swap the spring of every highlight without disturbing motion in flight.
     pub fn set_spring(&mut self, spring: Spring) {
-        self.sel_y.set_spring(spring);
-        self.sel_alpha.set_spring(spring);
+        self.cell_y.set_spring(spring);
+        self.cell_alpha.set_spring(spring);
         self.hover_y.set_spring(spring);
         self.hover_alpha.set_spring(spring);
         self.press_alpha.set_spring(spring);
@@ -334,19 +334,19 @@ impl ListBody {
 
     /// The spring that drives the highlights.
     pub fn spring(&self) -> Spring {
-        self.sel_y.spring()
+        self.cell_y.spring()
     }
 
     /// Aim the selection highlight at `index`.
     ///
-    /// A false `animasi` means the highlight lands in place immediately — used
+    /// A false `animation` means the highlight lands in place immediately — used
     /// when the node is born, and when the selection moves because the data
     /// changed rather than because the user did something.
-    fn pasang_seleksi(&mut self, index: Option<usize>, animasi: bool) {
+    fn install_selection(&mut self, index: Option<usize>, animation: bool) {
         let Some(i) = index else {
-            self.sel_alpha.set_target(0.0);
-            if !animasi {
-                self.sel_alpha.settle();
+            self.cell_alpha.set_target(0.0);
+            if !animation {
+                self.cell_alpha.settle();
             }
             return;
         };
@@ -354,19 +354,19 @@ impl ListBody {
         // A highlight that is just appearing does **not** glide in from the
         // old row: it fades in where it belongs. Only moves between rows
         // glide, and only while the highlight is already visible.
-        if self.sel_alpha.position() <= 0.0 || !animasi || !self.style.glide {
-            self.sel_y.jump_to(y);
+        if self.cell_alpha.position() <= 0.0 || !animation || !self.style.glide {
+            self.cell_y.jump_to(y);
         } else {
-            self.sel_y.set_target(y);
+            self.cell_y.set_target(y);
         }
-        self.sel_alpha.set_target(1.0);
-        if !animasi {
-            self.sel_y.jump_to(y);
-            self.sel_alpha.settle();
+        self.cell_alpha.set_target(1.0);
+        if !animation {
+            self.cell_y.jump_to(y);
+            self.cell_alpha.settle();
         }
     }
 
-    fn pasang_hover(&mut self, index: Option<usize>) {
+    fn set_hover(&mut self, index: Option<usize>) {
         let Some(i) = index else {
             self.hover_alpha.set_target(0.0);
             return;
@@ -383,12 +383,12 @@ impl ListBody {
     // -- selection --------------------------------------------------------
 
     /// Set the selection on the node **and** publish it to [`ListState`].
-    pub(super) fn pilih(&mut self, index: Option<usize>, animasi: bool) -> bool {
+    pub(super) fn select(&mut self, index: Option<usize>, animation: bool) -> bool {
         if self.selected == index {
             return false;
         }
         self.selected = index;
-        self.pasang_seleksi(index, animasi);
+        self.install_selection(index, animation);
         if let Some(state) = self.state {
             state.publish_selection(index);
         }
@@ -406,30 +406,30 @@ impl ListBody {
     }
 
     /// How many rows fit in one full screen (Page Up/Down).
-    fn sehalaman(&self) -> usize {
+    fn one_page(&self) -> usize {
         if self.metrics.extent <= 0.0 {
             return 1;
         }
-        let atap = if self.metrics.sticky {
+        let ceiling = if self.metrics.sticky {
             self.metrics.header
         } else {
             0.0
         };
-        let muat = ((self.metrics.viewport - atap) / self.metrics.extent).floor();
-        if muat >= 1.0 {
-            muat as usize
+        let load = ((self.metrics.viewport - ceiling) / self.metrics.extent).floor();
+        if load >= 1.0 {
+            load as usize
         } else {
             1
         }
     }
 
     /// The row at local point `p` (content coordinates).
-    fn baris_di(&self, p: Point) -> Option<usize> {
+    fn row_at(&self, p: Point) -> Option<usize> {
         // A sticky header covers the row beneath it: a click on the header is
         // a click on the header, not on whatever row happens to be passing by.
         if self.has_header && self.metrics.sticky {
-            let atas = self.offset;
-            if p.y >= atas && p.y < atas + self.metrics.header {
+            let top = self.offset;
+            if p.y >= top && p.y < top + self.metrics.header {
                 return None;
             }
         }
@@ -446,7 +446,7 @@ impl ListBody {
     /// The strip is on the **trailing** edge: right while the document reads
     /// left-to-right, left while it reads right-to-left — wherever
     /// [`crate::scroll_view::ScrollView`] put the bar (§9.8).
-    fn di_jalur_scrollbar(&self, p: Point) -> bool {
+    fn on_scrollbar_track(&self, p: Point) -> bool {
         if self.bar_inset <= 0.0 || self.metrics.max_scroll() <= 0.0 {
             return false;
         }
@@ -464,47 +464,47 @@ impl ListBody {
 
     // -- input ------------------------------------------------------------
 
-    fn penunjuk(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
+    fn pointer(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
         match p.phase {
             PointerPhase::Enter | PointerPhase::Move => {
-                let baris = self.baris_di(ctx.local());
-                if self.hovered != baris {
-                    self.hovered = baris;
-                    self.pasang_hover(baris);
+                let row = self.row_at(ctx.local());
+                if self.hovered != row {
+                    self.hovered = row;
+                    self.set_hover(row);
                     ctx.request_animation();
                     ctx.request_paint();
                 }
             }
             PointerPhase::Leave => {
                 if self.hovered.take().is_some() {
-                    self.pasang_hover(None);
+                    self.set_hover(None);
                     self.press_alpha.set_target(0.0);
                     ctx.request_animation();
                     ctx.request_paint();
                 }
             }
             PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
-                if self.di_jalur_scrollbar(ctx.local()) {
+                if self.on_scrollbar_track(ctx.local()) {
                     return;
                 }
-                let Some(baris) = self.baris_di(ctx.local()) else {
+                let Some(row) = self.row_at(ctx.local()) else {
                     return;
                 };
-                self.pressed = Some(baris);
+                self.pressed = Some(row);
                 self.press_alpha.set_target(1.0);
                 ctx.capture_pointer();
                 if self.selectable {
                     ctx.request_focus();
-                    self.pilih(Some(baris), true);
+                    self.select(Some(row), true);
                 }
                 ctx.request_animation();
                 ctx.request_paint();
                 ctx.handled();
             }
             PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                let baris = self.baris_di(ctx.local());
-                let ditekan = self.pressed.take();
-                if ditekan.is_none() {
+                let row = self.row_at(ctx.local());
+                let pressed = self.pressed.take();
+                if pressed.is_none() {
                     return;
                 }
                 self.press_alpha.set_target(0.0);
@@ -517,9 +517,9 @@ impl ListBody {
                 // `>= 2` would call `on_activate` again on every further tap.
                 // Opening one row three times because the user was jittery is
                 // a bug, not a feature.
-                if ditekan == baris && p.click_count == 2 {
-                    if let (Some(i), Some(aksi)) = (baris, self.on_activate.clone()) {
-                        aksi.call(i);
+                if pressed == row && p.click_count == 2 {
+                    if let (Some(i), Some(action)) = (row, self.on_activate.clone()) {
+                        action.call(i);
                     }
                 }
                 ctx.request_animation();
@@ -537,34 +537,34 @@ impl ListBody {
         }
     }
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         // Without selection, arrows/Page/Home/End are none of the list's
         // business: they **bubble** up to the `scroll_view` above and scroll
         // the content.
         if !self.selectable || !k.modifiers.is_empty() || self.metrics.count == 0 {
             return;
         }
-        let sehalaman = self.sehalaman() as isize;
-        let terakhir = self.metrics.count - 1;
-        let tujuan = match &k.code {
-            c if c.is(NamedKey::ArrowDown) => Some(self.langkah(1)),
-            c if c.is(NamedKey::ArrowUp) => Some(self.langkah(-1)),
-            c if c.is(NamedKey::PageDown) => Some(self.langkah(sehalaman)),
-            c if c.is(NamedKey::PageUp) => Some(self.langkah(-sehalaman)),
+        let one_page = self.one_page() as isize;
+        let last = self.metrics.count - 1;
+        let destination = match &k.code {
+            c if c.is(NamedKey::ArrowDown) => Some(self.step(1)),
+            c if c.is(NamedKey::ArrowUp) => Some(self.step(-1)),
+            c if c.is(NamedKey::PageDown) => Some(self.step(one_page)),
+            c if c.is(NamedKey::PageUp) => Some(self.step(-one_page)),
             c if c.is(NamedKey::Home) => Some(0),
-            c if c.is(NamedKey::End) => Some(terakhir),
+            c if c.is(NamedKey::End) => Some(last),
             c if c.is(NamedKey::Enter) || c.is(NamedKey::Space) => {
-                let (Some(i), Some(aksi)) = (self.selected, self.on_activate.clone()) else {
+                let (Some(i), Some(action)) = (self.selected, self.on_activate.clone()) else {
                     return;
                 };
-                aksi.call(i);
+                action.call(i);
                 ctx.handled();
                 return;
             }
             _ => None,
         };
-        let Some(index) = tujuan else { return };
-        self.pilih(Some(index), true);
+        let Some(index) = destination else { return };
+        self.select(Some(index), true);
         // Scrolling to the selected row is done by `sync`, which holds the tree.
         self.reveal = Some(index);
         ctx.request_animation();
@@ -573,13 +573,13 @@ impl ListBody {
     }
 
     /// The target row after moving `delta` steps from the current selection.
-    fn langkah(&self, delta: isize) -> usize {
-        let terakhir = (self.metrics.count - 1) as isize;
+    fn step(&self, delta: isize) -> usize {
+        let last = (self.metrics.count - 1) as isize;
         match self.selected {
             // With nothing selected, the first press lands on the end it points at.
             None if delta > 0 => 0,
-            None => terakhir as usize,
-            Some(i) => (i as isize + delta).clamp(0, terakhir) as usize,
+            None => last as usize,
+            Some(i) => (i as isize + delta).clamp(0, last) as usize,
         }
     }
 }
@@ -607,68 +607,68 @@ impl RenderNode for ListBody {
     }
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
             constraints.min_width
         };
-        self.width = lebar;
+        self.width = width;
         // RTL is a layout input and the scrollbar strip is hit-tested by hand,
         // so the direction is carried out of layout the same way
         // `scroll_view` carries it (§9.8, `AUDIT.md` P-6).
         self.direction = ctx.direction();
 
-        let jumlah_anak = ctx.child_count();
-        let baris = self.rows.min(jumlah_anak);
-        for k in 0..baris {
-            let anak = ctx.child(k);
-            let c = BoxConstraints::new(lebar, lebar, self.metrics.extent, self.metrics.extent);
-            ctx.layout_child_boundary(anak, c);
-            ctx.place_child(anak, Point::new(0.0, self.metrics.row_top(self.first + k)));
+        let child_count = ctx.child_count();
+        let row = self.rows.min(child_count);
+        for k in 0..row {
+            let child = ctx.child(k);
+            let c = BoxConstraints::new(width, width, self.metrics.extent, self.metrics.extent);
+            ctx.layout_child_boundary(child, c);
+            ctx.place_child(child, Point::new(0.0, self.metrics.row_top(self.first + k)));
         }
 
-        let mut tinggi = self.metrics.content();
-        let mut idx = baris;
-        if self.has_empty && idx < jumlah_anak {
-            let anak = ctx.child(idx);
+        let mut height = self.metrics.content();
+        let mut idx = row;
+        if self.has_empty && idx < child_count {
+            let child = ctx.child(idx);
             // The empty state fills the viewport once its height is known, so
             // the app can center its own content inside it; before the first
             // layout it is simply as tall as its content.
-            let ruang = (self.metrics.viewport - self.metrics.header).max(0.0);
-            let c = if ruang > 0.0 {
-                BoxConstraints::new(lebar, lebar, ruang, ruang)
+            let space = (self.metrics.viewport - self.metrics.header).max(0.0);
+            let c = if space > 0.0 {
+                BoxConstraints::new(width, width, space, space)
             } else {
-                BoxConstraints::new(lebar, lebar, 0.0, f32::INFINITY)
+                BoxConstraints::new(width, width, 0.0, f32::INFINITY)
             };
-            let ukuran = ctx.layout_child_boundary(anak, c);
-            ctx.place_child(anak, Point::new(0.0, self.metrics.header));
-            tinggi = tinggi.max(self.metrics.header + ukuran.height);
+            let dims = ctx.layout_child_boundary(child, c);
+            ctx.place_child(child, Point::new(0.0, self.metrics.header));
+            height = height.max(self.metrics.header + dims.height);
             idx += 1;
         }
         // The header goes **last** so it paints above the rows without needing
         // a second clip wrapper (see `paint`).
-        if self.has_header && idx < jumlah_anak {
-            let anak = ctx.child(idx);
-            let c = BoxConstraints::new(lebar, lebar, self.metrics.header, self.metrics.header);
-            ctx.layout_child_boundary(anak, c);
+        if self.has_header && idx < child_count {
+            let child = ctx.child(idx);
+            let c = BoxConstraints::new(width, width, self.metrics.header, self.metrics.header);
+            ctx.layout_child_boundary(child, c);
             // Sticky = pinned to the top edge of the viewport, i.e. exactly at
             // the scroll position; non-sticky = scrolls away with the content.
-            let atas = if self.metrics.sticky {
+            let top = if self.metrics.sticky {
                 self.offset
-                    .clamp(0.0, (tinggi - self.metrics.header).max(0.0))
+                    .clamp(0.0, (height - self.metrics.header).max(0.0))
             } else {
                 0.0
             };
-            ctx.place_child(anak, Point::new(0.0, atas));
+            ctx.place_child(child, Point::new(0.0, top));
         }
 
         // This node is as tall as the **whole** content even though only a
         // fraction of it is materialized: that is what keeps the scrollbar and
         // `max_scroll` up there correct without knowing anything about
         // virtualization.
-        let size = Size::new(lebar, constraints.constrain_height(tinggi));
+        let size = Size::new(width, constraints.constrain_height(height));
         if let Some(state) = self.state {
-            state.publish_content(tinggi, self.metrics.extent, self.metrics.header);
+            state.publish_content(height, self.metrics.extent, self.metrics.header);
         }
         size
     }
@@ -678,29 +678,29 @@ impl RenderNode for ListBody {
 
         // `PaintCtx` already discards anything outside the scroll container's
         // clip, so a highlight scrolled out of view emits no command at all.
-        let mut sorot = |y: f32, warna: Color, alpha: f32| {
-            if alpha <= 0.0 || warna.a <= 0.0 {
+        let mut highlight = |y: f32, color: Color, alpha: f32| {
+            if alpha <= 0.0 || color.a <= 0.0 {
                 return;
             }
             ctx.quad(
                 Quad::new(Rect::new(0.0, y, self.width, self.metrics.extent))
-                    .background(warna.with_alpha(warna.a * alpha.clamp(0.0, 1.0)))
+                    .background(color.with_alpha(color.a * alpha.clamp(0.0, 1.0)))
                     .corners(self.style.row_corners),
             );
         };
         if self.selectable {
             let hover = self.hover_alpha.position();
             if self.hovered != self.selected {
-                sorot(self.hover_y.position(), self.style.hover, hover);
+                highlight(self.hover_y.position(), self.style.hover, hover);
             }
-            let warna = if self.focused {
+            let color = if self.focused {
                 self.style.selection
             } else {
                 self.style.selection_idle
             };
-            sorot(self.sel_y.position(), warna, self.sel_alpha.position());
+            highlight(self.cell_y.position(), color, self.cell_alpha.position());
             if let Some(i) = self.pressed {
-                sorot(
+                highlight(
                     self.metrics.row_top(i),
                     self.style.pressed,
                     self.press_alpha.position(),
@@ -729,20 +729,21 @@ impl RenderNode for ListBody {
         // The focus ring is drawn **above** the row content and inside the
         // row's rect: a focused list must stay readable even when the whole
         // row already sits on the selection color.
-        if self.focused && self.sel_alpha.position() > 0.0 {
+        if self.focused && self.cell_alpha.position() > 0.0 {
             if let Some(ring) = self
                 .style
                 .focus_ring
                 .filter(|r| r.width > 0.0 && r.color.a > 0.0)
             {
-                let kotak = Rect::new(0.0, self.sel_y.position(), self.width, self.metrics.extent)
-                    .deflate(Insets::all(ring.width / 2.0));
+                let bounds =
+                    Rect::new(0.0, self.cell_y.position(), self.width, self.metrics.extent)
+                        .deflate(Insets::all(ring.width / 2.0));
                 let corners = Corners::new(
                     CornerRadii::all((self.style.row_corners.radii.max() - ring.width).max(0.0)),
                     self.style.row_corners.style,
                 );
                 ctx.quad(
-                    Quad::new(kotak)
+                    Quad::new(bounds)
                         .corners(corners)
                         .border(ring.width, ring.color),
                 );
@@ -760,8 +761,8 @@ impl RenderNode for ListBody {
 
     fn event(&mut self, ctx: &mut EventCtx<'_>, event: &Event) {
         match event {
-            Event::Pointer(p) => self.penunjuk(ctx, p),
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Pointer(p) => self.pointer(ctx, p),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
                 // A list that just took focus with nothing selected has no
@@ -773,9 +774,9 @@ impl RenderNode for ListBody {
                     && self.metrics.count > 0
                     && self.selected.is_none()
                 {
-                    let pertama = self.metrics.index_at(self.offset).unwrap_or(0);
-                    self.pilih(Some(pertama), false);
-                    self.reveal = Some(pertama);
+                    let first = self.metrics.index_at(self.offset).unwrap_or(0);
+                    self.select(Some(first), false);
+                    self.reveal = Some(first);
                 }
                 ctx.request_animation();
                 ctx.request_paint();

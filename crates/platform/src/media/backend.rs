@@ -194,7 +194,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn setiap_tombol_dipetakan_ke_kunci_yang_dinamai_pengguna() {
+    fn every_button_maps_to_the_key_the_user_names() {
         assert_eq!(media_key_of(&MediaControlEvent::Play), Some(MediaKey::Play));
         assert_eq!(
             media_key_of(&MediaControlEvent::Pause),
@@ -221,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn peristiwa_tanpa_kosakata_dilaporkan_kosong() {
+    fn an_event_without_vocabulary_is_reported_empty() {
         // Squeezing `SetVolume` into "next" would fire the wrong handler in
         // every application; `None` is the honest answer.
         assert_eq!(
@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn judul_kosong_ditolak_sebelum_os_ditanya() {
+    fn an_empty_title_is_rejected_before_the_os_is_asked() {
         assert_eq!(
             metadata_of(&super::super::now_playing("  ")),
             Err(MediaError::NoTitle)
@@ -256,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn metadata_membawa_satu_lapangan_per_penjawab_kosakata() {
+    fn metadata_carries_one_field_for_each_value_set() {
         let track = super::super::now_playing("When The Sun Hits")
             .artist("Slowdive")
             .album("Souvlaki")
@@ -273,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn posisi_ikut_ditayangkan_hentikan_tidak() {
+    fn progress_is_published_for_playing_and_paused_not_stopped() {
         let playing = super::super::now_playing("x")
             .state(PlaybackState::Playing)
             .position(Duration::from_secs(5));
@@ -293,7 +293,7 @@ mod tests {
     }
 
     #[test]
-    fn arah_mencari_dipetakan_dua_arah() {
+    fn seek_direction_maps_both_ways() {
         assert_eq!(seek_key(SeekDirection::Forward), MediaKey::SeekForward);
         assert_eq!(seek_key(SeekDirection::Backward), MediaKey::SeekBackward);
     }

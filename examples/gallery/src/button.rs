@@ -29,40 +29,40 @@ use silka_theme::Theme;
 use silka_widgets::{active_fonts, button, button_variant, text, ButtonVariant};
 
 /// The page title.
-pub const JUDUL: &str = "Button";
+pub const TITLE: &str = "Button";
 /// The name of the button that toggles the "loading" state.
-pub const TOMBOL_SIBUK: &str = "Start loading";
+pub const BUSY_BUTTON: &str = "Start loading";
 /// The name of the button that is loading.
-pub const TOMBOL_SIMPAN: &str = "Save changes";
+pub const SAVE_BUTTON: &str = "Save changes";
 /// The name of the deliberately disabled button.
-pub const TOMBOL_MATI: &str = "Unavailable";
+pub const DISABLED_BUTTON: &str = "Unavailable";
 
 /// One label per variant, in the same order as [`ButtonVariant::ALL`].
-pub const VARIAN: [&str; 5] = ["Save", "Cancel", "Edit", "Delete permanently", "Learn more"];
+pub const VARIANT: [&str; 5] = ["Save", "Cancel", "Edit", "Delete permanently", "Learn more"];
 
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
-    let terakhir = use_signal(String::new);
-    let sibuk = use_signal(|| false);
+    let last = use_signal(String::new);
+    let busy = use_signal(|| false);
 
     column([
-        crate::kepala::pembuka(
+        crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "Five variants on semantic tokens. Hover, press, and Tab: every state \
                  change runs through a retargetable spring rather than a \
                  jump.",
         ),
-        varian(&t, terakhir),
-        keadaan(&t, sibuk),
-        status(terakhir),
+        variant(&t, last),
+        state(&t, busy),
+        status(last),
     ])
     .spacing(t.space(4.0))
     .main(MainAlign::Start)
@@ -77,20 +77,20 @@ pub fn halaman(cx: &BuildCtx) -> View {
 /// `on_press` closures only write. That is why the button nodes survive
 /// unchanged across clicks: whatever the user's finger is pressing is never
 /// rebuilt mid-interaction (§2.5).
-fn varian(t: &Theme, terakhir: Signal<String>) -> View {
-    let tombol: Vec<View> = ButtonVariant::ALL
+fn variant(t: &Theme, last: Signal<String>) -> View {
+    let button: Vec<View> = ButtonVariant::ALL
         .into_iter()
-        .zip(VARIAN)
+        .zip(VARIANT)
         .map(|(v, label)| {
-            let nama = label.to_string();
+            let name = label.to_string();
             button_variant(label, v)
                 .key(v.name())
-                .on_press(move || terakhir.set(nama.clone()))
+                .on_press(move || last.set(name.clone()))
                 .into()
         })
         .collect();
 
-    row(tombol)
+    row(button)
         .spacing(t.space(3.0))
         .cross(CrossAlign::Center)
         .wrap()
@@ -98,26 +98,26 @@ fn varian(t: &Theme, terakhir: Signal<String>) -> View {
 }
 
 /// The state row: disabled, loading, and the toggle for it.
-fn keadaan(t: &Theme, sibuk: Signal<bool>) -> View {
+fn state(t: &Theme, busy: Signal<bool>) -> View {
     let theme = *t;
-    component("keadaan", move |cx| {
+    component("state", move |cx| {
         // The theme is read here too so a change in OS dark mode rebuilds
         // this row as well, not just the page.
         let t: Theme = cx.env::<Signal<Theme>>().map(|s| s.get()).unwrap_or(theme);
-        let memuat = sibuk.get();
+        let loading = busy.get();
         row([
-            View::from(button(TOMBOL_MATI).disabled(true)),
-            View::from(button(TOMBOL_SIMPAN).loading(memuat).on_press(move || {
+            View::from(button(DISABLED_BUTTON).disabled(true)),
+            View::from(button(SAVE_BUTTON).loading(loading).on_press(move || {
                 // A loading button refuses activation; this only
                 // applies while it is not yet busy.
-                sibuk.set(true)
+                busy.set(true)
             })),
             View::from(
                 button_variant(
-                    if memuat { "Done" } else { TOMBOL_SIBUK },
+                    if loading { "Done" } else { BUSY_BUTTON },
                     ButtonVariant::Secondary,
                 )
-                .on_press(move || sibuk.update(|s| *s = !*s)),
+                .on_press(move || busy.update(|s| *s = !*s)),
             ),
         ])
         .spacing(t.space(3.0))
@@ -129,18 +129,18 @@ fn keadaan(t: &Theme, sibuk: Signal<bool>) -> View {
 
 /// The status row as **its own component**.
 ///
-/// This is the only place `terakhir` is read, and therefore the only scope
+/// This is the only place `last` is read, and therefore the only scope
 /// marked dirty when a button is pressed (§2.5).
-fn status(terakhir: Signal<String>) -> View {
+fn status(last: Signal<String>) -> View {
     component("status", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let isi = terakhir.get();
-        let teks = if isi.is_empty() {
+        let content = last.get();
+        let body_text = if content.is_empty() {
             "No button pressed yet.".to_string()
         } else {
-            format!("Last pressed: {isi}")
+            format!("Last pressed: {content}")
         };
-        text(teks)
+        text(body_text)
             .size(t.typography.body_size)
             .color(t.color.secondary_label)
             .single_line()
@@ -166,41 +166,39 @@ mod tests {
 
     /// A headless app assembled **exactly the way `run_app_with` does it**.
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
     /// One complete frame, animation tick included — the same order as the
     /// shell (`silka_platform::run_app_with`).
-    fn frame(ui: &mut AppRuntime, waktu: Instant) -> Dirty {
-        let dirty = ui.animate_at(waktu, silka_widgets::advance);
+    fn frame(ui: &mut AppRuntime, time: Instant) -> Dirty {
+        let dirty = ui.animate_at(time, silka_widgets::advance);
         ui.frame();
         dirty
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
     fn label_status(ui: &AppRuntime) -> String {
-        let pohon = ui.access_tree();
-        pohon
-            .entries()
+        let tree = ui.access_tree();
+        tree.entries()
             .iter()
             .filter_map(|e| e.node.label.clone())
             .find(|l| l.starts_with("Last pressed") || l.starts_with("No button pressed"))
-            .unwrap_or_else(|| panic!("tidak ada baris status:\n{}", pohon.dump()))
+            .unwrap_or_else(|| panic!("there is no status row:\n{}", tree.dump()))
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
@@ -208,15 +206,15 @@ mod tests {
     }
 
     #[test]
-    fn kelima_varian_tampil_dan_semuanya_memenuhi_hig() {
+    fn all_five_variants_are_shown_and_all_meet_the_hig() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
-        for (v, label) in ButtonVariant::ALL.into_iter().zip(VARIAN) {
-            let e = pohon
+        let tree = ui.access_tree();
+        for (v, label) in ButtonVariant::ALL.into_iter().zip(VARIANT) {
+            let e = tree
                 .find_label(label)
-                .unwrap_or_else(|| panic!("{label} hilang:\n{}", pohon.dump()));
+                .unwrap_or_else(|| panic!("{label} is missing:\n{}", tree.dump()));
             assert_eq!(e.node.role, v.role());
             assert!(e
                 .node
@@ -224,37 +222,37 @@ mod tests {
                 .contains(silka_core::access::AccessActions::CLICK));
             assert!(
                 e.bounds.size.height >= MIN_HIT_TARGET && e.bounds.size.width >= MIN_HIT_TARGET,
-                "hit target {label} cuma {:?}",
+                "the {label} hit target is only {:?}",
                 e.bounds.size
             );
         }
-        assert!(ui.is_idle(), "halaman diam tidak menyisakan pekerjaan");
+        assert!(ui.is_idle(), "an idle page leaves no work behind");
     }
 
     #[test]
-    fn klik_tombol_memperbarui_status_lewat_signal() {
+    fn clicking_a_button_updates_the_status_through_a_signal() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
         assert!(label_status(&ui).starts_with("No button pressed"));
 
-        let p = kotak(&ui, VARIAN[0]).center();
-        klik(&mut ui, p);
-        let laporan = ui.frame();
-        assert_eq!(label_status(&ui), format!("Last pressed: {}", VARIAN[0]));
+        let p = bounds(&ui, VARIANT[0]).center();
+        click(&mut ui, p);
+        let report = ui.frame();
+        assert_eq!(label_status(&ui), format!("Last pressed: {}", VARIANT[0]));
         assert!(
-            laporan.rebuilt <= 1,
-            "hanya komponen status yang membaca signalnya"
+            report.rebuilt <= 1,
+            "only the status component reads its signal"
         );
 
         // The disabled button changes nothing.
-        let mati = kotak(&ui, TOMBOL_MATI).center();
-        klik(&mut ui, mati);
+        let off = bounds(&ui, DISABLED_BUTTON).center();
+        click(&mut ui, off);
         ui.frame();
-        assert_eq!(label_status(&ui), format!("Last pressed: {}", VARIAN[0]));
+        assert_eq!(label_status(&ui), format!("Last pressed: {}", VARIANT[0]));
     }
 
     #[test]
-    fn keyboard_saja_cukup_untuk_memakai_halaman_ini() {
+    fn the_keyboard_alone_is_enough_to_use_this_page() {
         let mut ui = ui(Theme::tailwind(Appearance::Light));
         ui.frame();
 
@@ -267,50 +265,50 @@ mod tests {
             Duration::from_millis(20),
         )));
         ui.frame();
-        assert_eq!(label_status(&ui), format!("Last pressed: {}", VARIAN[0]));
+        assert_eq!(label_status(&ui), format!("Last pressed: {}", VARIANT[0]));
     }
 
     #[test]
-    fn sakelar_memuat_menyalakan_denyut_dan_menolak_klik() {
+    fn the_loading_toggle_starts_the_pulse_and_rejects_clicks() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        let mut waktu = Instant::now();
-        frame(&mut ui, waktu);
+        let mut time = Instant::now();
+        frame(&mut ui, time);
 
-        let sakelar = kotak(&ui, TOMBOL_SIBUK).center();
-        klik(&mut ui, sakelar);
-        waktu += Duration::from_millis(16);
-        frame(&mut ui, waktu);
+        let toggle = bounds(&ui, BUSY_BUTTON).center();
+        click(&mut ui, toggle);
+        time += Duration::from_millis(16);
+        frame(&mut ui, time);
 
         // The loading button is announced as dimmed…
-        let pohon = ui.access_tree();
-        let e = pohon.find_label(TOMBOL_SIMPAN).unwrap();
+        let tree = ui.access_tree();
+        let e = tree.find_label(SAVE_BUTTON).unwrap();
         assert!(e.node.disabled);
 
         // …and its indicator keeps frames coming (§3.5).
         for _ in 0..5 {
-            waktu += Duration::from_millis(16);
+            time += Duration::from_millis(16);
             assert!(
-                frame(&mut ui, waktu).contains(Dirty::ANIMATION),
-                "denyut indikator harus meminta frame berikutnya"
+                frame(&mut ui, time).contains(Dirty::ANIMATION),
+                "the indicator pulse must request the next frame"
             );
         }
 
         // Turning it off returns the app to rest.
-        let selesai = kotak(&ui, "Done").center();
-        klik(&mut ui, selesai);
-        waktu += Duration::from_millis(16);
-        frame(&mut ui, waktu);
+        let done = bounds(&ui, "Done").center();
+        click(&mut ui, done);
+        time += Duration::from_millis(16);
+        frame(&mut ui, time);
         for _ in 0..200 {
-            waktu += Duration::from_millis(16);
-            if !frame(&mut ui, waktu).contains(Dirty::ANIMATION) {
+            time += Duration::from_millis(16);
+            if !frame(&mut ui, time).contains(Dirty::ANIMATION) {
                 return;
             }
         }
-        panic!("halaman tidak pernah kembali diam — GPU tidak akan pernah tidur");
+        panic!("the page never goes idle again — the GPU will never sleep");
     }
 
     #[test]
-    fn hover_berpindah_warna_lewat_spring_di_kedua_preset() {
+    fn hover_changes_color_on_a_spring_in_both_presets() {
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Dark);
             if t.color.accent_hover == t.color.accent {
@@ -320,53 +318,57 @@ mod tests {
                 continue;
             }
             let mut ui = ui(t);
-            let mut waktu = Instant::now();
-            frame(&mut ui, waktu);
+            let mut time = Instant::now();
+            frame(&mut ui, time);
 
             // Counted per **color**, not per button: this page has more than
             // one primary button, and what is being proven is where the color
             // moves to, not how many buttons there are.
-            let jumlah = |ui: &AppRuntime, warna| {
+            let count = |ui: &AppRuntime, color| {
                 ui.scene()
                     .commands()
                     .iter()
-                    .filter(|c| matches!(c, Command::Quad(q) if q.background == warna))
+                    .filter(|c| matches!(c, Command::Quad(q) if q.background == color))
                     .count()
             };
-            assert_eq!(jumlah(&ui, t.color.accent_hover), 0, "belum ada yang hover");
+            assert_eq!(
+                count(&ui, t.color.accent_hover),
+                0,
+                "nothing is hovered yet"
+            );
 
-            let p = kotak(&ui, VARIAN[0]).center();
+            let p = bounds(&ui, VARIANT[0]).center();
             ui.dispatch(&Event::Pointer(PointerEvent::new(
                 PointerPhase::Move,
                 p,
                 Duration::ZERO,
             )));
-            waktu += Duration::from_millis(16);
-            frame(&mut ui, waktu);
+            time += Duration::from_millis(16);
+            frame(&mut ui, time);
             assert_eq!(
-                jumlah(&ui, t.color.accent_hover),
+                count(&ui, t.color.accent_hover),
                 0,
-                "hover tidak boleh melompat ke warna tujuan ({preset:?})"
+                "hover must not jump to its target color ({preset:?})"
             );
 
             // A few frames later it arrives, and stops asking for frames.
             for _ in 0..400 {
-                waktu += Duration::from_millis(8);
-                if !frame(&mut ui, waktu).contains(Dirty::ANIMATION) {
+                time += Duration::from_millis(8);
+                if !frame(&mut ui, time).contains(Dirty::ANIMATION) {
                     break;
                 }
             }
             assert_eq!(
-                jumlah(&ui, t.color.accent_hover),
+                count(&ui, t.color.accent_hover),
                 1,
-                "spring harus sampai ke token hover ({preset:?})"
+                "the spring must reach the hover token ({preset:?})"
             );
             assert!(ui.is_idle());
         }
     }
 
     #[test]
-    fn warna_teks_halaman_selalu_token() {
+    fn the_page_text_color_is_always_a_token() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -383,7 +385,7 @@ mod tests {
                             || r.color == t.color.on_destructive
                             || r.color == t.color.accent
                             || r.color == t.color.disabled_label,
-                        "warna teks lepas dari token: {:?} ({preset:?} {appearance:?})",
+                        "text color is not from a token: {:?} ({preset:?} {appearance:?})",
                         r.color
                     );
                 }

@@ -445,9 +445,9 @@ impl<T: Animatable> SpringValue<T> {
             return;
         }
         self.target = target;
-        let jarak = self.position.sub(target).magnitude();
-        let laju = self.velocity.magnitude();
-        if self.tolerance.settled(jarak, laju) {
+        let distance = self.position.sub(target).magnitude();
+        let rate = self.velocity.magnitude();
+        if self.tolerance.settled(distance, rate) {
             self.settle();
         } else {
             self.animating = true;
@@ -475,8 +475,8 @@ impl<T: Animatable> SpringValue<T> {
             return;
         }
         self.velocity = velocity;
-        let jarak = self.position.sub(self.target).magnitude();
-        if !self.tolerance.settled(jarak, velocity.magnitude()) {
+        let distance = self.position.sub(self.target).magnitude();
+        if !self.tolerance.settled(distance, velocity.magnitude()) {
             self.animating = true;
         }
     }
@@ -522,7 +522,7 @@ impl<T: Animatable> SpringValue<T> {
             self.settle();
             return false;
         }
-        let baru = self.target.add(x);
+        let new = self.target.add(x);
         // The propagator's closed form can keep computing a genuine,
         // ever-shrinking correction that `target.add(x)` is too coarse to
         // represent at this magnitude — rounded straight back to the exact
@@ -532,11 +532,11 @@ impl<T: Animatable> SpringValue<T> {
         // "still animating" would spin forever doing no visible work — the
         // same failure `Tolerance`'s own doc comment warns about, just
         // caught one layer lower, in the arithmetic rather than the units.
-        if baru.sub(self.position).magnitude() == 0.0 && v.sub(self.velocity).magnitude() == 0.0 {
+        if new.sub(self.position).magnitude() == 0.0 && v.sub(self.velocity).magnitude() == 0.0 {
             self.settle();
             return false;
         }
-        self.position = baru;
+        self.position = new;
         self.velocity = v;
         true
     }
@@ -564,9 +564,9 @@ impl<T: Animatable> SpringValue<T> {
             return Duration::ZERO;
         }
         let spring = motion.spring(self.spring);
-        let jarak = self.position.sub(self.target).magnitude();
-        let laju = self.velocity.magnitude();
-        let t = spring.settling_time(jarak, laju, self.tolerance);
+        let distance = self.position.sub(self.target).magnitude();
+        let rate = self.velocity.magnitude();
+        let t = spring.settling_time(distance, rate, self.tolerance);
         Duration::from_secs_f32(t.max(0.0))
     }
 }

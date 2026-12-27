@@ -146,9 +146,9 @@ pub struct AccessAdapter {
     /// The last snapshot actually sent — the basis for the delta **and** for
     /// resolving action requests. Deliberately not the newest tree: assistive
     /// technology always talks about the tree it has already seen.
-    terkirim: Option<AccessTree>,
+    sent: Option<AccessTree>,
     /// True from activation until assistive technology is switched off again.
-    aktif: bool,
+    active: bool,
 }
 
 impl AccessAdapter {
@@ -168,14 +168,14 @@ impl AccessAdapter {
     ) -> Self {
         Self {
             inner: Adapter::with_event_loop_proxy(event_loop, window, proxy),
-            terkirim: None,
-            aktif: false,
+            sent: None,
+            active: false,
         }
     }
 
     /// True while some assistive technology is listening.
     pub fn is_active(&self) -> bool {
-        self.aktif
+        self.active
     }
 
     /// Forward a window event to the adapter.
@@ -190,21 +190,21 @@ impl AccessAdapter {
     pub fn handle(&mut self, event: &AccessEvent) -> AccessOutcome {
         match &event.0.window_event {
             accesskit_winit::WindowEvent::InitialTreeRequested => {
-                self.aktif = true;
+                self.active = true;
                 // Drop the history: a newly arrived consumer must receive the
                 // full tree, not a slice of changes it has no basis for.
-                self.terkirim = None;
+                self.sent = None;
                 AccessOutcome::NeedsFullTree
             }
             accesskit_winit::WindowEvent::ActionRequested(request) => self
-                .terkirim
+                .sent
                 .as_ref()
-                .and_then(|pohon| pohon.action_request(request))
+                .and_then(|tree| tree.action_request(request))
                 .map(AccessOutcome::Action)
                 .unwrap_or(AccessOutcome::Idle),
             accesskit_winit::WindowEvent::AccessibilityDeactivated => {
-                self.aktif = false;
-                self.terkirim = None;
+                self.active = false;
+                self.sent = None;
                 AccessOutcome::Idle
             }
         }
@@ -217,40 +217,40 @@ impl AccessAdapter {
     /// pixel coordinates, whereas the whole framework above it speaks in
     /// logical points.
     pub fn update_with(&mut self, scale_factor: f64, build: impl FnOnce() -> AccessTree) {
-        if !self.aktif {
+        if !self.active {
             return;
         }
-        let pohon = build();
-        let update = pohon.changes_since(self.terkirim.as_ref());
+        let tree = build();
+        let update = tree.changes_since(self.sent.as_ref());
         if update.is_empty() {
             return;
         }
         self.inner
             .update_if_active(|| update.to_tree_update(scale_factor));
-        self.terkirim = Some(pohon);
+        self.sent = Some(tree);
     }
 
     /// Send one full tree, whatever the history says.
     ///
     /// Used when answering [`AccessOutcome::NeedsFullTree`].
-    pub fn update_full(&mut self, scale_factor: f64, pohon: AccessTree) {
-        self.aktif = true;
+    pub fn update_full(&mut self, scale_factor: f64, tree: AccessTree) {
+        self.active = true;
         self.inner
-            .update_if_active(|| pohon.to_tree_update(scale_factor));
-        self.terkirim = Some(pohon);
+            .update_if_active(|| tree.to_tree_update(scale_factor));
+        self.sent = Some(tree);
     }
 
     /// The last snapshot sent — the assistive technology's current view.
     pub fn last_sent(&self) -> Option<&AccessTree> {
-        self.terkirim.as_ref()
+        self.sent.as_ref()
     }
 }
 
 impl core::fmt::Debug for AccessAdapter {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("AccessAdapter")
-            .field("aktif", &self.aktif)
-            .field("node_terkirim", &self.terkirim.as_ref().map(|t| t.len()))
+            .field("active", &self.active)
+            .field("nodes_sent", &self.sent.as_ref().map(|t| t.len()))
             .finish()
     }
 }

@@ -21,71 +21,71 @@ use super::*;
 use crate::fonts::Fonts;
 use crate::MIN_HIT_TARGET;
 
-const RUANG: Size = Size::new(640.0, 120.0);
+const SPACE: Size = Size::new(640.0, 120.0);
 
 fn fonts() -> Fonts {
     Fonts::bundled_only()
 }
 
-fn tema() -> Theme {
+fn theme() -> Theme {
     Theme::cupertino(Appearance::Dark)
 }
 
-fn pohon(view: impl Into<silka_core::view::View>) -> RenderTree {
+fn sample_tree(view: impl Into<silka_core::view::View>) -> RenderTree {
     let mut tree = RenderTree::new();
     reconcile(&mut tree, view);
-    tree.layout(BoxConstraints::loose(RUANG));
+    tree.layout(BoxConstraints::loose(SPACE));
     tree
 }
 
 /// The tab-row node inside the tree.
-fn deretan(tree: &RenderTree) -> NodeId {
-    fn cari(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
+fn run_of_rows(tree: &RenderTree) -> NodeId {
+    fn find(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
         if tree.node_ref::<TabListBox>(id).is_some() {
             return Some(id);
         }
-        tree.children(id).iter().find_map(|a| cari(tree, *a))
+        tree.children(id).iter().find_map(|a| find(tree, *a))
     }
-    cari(tree, tree.root()).expect("ada deretan tab di pohon")
+    find(tree, tree.root()).expect("there is a tab strip in the tree")
 }
 
-fn daftar(tree: &RenderTree) -> &TabListBox {
-    tree.node_ref::<TabListBox>(deretan(tree)).unwrap()
+fn listing(tree: &RenderTree) -> &TabListBox {
+    tree.node_ref::<TabListBox>(run_of_rows(tree)).unwrap()
 }
 
 /// A 120 Hz frame tick.
-fn detak(motion: Motion) -> Tick {
+fn tick_tree(motion: Motion) -> Tick {
     Tick::manual(Duration::from_micros(8_333), motion)
 }
 
 /// One "empty" tick so the nodes know this app has a frame driver.
-fn hidupkan(tree: &mut RenderTree) {
-    advance(tree, &detak(Motion::Full));
+fn turn_on(tree: &mut RenderTree) {
+    advance(tree, &tick_tree(Motion::Full));
 }
 
-fn tiga(fonts: &Fonts, theme: &Theme, terpilih: usize) -> Tabs {
+fn three(fonts: &Fonts, theme: &Theme, selected: usize) -> Tabs {
     tabs_in(
         fonts,
         theme,
-        [tab("Umum"), tab("Tampilan"), tab("Lanjutan")],
+        [tab("General"), tab("Appearance"), tab("Advanced")],
     )
-    .selected(terpilih)
-    .label("Pengaturan")
+    .selected(selected)
+    .label("Settings")
 }
 
-fn klik(tree: &mut RenderTree, router: &mut InputRouter, titik: Point) {
+fn click(tree: &mut RenderTree, router: &mut InputRouter, point: Point) {
     for e in [
-        PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-        PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+        PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+        PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
             .button(PointerButton::Primary),
-        PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+        PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
             .button(PointerButton::Primary),
     ] {
         router.dispatch(tree, &Event::Pointer(e));
     }
 }
 
-fn tekan(tree: &mut RenderTree, router: &mut InputRouter, key: NamedKey) {
+fn press(tree: &mut RenderTree, router: &mut InputRouter, key: NamedKey) {
     router.dispatch(
         tree,
         &Event::Key(KeyEvent::pressed(KeyCode::Named(key), Duration::ZERO)),
@@ -97,62 +97,62 @@ fn tekan(tree: &mut RenderTree, router: &mut InputRouter, key: NamedKey) {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn setiap_tab_memenuhi_hit_target_hig() {
+fn every_tab_meets_the_hig_hit_target() {
     let f = fonts();
     for variant in TabsVariant::ALL {
-        let t = tema();
-        let tree = pohon(tiga(&f, &t, 0).variant(variant));
-        let d = daftar(&tree);
+        let t = theme();
+        let tree = sample_tree(three(&f, &t, 0).variant(variant));
+        let d = listing(&tree);
         assert_eq!(d.tab_rects().len(), 3, "{variant:?}");
-        for kotak in d.tab_rects() {
+        for bounds in d.tab_rects() {
             assert!(
-                kotak.size.height >= MIN_HIT_TARGET,
-                "{variant:?}: hit target cuma {:?}",
-                kotak.size
+                bounds.size.height >= MIN_HIT_TARGET,
+                "{variant:?}: the hit target is only {:?}",
+                bounds.size
             );
-            assert!(kotak.size.width > 0.0);
+            assert!(bounds.size.width > 0.0);
         }
     }
 }
 
 #[test]
-fn segmented_menyamakan_lebar_varian_lain_tidak() {
+fn segmented_equalises_widths_and_other_variants_do_not() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
 
-    let tree = pohon(tiga(&f, &t, 0).segmented());
-    let lebar: Vec<f32> = daftar(&tree)
+    let tree = sample_tree(three(&f, &t, 0).segmented());
+    let width: Vec<f32> = listing(&tree)
         .tab_rects()
         .iter()
         .map(|r| r.size.width)
         .collect();
     assert!(
-        lebar.windows(2).all(|w| (w[0] - w[1]).abs() < 0.01),
-        "segmen macOS berlebar sama: {lebar:?}"
+        width.windows(2).all(|w| (w[0] - w[1]).abs() < 0.01),
+        "macOS segments are equally wide: {width:?}"
     );
 
-    let tree = pohon(tiga(&f, &t, 0).underline());
-    let lebar: Vec<f32> = daftar(&tree)
+    let tree = sample_tree(three(&f, &t, 0).underline());
+    let width: Vec<f32> = listing(&tree)
         .tab_rects()
         .iter()
         .map(|r| r.size.width)
         .collect();
     assert!(
-        lebar.windows(2).any(|w| (w[0] - w[1]).abs() > 0.01),
-        "tab underline mengikuti lebar labelnya: {lebar:?}"
+        width.windows(2).any(|w| (w[0] - w[1]).abs() > 0.01),
+        "underline tabs follow the width of their labels: {width:?}"
     );
 }
 
 #[test]
-fn tab_berbaris_berurutan_tanpa_tumpang_tindih() {
+fn tabs_line_up_in_order_without_overlapping() {
     let f = fonts();
-    let t = tema();
-    let tree = pohon(tiga(&f, &t, 0).underline());
-    let kotak = daftar(&tree).tab_rects().to_vec();
-    for w in kotak.windows(2) {
+    let t = theme();
+    let tree = sample_tree(three(&f, &t, 0).underline());
+    let bounds = listing(&tree).tab_rects().to_vec();
+    for w in bounds.windows(2) {
         assert!(
             w[0].max_x() <= w[1].min_x() + 0.01,
-            "tab bertumpuk: {:?} lalu {:?}",
+            "tabs overlap: {:?} then {:?}",
             w[0],
             w[1]
         );
@@ -160,25 +160,25 @@ fn tab_berbaris_berurutan_tanpa_tumpang_tindih() {
 }
 
 #[test]
-fn arah_baca_rtl_membalik_urutan_visual() {
+fn rtl_reading_direction_reverses_the_visual_order() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
     tree.set_direction(TextDirection::Rtl);
-    reconcile(&mut tree, tiga(&f, &t, 0).underline());
-    tree.layout(BoxConstraints::loose(RUANG));
+    reconcile(&mut tree, three(&f, &t, 0).underline());
+    tree.layout(BoxConstraints::loose(SPACE));
 
-    let kotak = daftar(&tree).tab_rects().to_vec();
+    let bounds = listing(&tree).tab_rects().to_vec();
     // The first tab sits furthest right (§9.8).
     assert!(
-        kotak[0].min_x() > kotak[2].min_x(),
-        "RTL harus mencerminkan urutan: {kotak:?}"
+        bounds[0].min_x() > bounds[2].min_x(),
+        "RTL must mirror the order: {bounds:?}"
     );
 }
 
 #[test]
-fn indikator_underline_menempel_di_tepi_bawah_tab_aktif() {
-    let t = tema();
+fn the_underline_indicator_sits_on_the_bottom_edge_of_the_active_tab() {
+    let t = theme();
     let style = TabsStyle::from_theme(&t, TabsVariant::Underline);
     let tab = Rect::new(20.0, 0.0, 80.0, 44.0);
     let ind = style.indicator_rect(tab);
@@ -190,8 +190,8 @@ fn indikator_underline_menempel_di_tepi_bawah_tab_aktif() {
 }
 
 #[test]
-fn indikator_segmented_dan_enclosed_seluas_tabnya() {
-    let t = tema();
+fn segmented_and_enclosed_indicators_cover_the_whole_tab() {
+    let t = theme();
     let tab = Rect::new(4.0, 4.0, 90.0, 40.0);
     for variant in [TabsVariant::Segmented, TabsVariant::Enclosed] {
         let style = TabsStyle::from_theme(&t, variant);
@@ -200,16 +200,13 @@ fn indikator_segmented_dan_enclosed_seluas_tabnya() {
 }
 
 #[test]
-fn indikator_berhenti_di_kotak_tab_yang_dipilih() {
+fn the_indicator_stops_on_the_box_of_the_selected_tab() {
     let f = fonts();
-    let t = tema();
-    let tree = pohon(tiga(&f, &t, 2).segmented());
-    let d = daftar(&tree);
+    let t = theme();
+    let tree = sample_tree(three(&f, &t, 2).segmented());
+    let d = listing(&tree);
     assert_eq!(d.active_rect(), d.tab_rects()[2]);
-    assert!(
-        !d.is_animating(),
-        "deretan yang baru lahir tidak meluncur masuk"
-    );
+    assert!(!d.is_animating(), "a newly created strip does not glide in");
 }
 
 // ---------------------------------------------------------------------------
@@ -217,29 +214,29 @@ fn indikator_berhenti_di_kotak_tab_yang_dipilih() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn pilihan_baru_menggerakkan_indikator_lalu_settle() {
+fn a_new_selection_moves_the_indicator_and_then_settles() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, tiga(&f, &t, 0).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
-    hidupkan(&mut tree);
+    reconcile(&mut tree, three(&f, &t, 0).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
+    turn_on(&mut tree);
 
-    let awal = daftar(&tree).active_rect();
-    reconcile(&mut tree, tiga(&f, &t, 1).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
+    let initial = listing(&tree).active_rect();
+    reconcile(&mut tree, three(&f, &t, 1).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
 
-    let d = daftar(&tree);
-    assert!(d.is_animating(), "pilihan baru harus memicu transisi");
-    assert_eq!(d.active_rect(), awal, "belum ada frame yang berlalu");
+    let d = listing(&tree);
+    assert!(d.is_animating(), "a new choice must trigger a transition");
+    assert_eq!(d.active_rect(), initial, "no frame has elapsed yet");
 
-    let tujuan = d.tab_rects()[1];
-    let tick = detak(Motion::Full);
+    let destination = d.tab_rects()[1];
+    let tick = tick_tree(Motion::Full);
     assert!(advance(&mut tree, &tick).contains(Dirty::ANIMATION));
     assert_ne!(
-        daftar(&tree).active_rect(),
-        awal,
-        "frame pertama menggerakkan"
+        listing(&tree).active_rect(),
+        initial,
+        "the first frame moves it"
     );
 
     let mut n = 0;
@@ -247,78 +244,85 @@ fn pilihan_baru_menggerakkan_indikator_lalu_settle() {
         advance(&mut tree, &tick);
         n += 1;
     }
-    assert!(n > 1, "transisi selesai dalam satu frame — itu lompatan");
-    let d = daftar(&tree);
-    assert_eq!(d.active_rect(), tujuan);
-    assert_eq!(advance(&mut tree, &tick), Dirty::NONE, "settle = GPU tidur");
+    assert!(
+        n > 1,
+        "the transition finished in one frame — that is a jump"
+    );
+    let d = listing(&tree);
+    assert_eq!(d.active_rect(), destination);
+    assert_eq!(
+        advance(&mut tree, &tick),
+        Dirty::NONE,
+        "settle = the GPU sleeps"
+    );
 }
 
 #[test]
-fn pilihan_yang_berbalik_di_tengah_animasi_membawa_kecepatannya() {
+fn a_selection_reversed_mid_animation_carries_its_velocity() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, tiga(&f, &t, 0).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
-    hidupkan(&mut tree);
+    reconcile(&mut tree, three(&f, &t, 0).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
+    turn_on(&mut tree);
 
-    reconcile(&mut tree, tiga(&f, &t, 2).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
-    let tick = detak(Motion::Full);
+    reconcile(&mut tree, three(&f, &t, 2).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
+    let tick = tick_tree(Motion::Full);
     for _ in 0..6 {
         advance(&mut tree, &tick);
     }
-    let tengah = daftar(&tree).active_rect();
-    assert!(tengah.min_x() > daftar(&tree).tab_rects()[0].min_x());
+    let center = listing(&tree).active_rect();
+    assert!(center.min_x() > listing(&tree).tab_rects()[0].min_x());
 
     // Retarget mid-flight: no jump back to the starting position.
-    reconcile(&mut tree, tiga(&f, &t, 0).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
+    reconcile(&mut tree, three(&f, &t, 0).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
     assert_eq!(
-        daftar(&tree).active_rect(),
-        tengah,
-        "retarget tidak boleh memulai ulang dari nol"
+        listing(&tree).active_rect(),
+        center,
+        "a retarget must not restart from zero"
     );
     let mut n = 0;
     while is_animating(&tree) && n < 10_000 {
         advance(&mut tree, &tick);
         n += 1;
     }
-    assert_eq!(daftar(&tree).active_rect(), daftar(&tree).tab_rects()[0]);
+    assert_eq!(listing(&tree).active_rect(), listing(&tree).tab_rects()[0]);
 }
 
 #[test]
-fn tanpa_penggerak_frame_indikator_melompat_bukan_membeku() {
+fn without_a_frame_driver_the_indicator_jumps_instead_of_freezing() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, tiga(&f, &t, 0).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
+    reconcile(&mut tree, three(&f, &t, 0).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
 
     // Deliberately **never** calls `advance` at all.
-    reconcile(&mut tree, tiga(&f, &t, 2).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
+    reconcile(&mut tree, three(&f, &t, 2).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
 
-    let d = daftar(&tree);
+    let d = listing(&tree);
     assert!(!d.is_animating());
     assert_eq!(
         d.active_rect(),
         d.tab_rects()[2],
-        "shell tanpa detak tetap menampilkan indikator di tempat yang benar"
+        "a shell without ticks still shows the indicator in the right place"
     );
 }
 
 #[test]
-fn reduced_motion_mematikan_sorotan_dan_membuang_pantulan_indikator() {
+fn reduced_motion_stops_the_highlight_and_removes_indicator_bounce() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
-        tiga(&f, &t, 0).spring(Spring::bouncy()).segmented(),
+        three(&f, &t, 0).spring(Spring::bouncy()).segmented(),
     );
-    tree.layout(BoxConstraints::loose(RUANG));
-    hidupkan(&mut tree);
+    tree.layout(BoxConstraints::loose(SPACE));
+    turn_on(&mut tree);
 
     // The hover highlight is decorative: under reduced-motion it disappears
     // entirely, so a single tick already finishes it.
@@ -329,62 +333,62 @@ fn reduced_motion_mematikan_sorotan_dan_membuang_pantulan_indikator() {
 
     reconcile(
         &mut tree,
-        tiga(&f, &t, 1).spring(Spring::bouncy()).segmented(),
+        three(&f, &t, 1).spring(Spring::bouncy()).segmented(),
     );
-    tree.layout(BoxConstraints::loose(RUANG));
+    tree.layout(BoxConstraints::loose(SPACE));
 
-    let tujuan = daftar(&tree).tab_rects()[1];
-    let tick = detak(Motion::Reduced);
+    let destination = listing(&tree).tab_rects()[1];
+    let tick = tick_tree(Motion::Reduced);
     let mut n = 0;
-    let mut lewat = false;
+    let mut past = false;
     while is_animating(&tree) && n < 10_000 {
         advance(&mut tree, &tick);
         // Without bounce, the indicator never overshoots its target.
-        lewat |= daftar(&tree).active_rect().min_x() > tujuan.min_x() + 0.5;
+        past |= listing(&tree).active_rect().min_x() > destination.min_x() + 0.5;
         n += 1;
     }
     assert!(n > 0);
     assert!(
-        !lewat,
-        "reduced-motion harus critically damped (tanpa overshoot)"
+        !past,
+        "reduced-motion must be critically damped (no overshoot)"
     );
-    assert_eq!(daftar(&tree).active_rect(), tujuan);
+    assert_eq!(listing(&tree).active_rect(), destination);
 }
 
 #[test]
-fn sorotan_hover_bertransisi_lewat_spring() {
+fn the_hover_highlight_transitions_on_a_spring() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, tiga(&f, &t, 0).underline());
-    tree.layout(BoxConstraints::loose(RUANG));
-    hidupkan(&mut tree);
+    reconcile(&mut tree, three(&f, &t, 0).underline());
+    tree.layout(BoxConstraints::loose(SPACE));
+    turn_on(&mut tree);
 
-    let kotak = daftar(&tree).tab_rects()[1];
+    let bounds = listing(&tree).tab_rects()[1];
     let mut router = InputRouter::new();
     router.dispatch(
         &mut tree,
         &Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            kotak.center(),
+            bounds.center(),
             Duration::ZERO,
         )),
     );
 
-    let tab_id = tree.children(deretan(&tree))[1];
-    let awal = tree.node_ref::<TabBox>(tab_id).unwrap().tint();
-    assert_eq!(awal.a, 0.0, "sorotan berangkat dari alpha nol");
+    let tab_id = tree.children(run_of_rows(&tree))[1];
+    let initial = tree.node_ref::<TabBox>(tab_id).unwrap().tint();
+    assert_eq!(initial.a, 0.0, "the highlight starts from alpha zero");
     assert!(tree.node_ref::<TabBox>(tab_id).unwrap().is_animating());
 
-    let tick = detak(Motion::Full);
+    let tick = tick_tree(Motion::Full);
     let mut n = 0;
     while is_animating(&tree) && n < 10_000 {
         advance(&mut tree, &tick);
         n += 1;
     }
-    assert!(n > 1, "sorotan yang selesai seketika bukan spring");
-    let akhir = tree.node_ref::<TabBox>(tab_id).unwrap().tint();
-    assert_eq!(akhir, t.color.surface_hover);
+    assert!(n > 1, "a highlight that finishes instantly is not a spring");
+    let end = tree.node_ref::<TabBox>(tab_id).unwrap().tint();
+    assert_eq!(end, t.color.surface_hover);
 }
 
 // ---------------------------------------------------------------------------
@@ -392,49 +396,53 @@ fn sorotan_hover_bertransisi_lewat_spring() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn klik_memanggil_on_select_dengan_indeks_tabnya() {
+fn a_click_calls_on_select_with_the_tab_index() {
     let f = fonts();
-    let t = tema();
-    let pilihan = Rc::new(Cell::new(usize::MAX));
-    let catat = pilihan.clone();
-    let mut tree = pohon(tiga(&f, &t, 0).segmented().on_select(move |i| catat.set(i)));
-    let kotak = daftar(&tree).tab_rects()[2];
+    let t = theme();
+    let choice = Rc::new(Cell::new(usize::MAX));
+    let note_down = choice.clone();
+    let mut tree = sample_tree(
+        three(&f, &t, 0)
+            .segmented()
+            .on_select(move |i| note_down.set(i)),
+    );
+    let bounds = listing(&tree).tab_rects()[2];
 
     let mut router = InputRouter::new();
-    klik(&mut tree, &mut router, kotak.center());
-    assert_eq!(pilihan.get(), 2);
+    click(&mut tree, &mut router, bounds.center());
+    assert_eq!(choice.get(), 2);
 }
 
 #[test]
-fn klik_memindahkan_fokus_ke_deretan_bukan_ke_tabnya() {
+fn a_click_moves_focus_to_the_tab_strip_not_to_the_tab() {
     let f = fonts();
-    let t = tema();
-    let mut tree = pohon(tiga(&f, &t, 0).segmented().on_select(|_| {}));
-    let kotak = daftar(&tree).tab_rects()[1];
+    let t = theme();
+    let mut tree = sample_tree(three(&f, &t, 0).segmented().on_select(|_| {}));
+    let bounds = listing(&tree).tab_rects()[1];
 
     let mut router = InputRouter::new();
-    klik(&mut tree, &mut router, kotak.center());
+    click(&mut tree, &mut router, bounds.center());
     assert_eq!(
         router.focus().focused(),
-        Some(deretan(&tree)),
-        "setelah diklik, panah harus langsung bekerja"
+        Some(run_of_rows(&tree)),
+        "after a click, the arrows must work right away"
     );
 }
 
 #[test]
-fn klik_di_tab_yang_sudah_aktif_tidak_memanggil_apa_pun() {
+fn a_click_on_the_active_tab_calls_nothing() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let n = Rc::new(Cell::new(0u32));
-    let catat = n.clone();
-    let mut tree = pohon(
-        tiga(&f, &t, 1)
+    let note_down = n.clone();
+    let mut tree = sample_tree(
+        three(&f, &t, 1)
             .segmented()
-            .on_select(move |_| catat.set(catat.get() + 1)),
+            .on_select(move |_| note_down.set(note_down.get() + 1)),
     );
-    let kotak = daftar(&tree).tab_rects()[1];
+    let bounds = listing(&tree).tab_rects()[1];
     let mut router = InputRouter::new();
-    klik(&mut tree, &mut router, kotak.center());
+    click(&mut tree, &mut router, bounds.center());
     // The callback still fires on click — the app sets the signal to the same
     // value, and `Signal::set_if_changed` is what stops it there. What matters:
     // one click never produces two calls.
@@ -442,162 +450,170 @@ fn klik_di_tab_yang_sudah_aktif_tidak_memanggil_apa_pun() {
 }
 
 #[test]
-fn tab_yang_dimatikan_tidak_bisa_diklik() {
+fn a_disabled_tab_cannot_be_clicked() {
     let f = fonts();
-    let t = tema();
-    let pilihan = Rc::new(Cell::new(usize::MAX));
-    let catat = pilihan.clone();
-    let mut tree = pohon(
+    let t = theme();
+    let choice = Rc::new(Cell::new(usize::MAX));
+    let note_down = choice.clone();
+    let mut tree = sample_tree(
         tabs_in(
             &f,
             &t,
-            [tab("Umum"), tab("Lanjutan").disabled(true), tab("Debug")],
+            [tab("General"), tab("Advanced").disabled(true), tab("Debug")],
         )
         .segmented()
-        .on_select(move |i| catat.set(i)),
+        .on_select(move |i| note_down.set(i)),
     );
-    let kotak = daftar(&tree).tab_rects()[1];
+    let bounds = listing(&tree).tab_rects()[1];
     let mut router = InputRouter::new();
-    klik(&mut tree, &mut router, kotak.center());
-    assert_eq!(pilihan.get(), usize::MAX, "tab mati tidak memilih apa pun");
+    click(&mut tree, &mut router, bounds.center());
+    assert_eq!(choice.get(), usize::MAX, "a disabled tab selects nothing");
 }
 
 #[test]
-fn keyboard_memindahkan_pilihan_dengan_panah_home_dan_end() {
+fn the_keyboard_moves_the_selection_with_arrows_home_and_end() {
     let f = fonts();
-    let t = tema();
-    let pilihan = Rc::new(Cell::new(0usize));
+    let t = theme();
+    let choice = Rc::new(Cell::new(0usize));
     // The selection belongs to the app: every rebuild carries its new value
     // **together with** its callback back into the tree, exactly like the real
     // signal → rebuild cycle.
-    let bangun = |i: usize| {
-        let catat = pilihan.clone();
-        tiga(&f, &t, i).segmented().on_select(move |i| catat.set(i))
+    let build = |i: usize| {
+        let note_down = choice.clone();
+        three(&f, &t, i)
+            .segmented()
+            .on_select(move |i| note_down.set(i))
     };
-    let mut tree = pohon(bangun(0));
+    let mut tree = sample_tree(build(0));
 
     let mut router = InputRouter::new();
     // One Tab stop for the entire row.
-    tekan(&mut tree, &mut router, NamedKey::Tab);
+    press(&mut tree, &mut router, NamedKey::Tab);
     assert_eq!(
         router.focus().focused(),
-        Some(deretan(&tree)),
-        "fokus mendarat di deretan, bukan di salah satu tab"
+        Some(run_of_rows(&tree)),
+        "focus lands on the strip, not on one of the tabs"
     );
 
-    tekan(&mut tree, &mut router, NamedKey::ArrowRight);
-    assert_eq!(pilihan.get(), 1);
+    press(&mut tree, &mut router, NamedKey::ArrowRight);
+    assert_eq!(choice.get(), 1);
 
-    reconcile(&mut tree, bangun(1));
-    tree.layout(BoxConstraints::loose(RUANG));
-    tekan(&mut tree, &mut router, NamedKey::End);
-    assert_eq!(pilihan.get(), 2);
+    reconcile(&mut tree, build(1));
+    tree.layout(BoxConstraints::loose(SPACE));
+    press(&mut tree, &mut router, NamedKey::End);
+    assert_eq!(choice.get(), 2);
 
-    reconcile(&mut tree, bangun(2));
-    tree.layout(BoxConstraints::loose(RUANG));
-    tekan(&mut tree, &mut router, NamedKey::Home);
-    assert_eq!(pilihan.get(), 0);
+    reconcile(&mut tree, build(2));
+    tree.layout(BoxConstraints::loose(SPACE));
+    press(&mut tree, &mut router, NamedKey::Home);
+    assert_eq!(choice.get(), 0);
 
     // Home on the first tab no longer calls anything.
-    reconcile(&mut tree, bangun(0));
-    tree.layout(BoxConstraints::loose(RUANG));
-    pilihan.set(usize::MAX);
-    tekan(&mut tree, &mut router, NamedKey::Home);
-    assert_eq!(pilihan.get(), usize::MAX);
+    reconcile(&mut tree, build(0));
+    tree.layout(BoxConstraints::loose(SPACE));
+    choice.set(usize::MAX);
+    press(&mut tree, &mut router, NamedKey::Home);
+    assert_eq!(choice.get(), usize::MAX);
 }
 
 #[test]
-fn panah_melewati_tab_yang_dimatikan_dan_berhenti_di_ujung() {
+fn arrows_skip_disabled_tabs_and_stop_at_the_ends() {
     let f = fonts();
-    let t = tema();
-    let pilihan = Rc::new(Cell::new(usize::MAX));
-    let bangun = |i: usize| {
-        let catat = pilihan.clone();
+    let t = theme();
+    let choice = Rc::new(Cell::new(usize::MAX));
+    let build = |i: usize| {
+        let note_down = choice.clone();
         tabs_in(
             &f,
             &t,
-            [tab("Umum"), tab("Lanjutan").disabled(true), tab("Debug")],
+            [tab("General"), tab("Advanced").disabled(true), tab("Debug")],
         )
         .segmented()
         .selected(i)
-        .on_select(move |i| catat.set(i))
+        .on_select(move |i| note_down.set(i))
     };
-    let mut tree = pohon(bangun(0));
+    let mut tree = sample_tree(build(0));
     let mut router = InputRouter::new();
-    tekan(&mut tree, &mut router, NamedKey::Tab);
+    press(&mut tree, &mut router, NamedKey::Tab);
 
-    tekan(&mut tree, &mut router, NamedKey::ArrowRight);
-    assert_eq!(pilihan.get(), 2, "tab mati dilewati, bukan dipilih");
+    press(&mut tree, &mut router, NamedKey::ArrowRight);
+    assert_eq!(choice.get(), 2, "a disabled tab is skipped, not selected");
 
     // At the right end the arrow does not wrap (the NSSegmentedControl habit).
-    pilihan.set(usize::MAX);
-    reconcile(&mut tree, bangun(2));
-    tree.layout(BoxConstraints::loose(RUANG));
-    tekan(&mut tree, &mut router, NamedKey::ArrowRight);
-    assert_eq!(pilihan.get(), usize::MAX);
+    choice.set(usize::MAX);
+    reconcile(&mut tree, build(2));
+    tree.layout(BoxConstraints::loose(SPACE));
+    press(&mut tree, &mut router, NamedKey::ArrowRight);
+    assert_eq!(choice.get(), usize::MAX);
 }
 
 #[test]
-fn panah_dicerminkan_di_rtl() {
+fn arrows_are_mirrored_in_rtl() {
     let f = fonts();
-    let t = tema();
-    let pilihan = Rc::new(Cell::new(usize::MAX));
-    let catat = pilihan.clone();
+    let t = theme();
+    let choice = Rc::new(Cell::new(usize::MAX));
+    let note_down = choice.clone();
     let mut tree = RenderTree::new();
     tree.set_direction(TextDirection::Rtl);
     reconcile(
         &mut tree,
-        tiga(&f, &t, 1).segmented().on_select(move |i| catat.set(i)),
+        three(&f, &t, 1)
+            .segmented()
+            .on_select(move |i| note_down.set(i)),
     );
-    tree.layout(BoxConstraints::loose(RUANG));
+    tree.layout(BoxConstraints::loose(SPACE));
 
     let mut router = InputRouter::new();
-    tekan(&mut tree, &mut router, NamedKey::Tab);
+    press(&mut tree, &mut router, NamedKey::Tab);
     // In RTL, "right" means the previous tab (§9.8).
-    tekan(&mut tree, &mut router, NamedKey::ArrowRight);
-    assert_eq!(pilihan.get(), 0);
+    press(&mut tree, &mut router, NamedKey::ArrowRight);
+    assert_eq!(choice.get(), 0);
 }
 
 #[test]
-fn panah_dengan_modifier_dibiarkan_menggelembung() {
+fn arrows_with_a_modifier_are_left_to_bubble() {
     let f = fonts();
-    let t = tema();
-    let pilihan = Rc::new(Cell::new(usize::MAX));
-    let catat = pilihan.clone();
-    let mut tree = pohon(tiga(&f, &t, 0).segmented().on_select(move |i| catat.set(i)));
+    let t = theme();
+    let choice = Rc::new(Cell::new(usize::MAX));
+    let note_down = choice.clone();
+    let mut tree = sample_tree(
+        three(&f, &t, 0)
+            .segmented()
+            .on_select(move |i| note_down.set(i)),
+    );
     let mut router = InputRouter::new();
-    tekan(&mut tree, &mut router, NamedKey::Tab);
+    press(&mut tree, &mut router, NamedKey::Tab);
 
     let e = KeyEvent::pressed(KeyCode::Named(NamedKey::ArrowRight), Duration::ZERO)
         .modifiers(Modifiers::COMMAND);
     router.dispatch(&mut tree, &Event::Key(e));
     assert_eq!(
-        pilihan.get(),
+        choice.get(),
         usize::MAX,
-        "⌘→ milik aplikasi/OS, bukan traversal tab"
+        "⌘→ belongs to the app/OS, it is not tab traversal"
     );
 }
 
 #[test]
-fn cincin_fokus_hanya_digambar_saat_deretan_terfokus() {
+fn the_focus_ring_is_drawn_only_while_the_strip_is_focused() {
     let f = fonts();
-    let t = tema();
-    let mut tree = pohon(tiga(&f, &t, 0).underline());
+    let t = theme();
+    let mut tree = sample_tree(three(&f, &t, 0).underline());
 
-    let ring_terlihat = |tree: &mut RenderTree| {
+    let ring_visible = |tree: &mut RenderTree| {
         let mut scene = Scene::new(t.color.background);
         tree.paint_into(&mut scene);
         scene.commands().iter().any(
             |c| matches!(c, Command::Quad(q) if q.border_color == t.color.focus_ring && q.border_width > 0.0),
         )
     };
-    assert!(!ring_terlihat(&mut tree));
+    assert!(!ring_visible(&mut tree));
 
     let mut router = InputRouter::new();
-    tekan(&mut tree, &mut router, NamedKey::Tab);
+    press(&mut tree, &mut router, NamedKey::Tab);
     assert!(
-        ring_terlihat(&mut tree),
-        "focus ring wajib (KOMPONEN.md DoD)"
+        ring_visible(&mut tree),
+        "the focus ring is required (KOMPONEN.md DoD)"
     );
 }
 
@@ -606,61 +622,70 @@ fn cincin_fokus_hanya_digambar_saat_deretan_terfokus() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn pohon_a11y_memuat_tablist_dan_tab_dengan_keadaan_terpilih() {
+fn the_a11y_tree_has_a_tablist_and_tabs_with_selected_state() {
     let f = fonts();
-    let t = tema();
-    let tree = pohon(
+    let t = theme();
+    let tree = sample_tree(
         tabs_in(
             &f,
             &t,
-            [tab("Umum"), tab("Tampilan"), tab("Lanjutan").disabled(true)],
+            [
+                tab("General"),
+                tab("Appearance"),
+                tab("Advanced").disabled(true),
+            ],
         )
         .selected(1)
-        .label("Pengaturan"),
+        .label("Settings"),
     );
     let a11y = tree.access_tree(None);
 
     let list = a11y
-        .find_label("Pengaturan")
+        .find_label("Settings")
         .unwrap_or_else(|| panic!("{}", a11y.dump()));
     assert_eq!(list.node.role, AccessRole::TabList);
     assert!(list.node.actions.contains(AccessActions::FOCUS));
 
-    let cari = |nama: &str| {
-        a11y.find_label(nama)
-            .unwrap_or_else(|| panic!("{nama} hilang:\n{}", a11y.dump()))
+    let find = |name: &str| {
+        a11y.find_label(name)
+            .unwrap_or_else(|| panic!("{name} is missing:\n{}", a11y.dump()))
             .clone()
     };
-    let umum = cari("Umum");
-    assert_eq!(umum.node.role, AccessRole::Tab);
-    assert_eq!(umum.node.toggled, Some(AccessToggled::Off));
-    assert!(umum.node.actions.contains(AccessActions::CLICK));
+    let general = find("General");
+    assert_eq!(general.node.role, AccessRole::Tab);
+    assert_eq!(general.node.toggled, Some(AccessToggled::Off));
+    assert!(general.node.actions.contains(AccessActions::CLICK));
 
-    let tampilan = cari("Tampilan");
-    assert_eq!(tampilan.node.toggled, Some(AccessToggled::On));
+    let view = find("Appearance");
+    assert_eq!(view.node.toggled, Some(AccessToggled::On));
 
-    let lanjutan = cari("Lanjutan");
-    assert!(lanjutan.node.disabled);
-    assert!(!lanjutan.node.actions.contains(AccessActions::CLICK));
+    let advanced = find("Advanced");
+    assert!(advanced.node.disabled);
+    assert!(!advanced.node.actions.contains(AccessActions::CLICK));
 
     // A tab's name is announced **once**: the text inside it is structural.
-    let jumlah = a11y
+    let count = a11y
         .entries()
         .iter()
-        .filter(|e| e.node.label.as_deref() == Some("Umum"))
+        .filter(|e| e.node.label.as_deref() == Some("General"))
         .count();
-    assert_eq!(jumlah, 1, "nama tab dibacakan dua kali:\n{}", a11y.dump());
+    assert_eq!(
+        count,
+        1,
+        "the tab name is announced twice:\n{}",
+        a11y.dump()
+    );
 }
 
 #[test]
-fn kotak_a11y_sama_dengan_hasil_layout() {
+fn a11y_boxes_match_the_layout_result() {
     let f = fonts();
-    let t = tema();
-    let tree = pohon(tiga(&f, &t, 0).underline());
+    let t = theme();
+    let tree = sample_tree(three(&f, &t, 0).underline());
     let a11y = tree.access_tree(None);
-    let e = a11y.find_label("Tampilan").unwrap();
+    let e = a11y.find_label("Appearance").unwrap();
     assert_eq!(e.bounds.size, tree.size(e.id));
-    assert_eq!(e.bounds.size, daftar(&tree).tab_rects()[1].size);
+    assert_eq!(e.bounds.size, listing(&tree).tab_rects()[1].size);
 }
 
 // ---------------------------------------------------------------------------
@@ -668,17 +693,17 @@ fn kotak_a11y_sama_dengan_hasil_layout() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn seluruh_warna_dan_sudut_datang_dari_token_di_kedua_preset() {
+fn all_colors_and_corners_come_from_tokens_in_both_presets() {
     let f = fonts();
     for preset in Preset::ALL {
         for appearance in [Appearance::Light, Appearance::Dark] {
             let t = Theme::new(preset, appearance);
             for variant in TabsVariant::ALL {
-                let mut tree = pohon(tiga(&f, &t, 1).variant(variant));
+                let mut tree = sample_tree(three(&f, &t, 1).variant(variant));
                 let mut scene = Scene::new(t.color.background);
                 tree.paint_into(&mut scene);
 
-                let sah = [
+                let is_valid = [
                     t.color.surface_sunken,
                     t.color.surface,
                     t.color.surface_elevated,
@@ -690,18 +715,18 @@ fn seluruh_warna_dan_sudut_datang_dari_token_di_kedua_preset() {
                 for c in scene.commands() {
                     if let Command::Quad(q) = c {
                         assert!(
-                            sah.contains(&q.background) || q.background.a == 0.0,
-                            "{preset:?}/{appearance:?}/{variant:?}: latar lepas dari token: {:?}",
+                            is_valid.contains(&q.background) || q.background.a == 0.0,
+                            "{preset:?}/{appearance:?}/{variant:?}: the background does not come from a token: {:?}",
                             q.background
                         );
                         assert!(
                             q.corners.style == t.radius.style || q.corners.radii.is_sharp(),
-                            "bentuk sudut bukan milik preset aktif"
+                            "the corner shape does not belong to the active preset"
                         );
                     }
                 }
 
-                let teks: Vec<Color> = scene
+                let text: Vec<Color> = scene
                     .commands()
                     .iter()
                     .filter_map(|c| match c {
@@ -709,13 +734,13 @@ fn seluruh_warna_dan_sudut_datang_dari_token_di_kedua_preset() {
                         _ => None,
                     })
                     .collect();
-                assert_eq!(teks.len(), 3, "tiga label tab");
-                for w in teks {
+                assert_eq!(text.len(), 3, "three tab labels");
+                for w in text {
                     assert!(
                         w == t.color.label
                             || w == t.color.secondary_label
                             || w == t.color.disabled_label,
-                        "{preset:?}/{appearance:?}: warna label lepas dari token: {w:?}"
+                        "{preset:?}/{appearance:?}: the label color does not come from a token: {w:?}"
                     );
                 }
             }
@@ -724,31 +749,30 @@ fn seluruh_warna_dan_sudut_datang_dari_token_di_kedua_preset() {
 }
 
 #[test]
-fn dark_mode_mengubah_nilai_tanpa_mengubah_geometri() {
-    let terang =
-        TabsStyle::from_theme(&Theme::cupertino(Appearance::Light), TabsVariant::Segmented);
-    let gelap = TabsStyle::from_theme(&Theme::cupertino(Appearance::Dark), TabsVariant::Segmented);
-    assert_ne!(terang.indicator.background, gelap.indicator.background);
-    assert_ne!(terang.selected_label, gelap.selected_label);
-    assert_eq!(terang.padding, gelap.padding);
-    assert_eq!(terang.min_height, gelap.min_height);
-    assert_eq!(terang.tab_corners.radii, gelap.tab_corners.radii);
+fn dark_mode_changes_values_without_changing_geometry() {
+    let light = TabsStyle::from_theme(&Theme::cupertino(Appearance::Light), TabsVariant::Segmented);
+    let dark = TabsStyle::from_theme(&Theme::cupertino(Appearance::Dark), TabsVariant::Segmented);
+    assert_ne!(light.indicator.background, dark.indicator.background);
+    assert_ne!(light.selected_label, dark.selected_label);
+    assert_eq!(light.padding, dark.padding);
+    assert_eq!(light.min_height, dark.min_height);
+    assert_eq!(light.tab_corners.radii, dark.tab_corners.radii);
 }
 
 #[test]
-fn preset_menentukan_bentuk_sudut_bukan_kode_widget() {
+fn the_preset_decides_the_corner_shape_not_the_widget_code() {
     let cupertino =
         TabsStyle::from_theme(&Theme::cupertino(Appearance::Dark), TabsVariant::Segmented);
     let tailwind =
         TabsStyle::from_theme(&Theme::tailwind(Appearance::Dark), TabsVariant::Segmented);
     assert_ne!(
         cupertino.indicator.corners.style, tailwind.indicator.corners.style,
-        "squircle vs arc adalah parameter, bukan konstanta (§2.7)"
+        "squircle vs arc is a parameter, not a constant (§2.7)"
     );
 }
 
 #[test]
-fn varian_underline_memakai_aksen_dan_setipis_token() {
+fn the_underline_variant_uses_the_accent_and_the_token_thickness() {
     let t = Theme::tailwind(Appearance::Light);
     let s = TabsStyle::from_theme(&t, TabsVariant::Underline);
     assert_eq!(s.indicator.background, t.color.accent);
@@ -762,78 +786,78 @@ fn varian_underline_memakai_aksen_dan_setipis_token() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn rebuild_tidak_melahirkan_ulang_node_dan_menjaga_state() {
+fn rebuild_does_not_recreate_nodes_and_keeps_state() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, tiga(&f, &t, 0).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
+    reconcile(&mut tree, three(&f, &t, 0).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
 
-    let stat = reconcile(&mut tree, tiga(&f, &t, 1).segmented());
-    assert_eq!(stat.created, 0, "node yang sama, hanya propsnya berganti");
+    let stat = reconcile(&mut tree, three(&f, &t, 1).segmented());
+    assert_eq!(stat.created, 0, "the same node, only its props changed");
     assert_eq!(stat.removed, 0);
     assert!(tree.take_dirty().contains(Dirty::PAINT));
 }
 
 #[test]
-fn indeks_di_luar_jangkauan_dijepit_bukan_panik() {
+fn out_of_range_index_is_clamped_without_panic() {
     let f = fonts();
-    let t = tema();
-    let tree = pohon(tiga(&f, &t, 99).segmented());
-    let d = daftar(&tree);
+    let t = theme();
+    let tree = sample_tree(three(&f, &t, 99).segmented());
+    let d = listing(&tree);
     assert_eq!(d.selected, 2);
     assert_eq!(d.active_rect(), d.tab_rects()[2]);
 }
 
 #[test]
-fn deretan_kosong_tidak_bisa_difokuskan_dan_tidak_panik() {
+fn an_empty_strip_cannot_be_focused_and_does_not_panic() {
     let f = fonts();
-    let t = tema();
-    let tree = pohon(tabs_in(&f, &t, []).segmented().label("Kosong"));
-    let d = daftar(&tree);
+    let t = theme();
+    let tree = sample_tree(tabs_in(&f, &t, []).segmented().label("Empty"));
+    let d = listing(&tree);
     assert!(d.is_empty());
     assert!(d.tab_rects().is_empty());
 
     let a11y = tree.access_tree(None);
-    let e = a11y.find_label("Kosong").unwrap();
+    let e = a11y.find_label("Empty").unwrap();
     assert!(!e.node.actions.contains(AccessActions::FOCUS));
 }
 
 #[test]
-fn resize_memindahkan_indikator_tanpa_menganimasikannya() {
+fn resize_moves_the_indicator_without_animating_it() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, tiga(&f, &t, 2).underline());
+    reconcile(&mut tree, three(&f, &t, 2).underline());
     tree.layout(BoxConstraints::tight(Size::new(640.0, 60.0)));
-    hidupkan(&mut tree);
-    let sebelum = daftar(&tree).active_rect();
+    turn_on(&mut tree);
+    let before = listing(&tree).active_rect();
 
     tree.layout(BoxConstraints::tight(Size::new(400.0, 60.0)));
-    let d = daftar(&tree);
+    let d = listing(&tree);
     assert!(
         !d.is_animating(),
-        "window yang di-resize bukan pilihan yang berubah"
+        "a resized window is not a changed choice"
     );
     assert_eq!(d.active_rect(), d.tab_rects()[2]);
-    let _ = sebelum;
+    let _ = before;
 }
 
 #[test]
-fn settle_menyelesaikan_semuanya_seketika() {
+fn settle_finishes_everything_immediately() {
     let f = fonts();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, tiga(&f, &t, 0).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
-    hidupkan(&mut tree);
-    reconcile(&mut tree, tiga(&f, &t, 2).segmented());
-    tree.layout(BoxConstraints::loose(RUANG));
+    reconcile(&mut tree, three(&f, &t, 0).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
+    turn_on(&mut tree);
+    reconcile(&mut tree, three(&f, &t, 2).segmented());
+    tree.layout(BoxConstraints::loose(SPACE));
     assert!(is_animating(&tree));
 
     settle(&mut tree);
     assert!(!is_animating(&tree));
-    assert_eq!(daftar(&tree).active_rect(), daftar(&tree).tab_rects()[2]);
+    assert_eq!(listing(&tree).active_rect(), listing(&tree).tab_rects()[2]);
 }
 
 /// In a compact window the hanging variants are drawn shorter than their hit
@@ -845,8 +869,8 @@ fn compact_rows_are_drawn_short_and_keep_their_target() {
     for preset in Preset::ALL {
         let t = Theme::new(preset, Appearance::Light).with_density(Density::Compact);
         for variant in [TabsVariant::Underline, TabsVariant::Enclosed] {
-            let tree = pohon(tiga(&f, &t, 0).variant(variant));
-            let list = daftar(&tree);
+            let tree = sample_tree(three(&f, &t, 0).variant(variant));
+            let list = listing(&tree);
             let tab = list.tab_rects()[0];
             assert!(tab.size.height >= MIN_HIT_TARGET, "{variant:?}: {tab:?}");
             let style = TabsStyle::from_theme(&t, variant);

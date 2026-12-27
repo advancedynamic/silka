@@ -117,11 +117,11 @@ impl EditorHandle {
         if self.same(previous) {
             return;
         }
-        let mut antre = previous.0.borrow_mut();
-        if antre.is_empty() {
+        let mut queued = previous.0.borrow_mut();
+        if queued.is_empty() {
             return;
         }
-        self.0.borrow_mut().append(&mut antre);
+        self.0.borrow_mut().append(&mut queued);
     }
 }
 
@@ -221,22 +221,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn perintah_yang_diantre_diserahkan_sekali() {
+    fn queued_commands_are_handed_over_once() {
         let h = EditorHandle::new();
         h.post(EditorCommand::ToggleMark(Marks::BOLD));
         assert!(h.is_pending());
         assert_eq!(h.drain().len(), 1);
-        assert!(!h.is_pending(), "antrean sekali pakai");
+        assert!(!h.is_pending(), "the queue is single-use");
     }
 
     #[test]
-    fn handle_baru_mewarisi_antrean_lama() {
-        let lama = EditorHandle::new();
-        lama.post(EditorCommand::Undo);
-        let baru = EditorHandle::new();
-        assert_ne!(lama, baru, "handle dibandingkan per identitas");
-        baru.adopt(&lama);
-        assert_eq!(baru.drain(), vec![EditorCommand::Undo]);
-        assert!(!lama.is_pending(), "perintah dipindah, bukan disalin");
+    fn a_new_handle_inherits_the_old_queue() {
+        let old = EditorHandle::new();
+        old.post(EditorCommand::Undo);
+        let new = EditorHandle::new();
+        assert_ne!(old, new, "handles are compared by identity");
+        new.adopt(&old);
+        assert_eq!(new.drain(), vec![EditorCommand::Undo]);
+        assert!(!old.is_pending(), "commands are moved, not copied");
     }
 }

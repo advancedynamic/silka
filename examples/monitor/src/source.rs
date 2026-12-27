@@ -314,7 +314,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn synthetic_dua_kali_jalan_memberi_angka_yang_sama() {
+    fn running_synthetic_twice_gives_the_same_numbers() {
         // Reproducibility is not a nicety here: without it "the chart keeps up
         // at 60 Hz" would be a different test on every run.
         let mut a = Synthetic::new(8, Duration::from_millis(16));
@@ -326,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn nilai_synthetic_tetap_masuk_akal() {
+    fn synthetic_values_stay_plausible() {
         let mut s = Synthetic::new(10, Duration::from_millis(16));
         for i in 0..400 {
             let sample = s.sample(i as f64 * 0.016);
@@ -334,7 +334,7 @@ mod tests {
             assert!(sample.cpu.is_finite());
             assert!((0.0..=100.0).contains(&sample.cpu), "cpu {}", sample.cpu);
             for c in &sample.cores {
-                assert!((0.0..=100.0).contains(c), "inti {c}");
+                assert!((0.0..=100.0).contains(c), "core {c}");
             }
             assert!(sample.memory_used < sample.memory_total);
             assert!(sample.memory_fraction() > 0.2);
@@ -342,7 +342,7 @@ mod tests {
     }
 
     #[test]
-    fn dibekukan_berarti_sampel_berikutnya_persis_sama() {
+    fn frozen_means_the_next_sample_is_exactly_the_same() {
         // The precondition of the idle proof: "data stopped" has to mean
         // bit-identical samples, or the equality checks downstream would be
         // testing the generator's smoothness instead of the framework.
@@ -362,13 +362,13 @@ mod tests {
     }
 
     #[test]
-    fn jumlah_inti_selalu_setidaknya_satu() {
+    fn the_core_count_is_always_at_least_one() {
         let mut s = Synthetic::new(0, Duration::from_millis(16));
         assert_eq!(s.sample(0.0).cores.len(), 1);
     }
 
     #[test]
-    fn sumber_asli_tidak_pernah_menyampel_lebih_cepat_dari_yang_jujur() {
+    fn the_real_source_never_samples_faster_than_is_honest() {
         // Asking for 60 Hz from `sysinfo` does not give fresher numbers, it
         // gives wrong ones — the percentage is a ratio measured between two
         // refreshes.
@@ -379,16 +379,19 @@ mod tests {
     }
 
     #[test]
-    fn sumber_asli_melaporkan_mesin_yang_masuk_akal() {
+    fn the_real_source_reports_a_plausible_machine() {
         // The one test that touches the real machine. It asserts shape rather
         // than values: a CI runner's load is nobody's business.
         let mut s = SystemSource::new(Duration::from_millis(200));
         let sample = s.sample(0.0);
         assert!(sample.cpu.is_finite());
-        assert!(sample.memory_total > 0, "mesin tanpa RAM tidak ada");
+        assert!(sample.memory_total > 0, "there is no machine without RAM");
         assert!(sample.memory_used <= sample.memory_total);
         assert!(sample.memory_fraction().is_finite());
-        assert!(!sample.cores.is_empty(), "mesin tanpa inti tidak ada");
+        assert!(
+            !sample.cores.is_empty(),
+            "there is no machine without cores"
+        );
         assert!(sample.processes.len() <= PROCESS_LIMIT);
     }
 }

@@ -263,7 +263,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unbounded_tidak_membatasi_apa_pun() {
+    fn unbounded_limits_nothing() {
         let c = TextConstraints::UNBOUNDED;
         assert!(!c.has_bounded_width());
         assert!(!c.has_bounded_height());
@@ -272,28 +272,28 @@ mod tests {
     }
 
     #[test]
-    fn tight_memaksa_ukuran_persis() {
+    fn tight_forces_the_exact_size() {
         let c = TextConstraints::tight(Size::new(120.0, 40.0));
         assert_eq!(c.constrain(Size::new(10.0, 10.0)), Size::new(120.0, 40.0));
         assert_eq!(c.constrain(Size::new(999.0, 999.0)), Size::new(120.0, 40.0));
     }
 
     #[test]
-    fn loose_hanya_membatasi_maksimum() {
+    fn loose_only_limits_the_maximum() {
         let c = TextConstraints::loose(Size::new(120.0, 40.0));
         assert_eq!(c.constrain(Size::new(10.0, 10.0)), Size::new(10.0, 10.0));
         assert_eq!(c.constrain(Size::new(999.0, 999.0)), Size::new(120.0, 40.0));
     }
 
     #[test]
-    fn width_membatasi_lebar_saja() {
+    fn width_limits_only_the_width() {
         let c = TextConstraints::width(200.0);
         assert!(c.has_bounded_width());
         assert!(!c.has_bounded_height());
     }
 
     #[test]
-    fn normalized_membereskan_nilai_ngawur() {
+    fn normalized_fixes_nonsense_values() {
         let c = TextConstraints {
             min_width: -10.0,
             max_width: f32::NAN,
@@ -308,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn kunci_constraints_membedakan_lebar() {
+    fn constraints_key_distinguishes_widths() {
         assert_eq!(
             TextConstraints::width(100.0).key(),
             TextConstraints::width(100.0).key()
@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn measure_kosong_tetap_setinggi_satu_baris() {
+    fn empty_measure_is_still_one_line_tall() {
         let m = TextMeasure::empty(18.0, 14.0);
         assert_eq!(m.height(), 18.0);
         assert_eq!(m.width(), 0.0);

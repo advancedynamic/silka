@@ -27,7 +27,7 @@ struct Globals {
 
 /// The initial instance count allocated; it doubles as needed and never shrinks,
 /// so the steady-state frame is allocation-free.
-const KAPASITAS_AWAL: usize = 256;
+const INITIAL_CAPACITY: usize = 256;
 
 #[derive(Debug)]
 pub(crate) struct SdfPipeline {
@@ -36,7 +36,7 @@ pub(crate) struct SdfPipeline {
     bind_group_layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
     instances: wgpu::Buffer,
-    kapasitas: usize,
+    capacity: usize,
     /// The glyph atlas on the GPU.
     atlas: GlyphAtlasGpu,
     /// The image atlas on the GPU — photos, avatars, and monochrome icons.
@@ -128,7 +128,7 @@ impl SdfPipeline {
 
         let atlas = GlyphAtlasGpu::new(device, format.is_srgb());
         let images = ImageAtlasGpu::new(device, format.is_srgb());
-        let bind_group = buat_bind_group(device, &bind_group_layout, &globals, &atlas, &images);
+        let bind_group = make_bind_group(device, &bind_group_layout, &globals, &atlas, &images);
 
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("silka.sdf.layout"),
@@ -138,7 +138,7 @@ impl SdfPipeline {
 
         // Six consecutive vec4 — an exact mirror of `QuadInstance`, the last one
         // being the transform's linear part.
-        let atribut = wgpu::vertex_attr_array![
+        let attributes = wgpu::vertex_attr_array![
             0 => Float32x4,
             1 => Float32x4,
             2 => Float32x4,
@@ -157,7 +157,7 @@ impl SdfPipeline {
                 buffers: &[wgpu::VertexBufferLayout {
                     array_stride: QuadInstance::SIZE as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &atribut,
+                    attributes: &attributes,
                 }],
             },
             primitive: wgpu::PrimitiveState {
@@ -202,7 +202,7 @@ impl SdfPipeline {
             cache: None,
         });
 
-        let instances = buat_buffer_instance(device, KAPASITAS_AWAL);
+        let instances = create_instance_buffer(device, INITIAL_CAPACITY);
         let atlas_revision = (atlas.revision(), images.revision());
 
         Self {
@@ -211,7 +211,7 @@ impl SdfPipeline {
             bind_group_layout,
             bind_group,
             instances,
-            kapasitas: KAPASITAS_AWAL,
+            capacity: INITIAL_CAPACITY,
             atlas,
             images,
             atlas_revision,
@@ -235,16 +235,16 @@ impl SdfPipeline {
         let instances = list.instances();
         self.atlas.sync(device, queue, glyphs);
         self.images.sync(device, queue, images);
-        let revisi = (self.atlas.revision(), self.images.revision());
-        if revisi != self.atlas_revision {
-            self.bind_group = buat_bind_group(
+        let revision = (self.atlas.revision(), self.images.revision());
+        if revision != self.atlas_revision {
+            self.bind_group = make_bind_group(
                 device,
                 &self.bind_group_layout,
                 &self.globals,
                 &self.atlas,
                 &self.images,
             );
-            self.atlas_revision = revisi;
+            self.atlas_revision = revision;
         }
 
         let globals = Globals {
@@ -264,9 +264,9 @@ impl SdfPipeline {
         if instances.is_empty() {
             return;
         }
-        if instances.len() > self.kapasitas {
-            self.kapasitas = tumbuhkan(self.kapasitas, instances.len());
-            self.instances = buat_buffer_instance(device, self.kapasitas);
+        if instances.len() > self.capacity {
+            self.capacity = grow(self.capacity, instances.len());
+            self.instances = create_instance_buffer(device, self.capacity);
         }
         queue.write_buffer(&self.instances, 0, as_bytes(instances));
     }
@@ -299,18 +299,18 @@ impl SdfPipeline {
         // A render pass starts out covering the whole attachment; its size
         // matches the surface geometry, since the attachment is configured
         // from it.
-        let Some(penuh) = geometry.full_scissor() else {
+        let Some(full) = geometry.full_scissor() else {
             return;
         };
-        let mut terpasang = penuh;
-        let mut siap = false;
+        let mut installed = full;
+        let mut ready = false;
 
         let batches = list.batches();
-        let mulai = (first_batch as usize).min(batches.len());
-        let selesai = (last_batch as usize).clamp(mulai, batches.len());
-        for batch in &batches[mulai..selesai] {
+        let start = (first_batch as usize).min(batches.len());
+        let done = (last_batch as usize).clamp(start, batches.len());
+        for batch in &batches[start..done] {
             let scissor = match batch.clip {
-                None => penuh,
+                None => full,
                 Some(rect) => match geometry.scissor(rect) {
                     Some(s) => s,
                     // Entirely outside the surface: no pixel can get through,
@@ -321,22 +321,22 @@ impl SdfPipeline {
             if batch.end <= batch.start {
                 continue;
             }
-            if !siap {
+            if !ready {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &self.bind_group, &[]);
                 pass.set_vertex_buffer(0, self.instances.slice(..));
-                siap = true;
+                ready = true;
             }
-            if scissor != terpasang {
+            if scissor != installed {
                 pass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height);
-                terpasang = scissor;
+                installed = scissor;
             }
             pass.draw(0..4, batch.start..batch.end);
         }
     }
 }
 
-fn buat_bind_group(
+fn make_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     globals: &wgpu::Buffer,
@@ -371,10 +371,10 @@ fn buat_bind_group(
     })
 }
 
-fn buat_buffer_instance(device: &wgpu::Device, kapasitas: usize) -> wgpu::Buffer {
+fn create_instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("silka.sdf.instances"),
-        size: (kapasitas * QuadInstance::SIZE) as u64,
+        size: (capacity * QuadInstance::SIZE) as u64,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
@@ -382,12 +382,12 @@ fn buat_buffer_instance(device: &wgpu::Device, kapasitas: usize) -> wgpu::Buffer
 
 /// The next capacity: double until it is enough, so a frame that grows slowly
 /// does not allocate a buffer every frame.
-fn tumbuhkan(kapasitas: usize, dibutuhkan: usize) -> usize {
-    let mut baru = kapasitas.max(1);
-    while baru < dibutuhkan {
-        baru *= 2;
+fn grow(capacity: usize, required: usize) -> usize {
+    let mut new = capacity.max(1);
+    while new < required {
+        new *= 2;
     }
-    baru
+    new
 }
 
 #[cfg(test)]
@@ -395,21 +395,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uniform_globals_kelipatan_enam_belas_byte() {
+    fn the_globals_uniform_is_a_multiple_of_sixteen_bytes() {
         // A WebGPU uniform buffer alignment requirement.
         assert_eq!(core::mem::size_of::<Globals>() % 16, 0);
     }
 
     #[test]
-    fn kapasitas_berlipat_ganda_sampai_cukup() {
-        assert_eq!(tumbuhkan(256, 100), 256);
-        assert_eq!(tumbuhkan(256, 257), 512);
-        assert_eq!(tumbuhkan(256, 5000), 8192);
-        assert_eq!(tumbuhkan(0, 3), 4);
+    fn capacity_doubles_until_it_is_enough() {
+        assert_eq!(grow(256, 100), 256);
+        assert_eq!(grow(256, 257), 512);
+        assert_eq!(grow(256, 5000), 8192);
+        assert_eq!(grow(0, 3), 4);
     }
 
     #[test]
-    fn sumber_shader_ditanam_saat_kompilasi() {
+    fn the_shader_source_is_embedded_at_compile_time() {
         // Not a trivial test: this is what upholds the "no runtime shaders"
         // promise. If the shader source is ever read from a file or assembled
         // from strings, this constant is the first thing that has to go.
@@ -418,26 +418,32 @@ mod tests {
     }
 
     #[test]
-    fn shader_wgsl_valid_dan_entry_pointnya_ada() {
-        let modul = naga::front::wgsl::parse_str(SDF_WGSL).expect("WGSL gagal di-parse");
+    fn the_wgsl_shader_is_valid_and_has_its_entry_points() {
+        let module = naga::front::wgsl::parse_str(SDF_WGSL).expect("WGSL failed to parse");
         let mut validator = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::empty(),
         );
-        let info = validator.validate(&modul).expect("WGSL gagal divalidasi");
+        let info = validator
+            .validate(&module)
+            .expect("WGSL failed to validate");
         let _ = info;
 
-        let entri: Vec<&str> = modul.entry_points.iter().map(|e| e.name.as_str()).collect();
-        assert!(entri.contains(&"vs_main"), "entri: {entri:?}");
-        assert!(entri.contains(&"fs_main"), "entri: {entri:?}");
+        let entry: Vec<&str> = module
+            .entry_points
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
+        assert!(entry.contains(&"vs_main"), "entries: {entry:?}");
+        assert!(entry.contains(&"fs_main"), "entries: {entry:?}");
     }
 
     #[test]
-    fn shader_hanya_butuh_kapabilitas_downlevel() {
+    fn the_shader_needs_only_downlevel_capabilities() {
         // Validating with no `Capabilities` at all above already proves the
         // shader uses no optional features — the requirement for keeping the
         // older GL/Linux path open (§3.2).
-        let modul = naga::front::wgsl::parse_str(SDF_WGSL).unwrap();
-        assert_eq!(modul.entry_points.len(), 2, "hanya vs_main + fs_main");
+        let module = naga::front::wgsl::parse_str(SDF_WGSL).unwrap();
+        assert_eq!(module.entry_points.len(), 2, "only vs_main + fs_main");
     }
 }

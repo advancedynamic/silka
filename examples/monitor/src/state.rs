@@ -332,16 +332,16 @@ mod tests {
     }
 
     #[test]
-    fn kuantisasi_menahan_perubahan_yang_tidak_terlihat() {
+    fn quantisation_holds_back_changes_nobody_can_see() {
         let a = GaugeReading::quantized(8_000_000_000.0, 41.23);
         let b = GaugeReading::quantized(8_000_000_003.0, 41.24);
-        assert_eq!(a, b, "tiga byte tidak boleh memicu bangun ulang");
+        assert_eq!(a, b, "three bytes must not trigger a rebuild");
         let c = GaugeReading::quantized(8_020_000_000.0, 41.23);
-        assert_ne!(a, c, "20 MB jelas terlihat dan harus terbit");
+        assert_ne!(a, c, "20 MB is clearly visible and must be published");
     }
 
     #[test]
-    fn ringkasan_frame_tanpa_anggaran_dianggap_sehat() {
+    fn a_frame_summary_without_a_budget_counts_as_healthy() {
         // A headless run has no display link, and colouring the badge red
         // because nobody answered the question is worse than saying nothing.
         let s = FrameSummary::default();
@@ -355,13 +355,13 @@ mod tests {
     }
 
     #[test]
-    fn sampel_pertama_melompat_dan_tidak_meminta_frame() {
+    fn the_first_sample_jumps_and_requests_no_frame() {
         let rt = Runtime::new();
         let m = Monitor::new(&rt);
         m.push(sample(0.0, 40.0, 8_000_000_000, vec![proc(1, 5.0)]));
         assert!(
             m.is_settled(),
-            "pembacaan pertama harus langsung benar, bukan tumbuh dari nol"
+            "the first reading must be right at once, not grow from zero"
         );
         assert_eq!(m.advance(&tick()), Dirty::NONE);
         let r = m.reading.peek();
@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn sampel_kedua_beranimasi_lalu_berhenti() {
+    fn the_second_sample_animates_and_then_stops() {
         let rt = Runtime::new();
         let m = Monitor::new(&rt);
         m.push(sample(0.0, 10.0, 8_000_000_000, vec![]));
@@ -384,18 +384,18 @@ mod tests {
             m.advance(&tick());
             frames += 1;
         }
-        assert!(frames < 120, "spring tidak pernah selesai");
+        assert!(frames < 120, "the spring never finishes");
         assert_eq!(
             m.advance(&tick()),
             Dirty::NONE,
-            "spring yang sudah diam tidak boleh minta frame lagi"
+            "a spring at rest must not request more frames"
         );
         let r = m.reading.peek();
         assert!((r.memory_bytes - 14_000_000_000.0).abs() < 20_000_000.0);
     }
 
     #[test]
-    fn daftar_proses_yang_tidak_berubah_tidak_ditulis_ulang() {
+    fn an_unchanged_process_list_is_not_rewritten() {
         // The rebuild the table would otherwise pay sixty times a second on a
         // machine where nothing is happening.
         let rt = Runtime::new();
@@ -409,7 +409,7 @@ mod tests {
         }
         assert!(
             Rc::ptr_eq(&first, &m.processes.peek()),
-            "daftar proses yang identik tidak boleh diganti"
+            "an identical process list must not be replaced"
         );
 
         // …and a list that really did change is written.
@@ -418,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn riwayat_terus_bertambah_walau_angkanya_tetap() {
+    fn history_keeps_growing_even_when_the_numbers_stay_the_same() {
         // A scrolling chart is not "the same data" when the same value arrives
         // again: the x axis moved, so the picture moved.
         let rt = Runtime::new();
@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn indikator_frame_hanya_berubah_saat_angkanya_berubah() {
+    fn the_frame_indicator_changes_only_when_its_numbers_change() {
         let rt = Runtime::new();
         let m = Monitor::new(&rt);
         let stats = FrameStats::new();
@@ -443,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn jeda_dapat_dinyalakan_dan_dimatikan() {
+    fn pause_can_be_turned_on_and_off() {
         let rt = Runtime::new();
         let m = Monitor::new(&rt);
         assert!(m.running.peek());
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn settle_menyelesaikan_seketika() {
+    fn settle_finishes_immediately() {
         let rt = Runtime::new();
         let m = Monitor::new(&rt);
         m.push(sample(0.0, 10.0, 8_000_000_000, vec![]));

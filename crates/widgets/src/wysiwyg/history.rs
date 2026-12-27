@@ -264,35 +264,35 @@ impl History {
         if !step.open || step.ops.len() != 1 {
             return false;
         }
-        let Some(atas) = self.undo.last_mut() else {
+        let Some(top) = self.undo.last_mut() else {
             return false;
         };
-        if !atas.open || atas.ops.len() != 1 {
+        if !top.open || top.ops.len() != 1 {
             return false;
         }
-        let (sebelumnya, ekor) = {
-            let Some((pos_lama, span_lama)) = atas.ops[0].typed() else {
+        let (previous, tail) = {
+            let Some((old_pos, old_span)) = top.ops[0].typed() else {
                 return false;
             };
-            let Some((pos_baru, span_baru)) = step.ops[0].typed() else {
+            let Some((new_pos, new_span)) = step.ops[0].typed() else {
                 return false;
             };
-            if span_lama.style != span_baru.style {
+            if old_span.style != new_span.style {
                 return false;
             }
             // The new characters have to start exactly where the run so far
             // ended; typing, moving the caret, and typing again is two steps.
-            let ujung = DocPos::new(pos_lama.block, pos_lama.offset + span_lama.text.len());
-            if ujung != *pos_baru {
+            let end_from = DocPos::new(old_pos.block, old_pos.offset + old_span.text.len());
+            if end_from != *new_pos {
                 return false;
             }
-            (ujung, span_baru.text.clone())
+            (end_from, new_span.text.clone())
         };
-        let _ = sebelumnya;
-        if let Op::Insert { fragment, .. } = &mut atas.ops[0] {
-            fragment.pieces[0].spans[0].text.push_str(&ekor);
+        let _ = previous;
+        if let Op::Insert { fragment, .. } = &mut top.ops[0] {
+            fragment.pieces[0].spans[0].text.push_str(&tail);
         }
-        atas.after = step.after;
+        top.after = step.after;
         true
     }
 
@@ -303,9 +303,9 @@ impl History {
         for op in step.ops.iter().rev() {
             op.inverted().apply(doc);
         }
-        let sel = step.before;
+        let cell = step.before;
         self.redo.push(step);
-        Some(doc.clamp_selection(sel))
+        Some(doc.clamp_selection(cell))
     }
 
     /// Replay one undone step.
@@ -315,9 +315,9 @@ impl History {
         for op in &step.ops {
             op.apply(doc);
         }
-        let sel = step.after;
+        let cell = step.after;
         self.undo.push(step);
-        Some(doc.clamp_selection(sel))
+        Some(doc.clamp_selection(cell))
     }
 }
 
@@ -331,57 +331,57 @@ mod tests {
     use super::*;
     use crate::wysiwyg::document::{Block, DocRange, Marks};
 
-    fn ketik(h: &mut History, doc: &mut Document, at: DocPos, teks: &str) -> DocPos {
+    fn type_text(h: &mut History, doc: &mut Document, at: DocPos, text: &str) -> DocPos {
         let op = Op::Insert {
             at,
-            fragment: typed_fragment(teks, &InlineStyle::plain()),
+            fragment: typed_fragment(text, &InlineStyle::plain()),
         };
-        let akhir = op.apply(doc);
+        let end = op.apply(doc);
         h.push(Step::typing(
             op,
             DocSelection::caret(at),
-            DocSelection::caret(akhir),
+            DocSelection::caret(end),
         ));
-        akhir
+        end
     }
 
     #[test]
-    fn pengetikan_beruntun_jadi_satu_langkah_undo() {
+    fn continuous_typing_becomes_one_undo_step() {
         let mut doc = Document::new();
         let mut h = History::new();
         let mut pos = DocPos::START;
-        for c in "halo".chars() {
-            pos = ketik(&mut h, &mut doc, pos, &c.to_string());
+        for c in "good".chars() {
+            pos = type_text(&mut h, &mut doc, pos, &c.to_string());
         }
-        assert_eq!(h.undo_depth(), 1, "empat huruf = satu langkah");
+        assert_eq!(h.undo_depth(), 1, "four letters = one step");
         h.undo(&mut doc);
         assert_eq!(doc.block(0).text(), "");
     }
 
     #[test]
-    fn memindah_caret_memutus_penggabungan() {
+    fn moving_the_caret_breaks_the_merging() {
         let mut doc = Document::new();
         let mut h = History::new();
-        ketik(&mut h, &mut doc, DocPos::START, "ab");
+        type_text(&mut h, &mut doc, DocPos::START, "ab");
         h.break_run();
-        ketik(&mut h, &mut doc, DocPos::new(0, 0), "x");
+        type_text(&mut h, &mut doc, DocPos::new(0, 0), "x");
         assert_eq!(h.undo_depth(), 2);
         h.undo(&mut doc);
         assert_eq!(doc.block(0).text(), "ab");
     }
 
     #[test]
-    fn undo_mengembalikan_struktur_blok_bukan_cuma_teks() {
+    fn undo_restores_the_block_structure_not_just_the_text() {
         let mut doc = Document::from_blocks(vec![
-            Block::plain(BlockKind::Heading1, "Judul"),
-            Block::plain(BlockKind::Bullet, "poin"),
+            Block::plain(BlockKind::Heading1, "Title"),
+            Block::plain(BlockKind::Bullet, "point"),
         ]);
         let mut h = History::new();
         let range = DocRange::new(DocPos::new(0, 2), DocPos::new(1, 2));
-        let potongan = doc.slice(range);
+        let piece = doc.slice(range);
         let op = Op::Delete {
             at: range.start,
-            fragment: potongan,
+            fragment: piece,
         };
         op.apply(&mut doc);
         h.push(Step::one(
@@ -395,28 +395,28 @@ mod tests {
         assert_eq!(doc.block_count(), 2);
         assert_eq!(doc.block(0).kind, BlockKind::Heading1);
         assert_eq!(doc.block(1).kind, BlockKind::Bullet);
-        assert_eq!(doc.block(1).text(), "poin");
+        assert_eq!(doc.block(1).text(), "point");
     }
 
     #[test]
-    fn redo_mengulang_apa_yang_dibatalkan() {
+    fn redo_repeats_what_was_undone() {
         let mut doc = Document::new();
         let mut h = History::new();
-        ketik(&mut h, &mut doc, DocPos::START, "isi");
+        type_text(&mut h, &mut doc, DocPos::START, "content");
         h.undo(&mut doc);
         assert!(h.can_redo());
         h.redo(&mut doc);
-        assert_eq!(doc.block(0).text(), "isi");
-        assert!(!h.can_redo(), "redo habis setelah dipakai");
+        assert_eq!(doc.block(0).text(), "content");
+        assert!(!h.can_redo(), "the redo is used up");
     }
 
     #[test]
-    fn langkah_gaya_bisa_dibalik_tanpa_menyentuh_teks() {
-        let mut doc = Document::from_blocks(vec![Block::plain(BlockKind::Paragraph, "halo")]);
+    fn a_style_step_can_be_reversed_without_touching_the_text() {
+        let mut doc = Document::from_blocks(vec![Block::plain(BlockKind::Paragraph, "good")]);
         let mut h = History::new();
         let range = DocRange::new(DocPos::new(0, 0), DocPos::new(0, 2));
-        let sebelum = doc.style_runs(range);
-        let sesudah: Vec<StyleRuns> = sebelum
+        let before = doc.style_runs(range);
+        let after: Vec<StyleRuns> = before
             .iter()
             .map(|r| {
                 r.mapped(|s| InlineStyle {
@@ -425,20 +425,21 @@ mod tests {
                 })
             })
             .collect();
-        let op = Op::Restyle {
-            before: sebelum,
-            after: sesudah,
-        };
+        let op = Op::Restyle { before, after };
         op.apply(&mut doc);
         h.push(Step::one(
             op,
             DocSelection::new(range.start, range.end),
             DocSelection::new(range.start, range.end),
         ));
-        assert_eq!(doc.block(0).spans.len(), 2, "seleksi sebagian memecah span");
+        assert_eq!(
+            doc.block(0).spans.len(),
+            2,
+            "a partial selection splits the span"
+        );
 
         h.undo(&mut doc);
-        assert_eq!(doc.block(0).spans.len(), 1, "undo menyatukan lagi");
-        assert_eq!(doc.block(0).text(), "halo");
+        assert_eq!(doc.block(0).spans.len(), 1, "undo joins it again");
+        assert_eq!(doc.block(0).text(), "good");
     }
 }

@@ -74,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn setiap_remah_menunjuk_ke_awalannya_sendiri() {
+    fn every_crumb_points_to_its_own_prefix() {
         // The one bug a breadcrumb can have that matters.
         let segs = segments(Path::new("/Users/ana/Pictures"));
         assert_eq!(
@@ -88,24 +88,24 @@ mod tests {
     }
 
     #[test]
-    fn akar_punya_satu_remah_dan_bukan_nol() {
+    fn the_root_has_one_crumb_not_zero() {
         assert_eq!(labels("/"), ["/"]);
         assert_eq!(segments(Path::new("/"))[0].path, PathBuf::from("/"));
     }
 
     #[test]
-    fn lintasan_relatif_tidak_mengarang_akar() {
+    fn a_relative_path_does_not_invent_a_root() {
         assert_eq!(labels("a/b"), ["a", "b"]);
         assert_eq!(segments(Path::new("a/b"))[1].path, PathBuf::from("a/b"));
     }
 
     #[test]
-    fn spasi_dan_bukan_ascii_tetap_utuh() {
+    fn spaces_and_non_ascii_stay_intact() {
         assert_eq!(labels("/tmp/my photos/é"), ["/", "tmp", "my photos", "é"]);
     }
 
     #[test]
-    fn induk_akar_adalah_tidak_ada() {
+    fn the_parent_of_the_root_is_none() {
         // Otherwise "up" walks in circles at the top of the filesystem.
         assert_eq!(parent_of(Path::new("/")), None);
         assert_eq!(

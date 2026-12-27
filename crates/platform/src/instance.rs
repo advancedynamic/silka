@@ -482,7 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn lock_hidup_di_samping_state_aplikasi() {
+    fn the_lock_lives_next_to_the_application_state() {
         let path = instance_path("Editor", HostOs::MacOs, |k| {
             (k == "HOME").then(|| "/Users/ana".to_string())
         });
@@ -495,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn lock_bisa_dibaca_manusia_dan_dibaca_ulang() {
+    fn the_lock_is_human_readable_and_can_be_read_back() {
         let lock = Lock {
             port: 51234,
             token: "abc".into(),
@@ -506,16 +506,16 @@ mod tests {
     }
 
     #[test]
-    fn lock_rusak_ditolak_bukan_ditebak() {
+    fn a_corrupt_lock_is_rejected_not_guessed_at() {
         assert_eq!(decode_lock(""), None);
-        assert_eq!(decode_lock("bukan-angka\ntok"), None);
+        assert_eq!(decode_lock("not-a-number\ntok"), None);
         assert_eq!(decode_lock("0\ntok"), None);
         assert_eq!(decode_lock("51234\n"), None);
         assert_eq!(decode_lock("51234\n   \n"), None);
     }
 
     #[test]
-    fn nama_berkas_dengan_baris_baru_tetap_satu_argumen() {
+    fn a_file_name_with_a_newline_stays_one_argument() {
         // Legal on every Unix, and the classic way a line-based protocol
         // silently splits one file into two.
         let args = vec!["a b".to_string(), "weird\nname.md".to_string()];
@@ -524,20 +524,20 @@ mod tests {
     }
 
     #[test]
-    fn backslash_tidak_dimakan() {
+    fn backslash_is_not_swallowed() {
         let args = vec![r"C:\Users\a.md".to_string()];
         let wire = encode_message("tok", &args);
         assert_eq!(decode_message(&wire).unwrap().1, args);
     }
 
     #[test]
-    fn pesan_tanpa_token_ditolak() {
+    fn a_message_without_a_token_is_rejected() {
         assert_eq!(decode_message(""), None);
         assert_eq!(decode_message("\n\n"), None);
     }
 
     #[test]
-    fn peluncuran_tanpa_argumen_tetap_sah() {
+    fn a_launch_without_arguments_is_still_valid() {
         // "Open the application again" is a launch with nothing attached, and
         // it still has to reach the first instance so the window comes forward.
         let wire = encode_message("tok", &[]);
@@ -545,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn token_dua_proses_tidak_pernah_sama() {
+    fn tokens_of_two_processes_are_never_equal() {
         // A batch rather than a pair: two calls close enough together to read
         // the same microsecond off the clock are exactly the case that used to
         // collide, and a pair only catches it some of the time.
@@ -558,13 +558,13 @@ mod tests {
     }
 
     #[test]
-    fn instance_pertama_jadi_primary() {
-        let dir = temp_dir("pertama");
+    fn the_first_instance_becomes_primary() {
+        let dir = temp_dir("first");
         let lock = dir.join("instance.lock");
         let _ = std::fs::remove_file(&lock);
 
         let first = single_instance("Editor").lock_file(&lock);
-        let role = first.acquire().expect("lock bisa ditulis");
+        let role = first.acquire().expect("the lock is writable");
         assert!(role.is_primary());
         assert!(lock.exists());
 
@@ -574,24 +574,24 @@ mod tests {
     }
 
     #[test]
-    fn instance_kedua_meneruskan_argumennya_lalu_mengalah() {
-        let dir = temp_dir("kedua");
+    fn a_second_instance_forwards_its_arguments_and_yields() {
+        let dir = temp_dir("second");
         let lock = dir.join("instance.lock");
         let _ = std::fs::remove_file(&lock);
 
         let role = single_instance("Editor")
             .lock_file(&lock)
             .acquire()
-            .expect("lock bisa ditulis");
+            .expect("the lock is writable");
         let InstanceRole::Primary(listener) = role else {
-            panic!("yang pertama harus primary");
+            panic!("the first one must be primary");
         };
 
         let second = single_instance("Editor")
             .lock_file(&lock)
             .arguments(["/tmp/notes.md"])
             .acquire()
-            .expect("penerusan berhasil");
+            .expect("forwarding succeeds");
         assert!(!second.is_primary());
 
         let launches = poll_until(&listener, Duration::from_secs(2));
@@ -601,10 +601,10 @@ mod tests {
     }
 
     #[test]
-    fn lock_basi_diambil_alih_bukan_menggantung() {
+    fn a_stale_lock_is_taken_over_instead_of_hanging() {
         // What is left behind by a crash: a lock file pointing at a port
         // nothing listens on.
-        let dir = temp_dir("basi");
+        let dir = temp_dir("stale");
         let lock = dir.join("instance.lock");
         write_lock(
             &lock,
@@ -614,31 +614,31 @@ mod tests {
                 token: "stale".into(),
             },
         )
-        .expect("lock bisa ditulis");
+        .expect("the lock is writable");
 
         let role = single_instance("Editor")
             .lock_file(&lock)
             .acquire()
-            .expect("lock basi diambil alih");
+            .expect("a stale lock is taken over");
         assert!(role.is_primary());
     }
 
     #[test]
-    fn token_salah_diabaikan_dalam_diam() {
+    fn a_wrong_token_is_ignored_in_silence() {
         let dir = temp_dir("token");
         let lock = dir.join("instance.lock");
         let _ = std::fs::remove_file(&lock);
         let role = single_instance("Editor")
             .lock_file(&lock)
             .acquire()
-            .expect("lock bisa ditulis");
+            .expect("the lock is writable");
         let InstanceRole::Primary(listener) = role else {
-            panic!("harus primary");
+            panic!("must be primary");
         };
 
         let bogus = Lock {
             port: listener.port(),
-            token: "salah".into(),
+            token: "wrong".into(),
         };
         let _ = forward(&bogus, &["/tmp/a.md".to_string()]);
         // Long enough that the connection has certainly been accepted, so the
@@ -648,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn argumen_bawaan_diambil_dari_argv() {
+    fn default_arguments_come_from_argv() {
         // Not asserting the contents — a test binary's argv is its own — only
         // that the default is argv rather than nothing.
         let instance = single_instance("Editor");

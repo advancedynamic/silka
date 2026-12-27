@@ -28,18 +28,18 @@
 //! use silka_widgets::overlay::{overlay, overlay_layer, Anchor, Barrier, Placement, Side};
 //!
 //! # let rt = Runtime::new();
-//! # let terbuka = rt.signal(true);
+//! # let is_open = rt.signal(true);
 //! # let t = Theme::cupertino(Appearance::Dark);
-//! let tombol = Rect::new(300.0, 560.0, 80.0, 28.0); // from `anchor_rect`
+//! let button = Rect::new(300.0, 560.0, 80.0, 28.0); // from `anchor_rect`
 //! let view = overlay_layer(fixed(800.0, 600.0).background(t.color.background)).overlay(
 //!     overlay(fixed(220.0, 160.0).background(t.color.surface_elevated))
-//!         .open(terbuka.get())
+//!         .open(is_open.get())
 //!         // Popover: the content behind stays alive for screen readers.
 //!         .barrier(Barrier::Light)
-//!         .anchor(Anchor::Rect(tombol))
+//!         .anchor(Anchor::Rect(button))
 //!         .placement(Placement::anchored(Side::Bottom).gap(t.space(2.0)))
 //!         .label("Pick a date")
-//!         .on_dismiss(move || terbuka.set(false)),
+//!         .on_dismiss(move || is_open.set(false)),
 //! );
 //!
 //! let mut tree = RenderTree::new();
@@ -114,13 +114,13 @@ pub fn anchor_rect(tree: &RenderTree, trigger: NodeId, layer: NodeId) -> Anchor 
     if !tree.contains(trigger) || !tree.contains(layer) {
         return Anchor::None;
     }
-    let asal = tree.global_offset(layer);
+    let origin = tree.global_offset(layer);
     let target = tree.global_offset(trigger);
     Anchor::Rect(drawn_part(
         tree,
         trigger,
         Rect::from_origin_size(
-            Point::new(target.x - asal.x, target.y - asal.y),
+            Point::new(target.x - origin.x, target.y - origin.y),
             tree.size(trigger),
         ),
     ))
@@ -177,11 +177,11 @@ pub(crate) fn drawn_part(tree: &RenderTree, id: NodeId, rect: Rect) -> Rect {
 /// one on top".
 pub fn entries(tree: &RenderTree) -> Vec<NodeId> {
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
-fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
     if tree
         .render(id)
         .and_then(|n| n.downcast_ref::<OverlayEntry>())
@@ -189,8 +189,8 @@ fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
     {
         out.push(id);
     }
-    for anak in tree.children(id) {
-        kumpulkan(tree, *anak, out);
+    for child in tree.children(id) {
+        collect(tree, *child, out);
     }
 }
 
@@ -241,18 +241,18 @@ pub fn topmost(tree: &RenderTree) -> Option<NodeId> {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in entries(tree) {
-        let (pindah, bergerak) = match tree.node_mut_ref::<OverlayEntry>(id) {
+        let (relocate, moving) = match tree.node_mut_ref::<OverlayEntry>(id) {
             Some(o) => (o.advance(tick), o.is_animating()),
             None => continue,
         };
-        if pindah {
+        if relocate {
             // The panel moved → relayout. An overlay is a relayout boundary,
             // so the work stops inside this subtree: one animating dialog never
             // forces the whole window to be recomputed.
             tree.mark_needs_layout(id);
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }
@@ -277,7 +277,7 @@ pub fn settle(tree: &mut RenderTree) {
     }
 }
 
-/// Dismiss the topmost overlay via `cara`; true if something was actually
+/// Dismiss the topmost overlay via `way`; true if something was actually
 /// dismissed.
 ///
 /// A safety net for **Esc with nothing focused**. The normal path is different:
@@ -302,10 +302,10 @@ pub fn settle(tree: &mut RenderTree) {
 ///     dismiss_topmost(&mut tree, Dismiss::ESCAPE);
 /// }
 /// ```
-pub fn dismiss_topmost(tree: &mut RenderTree, cara: Dismiss) -> bool {
+pub fn dismiss_topmost(tree: &mut RenderTree, way: Dismiss) -> bool {
     let Some(id) = topmost(tree) else {
         return false;
     };
     tree.node_mut_ref::<OverlayEntry>(id)
-        .is_some_and(|o| o.request_dismiss(cara))
+        .is_some_and(|o| o.request_dismiss(way))
 }

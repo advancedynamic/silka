@@ -4,7 +4,7 @@
 //! Structure tests live next to the code that builds the instances (`instance.rs`
 //! is full of them, and they need no GPU). What can only be proven here is that
 //! the shader really rasterises what those instances describe — the same gap
-//! `klip.rs` exists to close for clipping:
+//! `clips.rs` exists to close for clipping:
 //!
 //! 1. a **stroke** produces a line of the requested width, and a diagonal one is
 //!    not thinner than a horizontal one (the bug the old column rasteriser had);
@@ -26,48 +26,48 @@ use silka_renderer::{Gpu, OffscreenTarget, Rgba8Image, SurfaceGeometry};
 
 /// A 64×64 point canvas at 1× — logical points and physical pixels coincide, so
 /// every assertion below can name the pixel it means.
-const SISI: f32 = 64.0;
+const SIDE: f32 = 64.0;
 
 fn gpu() -> Option<Gpu> {
     match Gpu::headless() {
         Ok(gpu) => Some(gpu),
         Err(e) => {
-            eprintln!("dilewati: tidak ada GPU untuk render headless ({e})");
+            eprintln!("skipped: no GPU for headless rendering ({e})");
             None
         }
     }
 }
 
-fn kanvas(gpu: &Gpu) -> OffscreenTarget {
+fn canvas(gpu: &Gpu) -> OffscreenTarget {
     OffscreenTarget::new(
         gpu,
-        SurfaceGeometry::from_logical(Size::new(SISI, SISI), 1.0),
+        SurfaceGeometry::from_logical(Size::new(SIDE, SIDE), 1.0),
     )
-    .expect("target headless gagal dibuat")
+    .expect("failed to create the headless target")
 }
 
 fn render(gpu: &Gpu, scene: &Scene) -> Rgba8Image {
-    kanvas(gpu).render(gpu, scene).expect("render gagal")
+    canvas(gpu).render(gpu, scene).expect("render failed")
 }
 
-fn render_dengan_gambar(gpu: &Gpu, scene: &Scene, atlas: &mut ImageAtlas) -> Rgba8Image {
-    kanvas(gpu)
+fn render_with_image(gpu: &Gpu, scene: &Scene, atlas: &mut ImageAtlas) -> Rgba8Image {
+    canvas(gpu)
         .render_with_sources(gpu, scene, &mut NoGlyphs, atlas)
-        .expect("render gagal")
+        .expect("render failed")
 }
 
 /// True when a pixel is clearly lit rather than background or a faint AA edge.
-fn menyala(img: &Rgba8Image, x: u32, y: u32) -> bool {
+fn lit(img: &Rgba8Image, x: u32, y: u32) -> bool {
     img.pixel(x, y)[0] > 128
 }
 
 /// How many lit pixels a vertical column holds — the thickness of a line as the
 /// screen actually shows it.
-fn tebal_kolom(img: &Rgba8Image, x: u32) -> u32 {
-    (0..img.height()).filter(|y| menyala(img, x, *y)).count() as u32
+fn column_thickness(img: &Rgba8Image, x: u32) -> u32 {
+    (0..img.height()).filter(|y| lit(img, x, *y)).count() as u32
 }
 
-fn scene_hitam() -> Scene {
+fn black_scene() -> Scene {
     Scene::new(Color::BLACK)
 }
 
@@ -87,9 +87,9 @@ fn linear(v: u8) -> f32 {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn stroke_menggambar_garis_selebar_yang_diminta() {
+fn a_stroke_draws_a_line_of_the_requested_width() {
     let Some(gpu) = gpu() else { return };
-    let mut s = scene_hitam();
+    let mut s = black_scene();
     s.push(Stroke::line(
         Point::new(8.0, 32.0),
         Point::new(56.0, 32.0),
@@ -100,32 +100,32 @@ fn stroke_menggambar_garis_selebar_yang_diminta() {
 
     // The centre of the line is lit, and its thickness is the width asked for
     // (± one pixel of anti-aliasing at each edge).
+    assert!(lit(&img, 32, 32), "the line was not drawn at all");
+    let thickness = column_thickness(&img, 32);
     assert!(
-        menyala(&img, 32, 32),
-        "garisnya tidak tergambar sama sekali"
+        (5..=7).contains(&thickness),
+        "thickness is {thickness}, should be 6"
     );
-    let tebal = tebal_kolom(&img, 32);
-    assert!((5..=7).contains(&tebal), "tebal {tebal}, seharusnya 6");
     // Well away from the line there is nothing at all.
     assert_eq!(img.pixel(32, 8), [0, 0, 0, 255]);
-    assert_eq!(img.pixel(4, 32), [0, 0, 0, 255], "sebelum ujung kiri");
+    assert_eq!(img.pixel(4, 32), [0, 0, 0, 255], "before the left end");
 }
 
 #[test]
-fn ruas_diagonal_tidak_lebih_tipis_dari_yang_datar() {
+fn a_diagonal_segment_is_no_thinner_than_a_flat_one() {
     // The exact bug the column rasteriser had: a diagonal drawn as one box per
     // pixel column thins out unless its height is corrected by √(1+m²). A capsule
     // has the right thickness by construction.
     let Some(gpu) = gpu() else { return };
 
-    let mut datar = scene_hitam();
-    datar.push(Stroke::line(
+    let mut flat = black_scene();
+    flat.push(Stroke::line(
         Point::new(8.0, 32.0),
         Point::new(56.0, 32.0),
         Color::WHITE,
         6.0,
     ));
-    let mut diagonal = scene_hitam();
+    let mut diagonal = black_scene();
     diagonal.push(Stroke::line(
         Point::new(8.0, 8.0),
         Point::new(56.0, 56.0),
@@ -133,18 +133,18 @@ fn ruas_diagonal_tidak_lebih_tipis_dari_yang_datar() {
         6.0,
     ));
 
-    let a = tebal_kolom(&render(&gpu, &datar), 32);
-    let b = tebal_kolom(&render(&gpu, &diagonal), 32);
+    let a = column_thickness(&render(&gpu, &flat), 32);
+    let b = column_thickness(&render(&gpu, &diagonal), 32);
     // A 45° line covers √2 times more rows for the same perpendicular width.
-    assert!(b >= a, "diagonal {b} lebih tipis dari datar {a}");
-    assert!(b <= a * 2, "diagonal {b} jauh terlalu gemuk (datar {a})");
+    assert!(b >= a, "diagonal {b} is thinner than flat {a}");
+    assert!(b <= a * 2, "diagonal {b} is far too thick (flat {a})");
 }
 
 #[test]
-fn cap_bulat_melewati_ujungnya_cap_datar_tidak() {
+fn a_round_cap_passes_its_end_and_a_flat_cap_does_not() {
     let Some(gpu) = gpu() else { return };
-    let garis = |cap: LineCap| {
-        let mut s = scene_hitam();
+    let line = |cap: LineCap| {
+        let mut s = black_scene();
         s.push(
             Stroke::line(
                 Point::new(20.0, 32.0),
@@ -157,38 +157,38 @@ fn cap_bulat_melewati_ujungnya_cap_datar_tidak() {
         render(&gpu, &s)
     };
 
-    let bulat = garis(LineCap::Round);
-    let datar = garis(LineCap::Butt);
+    let round = line(LineCap::Round);
+    let flat = line(LineCap::Butt);
     // Two points past the endpoint: inside a round cap (radius 4), outside a
     // butt cap.
-    assert!(menyala(&bulat, 46, 32), "cap bulat tidak membulat");
-    assert!(!menyala(&datar, 46, 32), "cap datar malah memanjang");
+    assert!(lit(&round, 46, 32), "the round cap is not rounded");
+    assert!(!lit(&flat, 46, 32), "the flat cap got longer instead");
     // Both are lit well inside the segment.
-    assert!(menyala(&bulat, 32, 32) && menyala(&datar, 32, 32));
+    assert!(lit(&round, 32, 32) && lit(&flat, 32, 32));
 }
 
 #[test]
-fn polyline_tersambung_di_simpulnya() {
+fn a_polyline_is_connected_at_its_vertices() {
     // A notch at a join is the classic artefact of drawing segments separately;
     // the round join dot is what fills the wedge.
     let Some(gpu) = gpu() else { return };
-    let mut s = scene_hitam();
-    let mut garis = Stroke::new(Color::WHITE, 6.0)
+    let mut s = black_scene();
+    let mut line = Stroke::new(Color::WHITE, 6.0)
         .cap(LineCap::Butt)
         .join(LineJoin::Round);
-    garis.extend([
+    line.extend([
         Point::new(8.0, 48.0),
         Point::new(32.0, 16.0),
         Point::new(56.0, 48.0),
     ]);
-    s.push(garis);
+    s.push(line);
     let img = render(&gpu, &s);
 
     // The apex itself is covered — that is the join.
-    assert!(menyala(&img, 32, 17), "sambungan berlubang di puncaknya");
+    assert!(lit(&img, 32, 17), "the join has a hole at its peak");
     // And both arms are drawn.
-    assert!(menyala(&img, 20, 32));
-    assert!(menyala(&img, 44, 32));
+    assert!(lit(&img, 20, 32));
+    assert!(lit(&img, 44, 32));
 }
 
 // ---------------------------------------------------------------------------
@@ -196,52 +196,52 @@ fn polyline_tersambung_di_simpulnya() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn transform_memindahkan_piksel_bukan_hanya_geometri() {
+fn a_transform_moves_pixels_not_just_geometry() {
     let Some(gpu) = gpu() else { return };
-    let kotak = Rect::new(16.0, 16.0, 32.0, 32.0);
+    let bounds = Rect::new(16.0, 16.0, 32.0, 32.0);
 
-    let mut apa_adanya = scene_hitam();
-    apa_adanya.push(Quad::new(kotak).background(Color::WHITE));
-    let penuh = render(&gpu, &apa_adanya);
-    assert!(
-        menyala(&penuh, 20, 20),
-        "kontrol: kotak penuh menutupi (20,20)"
-    );
+    let mut as_is = black_scene();
+    as_is.push(Quad::new(bounds).background(Color::WHITE));
+    let full = render(&gpu, &as_is);
+    assert!(lit(&full, 20, 20), "control: the full box covers (20,20)");
 
-    let mut mengecil = scene_hitam();
-    mengecil.with_transform(Transform::scale_around(kotak.center(), 0.5, 0.5), |s| {
-        s.push(Quad::new(kotak).background(Color::WHITE));
+    let mut shrinking = black_scene();
+    shrinking.with_transform(Transform::scale_around(bounds.center(), 0.5, 0.5), |s| {
+        s.push(Quad::new(bounds).background(Color::WHITE));
     });
-    let kecil = render(&gpu, &mengecil);
+    let small = render(&gpu, &shrinking);
 
     // The centre stays put — that is what "around the centre" means…
-    assert!(menyala(&kecil, 32, 32));
+    assert!(lit(&small, 32, 32));
     // …and the corner the full-size box covered is now background.
     assert!(
-        !menyala(&kecil, 20, 20),
-        "transform tidak berpengaruh pada piksel"
+        !lit(&small, 20, 20),
+        "the transform has no effect on the pixels"
     );
     // The scaled box covers 24..40, so its own corner is lit.
-    assert!(menyala(&kecil, 26, 26));
+    assert!(lit(&small, 26, 26));
 }
 
 #[test]
-fn rotasi_memiringkan_kotak() {
+fn rotation_tilts_the_box() {
     let Some(gpu) = gpu() else { return };
-    let kotak = Rect::new(24.0, 28.0, 16.0, 8.0);
-    let mut s = scene_hitam();
+    let bounds = Rect::new(24.0, 28.0, 16.0, 8.0);
+    let mut s = black_scene();
     s.with_transform(
-        Transform::rotate_around(kotak.center(), core::f32::consts::FRAC_PI_2),
+        Transform::rotate_around(bounds.center(), core::f32::consts::FRAC_PI_2),
         |s| {
-            s.push(Quad::new(kotak).background(Color::WHITE));
+            s.push(Quad::new(bounds).background(Color::WHITE));
         },
     );
     let img = render(&gpu, &s);
     // A quarter turn swaps the box's axes: what was wide is now tall.
-    assert!(menyala(&img, 32, 26), "tidak berputar: atas-bawah kosong");
     assert!(
-        !menyala(&img, 22, 32),
-        "tidak berputar: kiri-kanan masih terisi"
+        lit(&img, 32, 26),
+        "did not rotate: top and bottom are empty"
+    );
+    assert!(
+        !lit(&img, 22, 32),
+        "did not rotate: left and right are still filled"
     );
 }
 
@@ -250,20 +250,22 @@ fn rotasi_memiringkan_kotak() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn gambar_menampilkan_texelnya_sendiri() {
+fn an_image_shows_its_own_texels() {
     let Some(gpu) = gpu() else { return };
     // A 2×2 bitmap: red, green / blue, white.
     let mut atlas = ImageAtlas::new();
     #[rustfmt::skip]
-    let piksel: [u8; 16] = [
+    let pixels: [u8; 16] = [
         255, 0, 0, 255,   0, 255, 0, 255,
         0, 0, 255, 255,   255, 255, 255, 255,
     ];
-    let id = atlas.insert_rgba(2, 2, &piksel).expect("masuk atlas");
+    let id = atlas
+        .insert_rgba(2, 2, &pixels)
+        .expect("goes into the atlas");
 
-    let mut s = scene_hitam();
+    let mut s = black_scene();
     s.push(ImageQuad::new(Rect::new(0.0, 0.0, 32.0, 32.0), id));
-    let img = render_dengan_gambar(&gpu, &s, &mut atlas);
+    let img = render_with_image(&gpu, &s, &mut atlas);
 
     // Sampled a quarter and three quarters across, as near the texel centres as
     // whole pixels allow: a pixel centre sits half a pixel off, which is 1/32 of
@@ -276,16 +278,15 @@ fn gambar_menampilkan_texelnya_sendiri() {
     // tolerance stated in encoded bytes would have to be ~50 wide — wide enough
     // to accept a genuinely wrong texel. In linear light the same blend is a
     // budget of a few per cent, which is what this test actually means.
-    let dekat =
-        |a: [u8; 4], b: [u8; 3]| (0..3).all(|i| (linear(a[i]) - linear(b[i])).abs() <= 0.08);
-    assert!(dekat(img.pixel(8, 8), [255, 0, 0]), "{:?}", img.pixel(8, 8));
+    let near = |a: [u8; 4], b: [u8; 3]| (0..3).all(|i| (linear(a[i]) - linear(b[i])).abs() <= 0.08);
+    assert!(near(img.pixel(8, 8), [255, 0, 0]), "{:?}", img.pixel(8, 8));
     assert!(
-        dekat(img.pixel(24, 8), [0, 255, 0]),
+        near(img.pixel(24, 8), [0, 255, 0]),
         "{:?}",
         img.pixel(24, 8)
     );
     assert!(
-        dekat(img.pixel(8, 24), [0, 0, 255]),
+        near(img.pixel(8, 24), [0, 0, 255]),
         "{:?}",
         img.pixel(8, 24)
     );
@@ -294,36 +295,40 @@ fn gambar_menampilkan_texelnya_sendiri() {
 }
 
 #[test]
-fn ikon_monokrom_diwarnai_oleh_tokennya() {
+fn a_monochrome_icon_is_colored_by_its_token() {
     // The reason an icon lives in the same atlas as a photograph: its entry is
     // coverage, and the command's tint is what colours it — so one bitmap serves
     // every token.
     let Some(gpu) = gpu() else { return };
     let mut atlas = ImageAtlas::new();
-    let id = atlas.insert_mask(1, 1, &[255]).expect("masuk atlas");
+    let id = atlas
+        .insert_mask(1, 1, &[255])
+        .expect("goes into the atlas");
 
-    let biru = Color::hex(0x0A84FF);
-    let mut s = scene_hitam();
-    s.push(ImageQuad::new(Rect::new(16.0, 16.0, 32.0, 32.0), id).tint(biru));
-    let img = render_dengan_gambar(&gpu, &s, &mut atlas);
+    let blue = Color::hex(0x0A84FF);
+    let mut s = black_scene();
+    s.push(ImageQuad::new(Rect::new(16.0, 16.0, 32.0, 32.0), id).tint(blue));
+    let img = render_with_image(&gpu, &s, &mut atlas);
 
     let p = img.pixel(32, 32);
-    assert!(p[2] > 200, "ikon tidak berwarna token: {p:?}");
-    assert!(p[0] < 80, "ikon tidak berwarna token: {p:?}");
+    assert!(p[2] > 200, "the icon does not have the token color: {p:?}");
+    assert!(p[0] < 80, "the icon does not have the token color: {p:?}");
 }
 
 #[test]
-fn sudut_gambar_memotong_bitmapnya() {
+fn image_corners_cut_the_bitmap() {
     // What makes an avatar a circle: the same superellipse that rounds a box,
     // applied as a mask over the bitmap.
     let Some(gpu) = gpu() else { return };
     let mut atlas = ImageAtlas::new();
-    let id = atlas.insert_mask(1, 1, &[255]).expect("masuk atlas");
+    let id = atlas
+        .insert_mask(1, 1, &[255])
+        .expect("goes into the atlas");
 
-    let kotak = Rect::new(16.0, 16.0, 32.0, 32.0);
-    let mut s = scene_hitam();
+    let bounds = Rect::new(16.0, 16.0, 32.0, 32.0);
+    let mut s = black_scene();
     s.push(
-        ImageQuad::new(kotak, id)
+        ImageQuad::new(bounds, id)
             .tint(Color::WHITE)
             // radius_full on a square box = a circle.
             .corners(silka_paint::Corners::uniform(
@@ -332,12 +337,12 @@ fn sudut_gambar_memotong_bitmapnya() {
             ))
             .normalized(),
     );
-    let img = render_dengan_gambar(&gpu, &s, &mut atlas);
+    let img = render_with_image(&gpu, &s, &mut atlas);
 
-    assert!(menyala(&img, 32, 32), "tengah harus terisi");
+    assert!(lit(&img, 32, 32), "the middle must be filled");
     assert!(
-        !menyala(&img, 17, 17),
-        "sudut harus terpotong oleh masker bulat"
+        !lit(&img, 17, 17),
+        "the corner must be cut by the round mask"
     );
 }
 
@@ -346,105 +351,108 @@ fn sudut_gambar_memotong_bitmapnya() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn layer_menerapkan_opasitas_kelompok() {
+fn a_layer_applies_group_opacity() {
     let Some(gpu) = gpu() else { return };
-    let kotak = Rect::new(16.0, 16.0, 32.0, 32.0);
+    let bounds = Rect::new(16.0, 16.0, 32.0, 32.0);
 
-    let mut s = scene_hitam();
-    s.with_layer(Layer::new(kotak).opacity(0.5), |s| {
-        s.push(Quad::new(kotak).background(Color::WHITE));
+    let mut s = black_scene();
+    s.with_layer(Layer::new(bounds).opacity(0.5), |s| {
+        s.push(Quad::new(bounds).background(Color::WHITE));
     });
     let img = render(&gpu, &s);
 
     let p = img.pixel(32, 32);
-    assert!(p[0] > 40 && p[0] < 250, "bukan setengah transparan: {p:?}");
-    assert_eq!(p[0], p[1], "harus tetap kelabu netral: {p:?}");
-    assert_eq!(p[1], p[2], "harus tetap kelabu netral: {p:?}");
+    assert!(p[0] > 40 && p[0] < 250, "not half transparent: {p:?}");
+    assert_eq!(p[0], p[1], "must stay a neutral gray: {p:?}");
+    assert_eq!(p[1], p[2], "must stay a neutral gray: {p:?}");
     // Outside the layer bounds nothing is composited at all.
     assert_eq!(img.pixel(4, 4), [0, 0, 0, 255]);
 }
 
 #[test]
-fn layer_pass_through_sama_dengan_menggambar_langsung() {
+fn a_pass_through_layer_equals_drawing_directly() {
     // The promise that makes it safe to wrap a subtree defensively: a layer with
     // nothing to do must produce the very same pixels, with no texture involved.
     let Some(gpu) = gpu() else { return };
-    let kotak = Rect::new(16.0, 16.0, 32.0, 32.0);
+    let bounds = Rect::new(16.0, 16.0, 32.0, 32.0);
 
-    let mut langsung = scene_hitam();
-    langsung.push(Quad::new(kotak).background(Color::WHITE));
+    let mut direct = black_scene();
+    direct.push(Quad::new(bounds).background(Color::WHITE));
 
-    let mut berlapis = scene_hitam();
-    berlapis.with_layer(Layer::new(kotak), |s| {
-        s.push(Quad::new(kotak).background(Color::WHITE));
+    let mut layered = black_scene();
+    layered.with_layer(Layer::new(bounds), |s| {
+        s.push(Quad::new(bounds).background(Color::WHITE));
     });
 
     assert_eq!(
-        render(&gpu, &langsung).pixels(),
-        render(&gpu, &berlapis).pixels()
+        render(&gpu, &direct).pixels(),
+        render(&gpu, &layered).pixels()
     );
 }
 
 #[test]
-fn layer_blur_membocorkan_warna_keluar_bentuknya() {
+fn a_blur_layer_bleeds_color_outside_its_shape() {
     let Some(gpu) = gpu() else { return };
-    let batas = Rect::new(8.0, 8.0, 48.0, 48.0);
-    let bentuk = Rect::new(28.0, 28.0, 8.0, 8.0);
+    let limit = Rect::new(8.0, 8.0, 48.0, 48.0);
+    let shape = Rect::new(28.0, 28.0, 8.0, 8.0);
 
-    let mut tajam = scene_hitam();
-    tajam.push(Quad::new(bentuk).background(Color::WHITE));
-    let tajam = render(&gpu, &tajam);
+    let mut sharp = black_scene();
+    sharp.push(Quad::new(shape).background(Color::WHITE));
+    let sharp = render(&gpu, &sharp);
     assert_eq!(
-        tajam.pixel(20, 32),
+        sharp.pixel(20, 32),
         [0, 0, 0, 255],
-        "kontrol: tanpa blur di luar bentuk harus kosong"
+        "control: without blur, outside the shape must be empty"
     );
 
-    let mut kabur = scene_hitam();
-    kabur.with_layer(Layer::new(batas).blur(12.0), |s| {
-        s.push(Quad::new(bentuk).background(Color::WHITE));
+    let mut blurry = black_scene();
+    blurry.with_layer(Layer::new(limit).blur(12.0), |s| {
+        s.push(Quad::new(shape).background(Color::WHITE));
     });
-    let kabur = render(&gpu, &kabur);
+    let blurry = render(&gpu, &blurry);
 
     // Colour has spread outside the square that was drawn…
     assert!(
-        kabur.pixel(20, 32)[0] > 2,
-        "tidak ada blur sama sekali: {:?}",
-        kabur.pixel(20, 32)
+        blurry.pixel(20, 32)[0] > 2,
+        "there is no blur at all: {:?}",
+        blurry.pixel(20, 32)
     );
     // …and the centre has given some of its light away.
     assert!(
-        kabur.pixel(32, 32)[0] < 255,
-        "pusatnya tidak meredup: {:?}",
-        kabur.pixel(32, 32)
+        blurry.pixel(32, 32)[0] < 255,
+        "the center did not dim: {:?}",
+        blurry.pixel(32, 32)
     );
     // Still nothing beyond the layer's own bounds.
-    assert_eq!(kabur.pixel(2, 2), [0, 0, 0, 255]);
+    assert_eq!(blurry.pixel(2, 2), [0, 0, 0, 255]);
 }
 
 #[test]
-fn banyak_layer_dan_perintah_biasa_bercampur_tanpa_kehilangan_urutan() {
+fn many_layers_and_plain_commands_mix_without_losing_order() {
     // Two sibling layers reuse one target texture. If the second failed to clear
     // it, the first one's pixels would show up inside the second — the bug this
     // test exists to catch.
     let Some(gpu) = gpu() else { return };
-    let kiri = Rect::new(4.0, 24.0, 16.0, 16.0);
-    let kanan = Rect::new(44.0, 24.0, 16.0, 16.0);
+    let left = Rect::new(4.0, 24.0, 16.0, 16.0);
+    let right = Rect::new(44.0, 24.0, 16.0, 16.0);
 
-    let mut s = scene_hitam();
-    s.with_layer(Layer::new(kiri).opacity(0.9), |s| {
-        s.push(Quad::new(kiri).background(Color::WHITE));
+    let mut s = black_scene();
+    s.with_layer(Layer::new(left).opacity(0.9), |s| {
+        s.push(Quad::new(left).background(Color::WHITE));
     });
     s.push(Quad::new(Rect::new(28.0, 28.0, 8.0, 8.0)).background(Color::WHITE));
-    s.with_layer(Layer::new(kanan).opacity(0.9), |s| {
-        s.push(Quad::new(kanan).background(Color::WHITE));
+    s.with_layer(Layer::new(right).opacity(0.9), |s| {
+        s.push(Quad::new(right).background(Color::WHITE));
     });
     let img = render(&gpu, &s);
 
-    assert!(menyala(&img, 12, 32), "layer pertama hilang");
-    assert!(menyala(&img, 32, 32), "perintah di antara dua layer hilang");
-    assert!(menyala(&img, 52, 32), "layer kedua hilang");
+    assert!(lit(&img, 12, 32), "the first layer is missing");
+    assert!(
+        lit(&img, 32, 32),
+        "the command between the two layers is missing"
+    );
+    assert!(lit(&img, 52, 32), "the second layer is missing");
     // The gaps between them stayed empty: no layer leaked into another.
-    assert!(!menyala(&img, 24, 32));
-    assert!(!menyala(&img, 40, 32));
+    assert!(!lit(&img, 24, 32));
+    assert!(!lit(&img, 40, 32));
 }

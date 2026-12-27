@@ -367,7 +367,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_runtime_tugas_pemuatan_tidak_panik() {
+    fn without_a_runtime_the_loading_task_does_not_panic() {
         // The headless construction a test uses: `load` marks the directory as
         // in flight and returns, rather than trying to spawn on a queue that
         // is not there.
@@ -378,7 +378,7 @@ mod tests {
     }
 
     #[test]
-    fn memuat_dua_kali_tidak_memulai_dua_pemindaian() {
+    fn loading_twice_does_not_start_two_scans() {
         let (_rt, ex) = explorer("/tmp/silka-files-twice");
         let path = Path::new("/tmp/silka-files-twice");
         ex.load(path);
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn baris_tersembunyi_disaring_kecuali_diminta() {
+    fn hidden_rows_are_filtered_out_unless_requested() {
         let (_rt, ex) = explorer("/tmp/silka-files-hidden");
         let dir = PathBuf::from("/tmp/silka-files-hidden");
         ex.cache.finish(
@@ -411,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn menyaring_tanpa_yang_tersembunyi_tidak_menyalin_apa_pun() {
+    fn filtering_with_nothing_hidden_copies_nothing() {
         // The cheap path: the same allocation comes back out.
         let (_rt, ex) = explorer("/tmp/silka-files-nofilter");
         let dir = PathBuf::from("/tmp/silka-files-nofilter");
@@ -424,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn seretan_membawa_baris_yang_digenggam() {
+    fn a_drag_carries_the_grabbed_rows() {
         let (_rt, ex) = explorer("/tmp/silka-files-drag");
         let dir = PathBuf::from("/tmp/silka-files-drag");
         ex.cache.finish(
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn hasil_operasi_memindai_ulang_dan_melepas_seleksi() {
+    fn an_operation_result_rescans_and_clears_the_selection() {
         let (_rt, ex) = explorer("/tmp/silka-files-op");
         let dir = PathBuf::from("/tmp/silka-files-op");
         ex.cache.finish(&dir, Ok(Vec::new()));
@@ -458,14 +458,14 @@ mod tests {
     }
 
     #[test]
-    fn akar_bawaan_bukan_akar_filesystem() {
+    fn the_default_root_is_not_the_filesystem_root() {
         let root = default_root();
         assert_ne!(root, PathBuf::from("/"));
         assert!(root.is_absolute() || root.exists());
     }
 
     #[test]
-    fn nama_tampilan_menangani_lintasan_tanpa_komponen() {
+    fn the_display_name_handles_a_path_without_components() {
         assert_eq!(display_name(Path::new("/tmp/a.txt")), "a.txt");
         assert_eq!(display_name(Path::new("/")), "/");
     }

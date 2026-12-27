@@ -89,19 +89,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn membaca_setelan_mac_tidak_pernah_panik() {
+    fn reading_mac_settings_never_panics() {
         // Whatever this machine has configured — accent on Multicolor, no
         // accessibility domain at all — reading it must produce a value.
         for appearance in [Appearance::Light, Appearance::Dark] {
             let s = read(appearance);
             if let Some(c) = s.accent {
-                assert_eq!(c.a, 1.0, "aksen OS selalu buram");
+                assert_eq!(c.a, 1.0, "the OS accent is always opaque");
             }
         }
     }
 
     #[test]
-    fn bendera_aksesibilitas_sepakat_dengan_yang_dipakai_vibrancy() {
+    fn accessibility_flags_agree_with_what_vibrancy_uses() {
         // Two readers of one setting is one too many *if they can disagree*: a
         // window whose blur is off but whose tokens are still translucent looks
         // broken in a way nobody would think to test for.
@@ -112,7 +112,7 @@ mod tests {
     }
 
     #[test]
-    fn membaca_dua_kali_memberi_jawaban_yang_sama() {
+    fn reading_twice_gives_the_same_answer() {
         // No caching of our own: two reads in a row see the same OS state.
         assert_eq!(read(Appearance::Dark), read(Appearance::Dark));
     }

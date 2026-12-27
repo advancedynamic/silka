@@ -126,10 +126,10 @@ impl TreeMetrics {
     /// rather than sliding); rows below it are pulled up by whatever height has
     /// not been made yet.
     pub fn row_top(&self, index: usize) -> f32 {
-        let dasar = self.base.row_top(index);
+        let base = self.base.row_top(index);
         match self.gap {
-            Some(g) if index >= g.end() => dasar - self.hidden(),
-            _ => dasar,
+            Some(g) if index >= g.end() => base - self.hidden(),
+            _ => base,
         }
     }
 
@@ -156,15 +156,15 @@ impl TreeMetrics {
         let Some(g) = self.gap.filter(|g| g.len > 0) else {
             return (y / extent).floor() as isize;
         };
-        let atas_blok = g.first as f32 * extent;
-        if y < atas_blok {
+        let block_top = g.first as f32 * extent;
+        if y < block_top {
             return (y / extent).floor() as isize;
         }
-        let terbuka = self.block_height();
-        if y < atas_blok + terbuka {
-            return g.first as isize + ((y - atas_blok) / extent).floor() as isize;
+        let is_open = self.block_height();
+        if y < block_top + is_open {
+            return g.first as isize + ((y - block_top) / extent).floor() as isize;
         }
-        g.end() as isize + ((y - atas_blok - terbuka) / extent).floor() as isize
+        g.end() as isize + ((y - block_top - is_open) / extent).floor() as isize
     }
 
     /// The rows that must be materialized at scroll offset `offset`.
@@ -179,32 +179,32 @@ impl TreeMetrics {
         if self.base.count == 0 || self.base.extent <= 0.0 || self.base.viewport <= 0.0 {
             return ListRange::EMPTY;
         }
-        let atas = offset;
-        let bawah = offset + self.base.viewport;
-        if bawah <= self.base.header {
+        let top = offset;
+        let bottom = offset + self.base.viewport;
+        if bottom <= self.base.header {
             return ListRange {
                 first: 0,
                 len: overscan.min(self.base.count),
             };
         }
-        let terakhir_data = (self.base.count - 1) as isize;
-        let pertama = self.index_unclamped(atas.max(self.base.header)).max(0);
+        let last_data = (self.base.count - 1) as isize;
+        let first = self.index_unclamped(top.max(self.base.header)).max(0);
         // Half a point back from the bottom edge: a viewport ending exactly on
         // a row boundary must not build the row that only touches it.
-        let terakhir = self
-            .index_unclamped(bawah - self.base.extent.min(1.0) * 0.5)
-            .min(terakhir_data);
-        if terakhir < 0 || pertama > terakhir_data {
+        let last = self
+            .index_unclamped(bottom - self.base.extent.min(1.0) * 0.5)
+            .min(last_data);
+        if last < 0 || first > last_data {
             return ListRange::EMPTY;
         }
-        let pertama = (pertama - overscan as isize).max(0) as usize;
-        let terakhir = (terakhir + overscan as isize).min(terakhir_data) as usize;
-        if pertama > terakhir {
+        let first = (first - overscan as isize).max(0) as usize;
+        let last = (last + overscan as isize).min(last_data) as usize;
+        if first > last {
             return ListRange::EMPTY;
         }
         ListRange {
-            first: pertama,
-            len: terakhir - pertama + 1,
+            first,
+            len: last - first + 1,
         }
     }
 
@@ -213,8 +213,8 @@ impl TreeMetrics {
     pub fn block_rows(&self) -> usize {
         match self.gap {
             Some(g) if g.len > 0 && self.base.extent > 0.0 => {
-                let muat = (self.block_height() / self.base.extent).ceil();
-                (muat.max(0.0) as usize).min(g.len)
+                let load = (self.block_height() / self.base.extent).ceil();
+                (load.max(0.0) as usize).min(g.len)
             }
             _ => 0,
         }
@@ -228,19 +228,19 @@ impl TreeMetrics {
     /// building a thousand invisible rows is exactly the failure virtualization
     /// exists to prevent. Splitting drops them.
     pub fn window(&self, offset: f32, overscan: usize) -> TreeWindow {
-        let rentang = self.visible_range(offset, overscan);
+        let span = self.visible_range(offset, overscan);
         let Some(g) = self.gap.filter(|g| g.len > 0) else {
             return TreeWindow {
-                before: rentang,
+                before: span,
                 inside: ListRange::EMPTY,
                 after: ListRange::EMPTY,
             };
         };
-        let terlihat = self.block_rows();
+        let visible = self.block_rows();
         TreeWindow {
-            before: iris(rentang, 0, g.first),
-            inside: iris(rentang, g.first, g.first + terlihat),
-            after: iris(rentang, g.end(), self.base.count),
+            before: iris(span, 0, g.first),
+            inside: iris(span, g.first, g.first + visible),
+            after: iris(span, g.end(), self.base.count),
         }
     }
 
@@ -250,15 +250,15 @@ impl TreeMetrics {
             return offset;
         }
         let index = index.min(self.base.count - 1);
-        let atas = self.row_top(index);
-        let bawah = atas + self.base.extent;
-        let mut hasil = offset;
-        if atas < offset {
-            hasil = atas;
-        } else if bawah > offset + self.base.viewport {
-            hasil = bawah - self.base.viewport;
+        let top = self.row_top(index);
+        let bottom = top + self.base.extent;
+        let mut result = offset;
+        if top < offset {
+            result = top;
+        } else if bottom > offset + self.base.viewport {
+            result = bottom - self.base.viewport;
         }
-        hasil.clamp(0.0, self.max_scroll())
+        result.clamp(0.0, self.max_scroll())
     }
 }
 
@@ -322,7 +322,7 @@ impl TreeWindow {
 mod tests {
     use super::*;
 
-    fn dasar(count: usize) -> ListMetrics {
+    fn base(count: usize) -> ListMetrics {
         ListMetrics {
             count,
             extent: 44.0,
@@ -332,9 +332,9 @@ mod tests {
         }
     }
 
-    fn dengan_celah(count: usize, first: usize, len: usize, progress: f32) -> TreeMetrics {
+    fn with_gap(count: usize, first: usize, len: usize, progress: f32) -> TreeMetrics {
         TreeMetrics {
-            base: dasar(count),
+            base: base(count),
             gap: Some(TreeGap {
                 first,
                 len,
@@ -345,9 +345,9 @@ mod tests {
     }
 
     #[test]
-    fn pohon_diam_persis_sama_dengan_daftar() {
-        let m = TreeMetrics::settled(dasar(100_000));
-        let l = dasar(100_000);
+    fn a_settled_tree_is_exactly_the_same_as_a_list() {
+        let m = TreeMetrics::settled(base(100_000));
+        let l = base(100_000);
         assert_eq!(m.content(), l.content());
         assert_eq!(m.row_top(50_000), l.row_top(50_000));
         assert_eq!(m.index_at(4400.0), l.index_at(4400.0));
@@ -359,19 +359,19 @@ mod tests {
     }
 
     #[test]
-    fn celah_terbuka_penuh_juga_sama_dengan_daftar() {
-        let m = dengan_celah(100, 5, 10, 1.0);
-        let l = dasar(100);
+    fn a_fully_open_gap_is_also_the_same_as_a_list() {
+        let m = with_gap(100, 5, 10, 1.0);
+        let l = base(100);
         assert_eq!(m.hidden(), 0.0);
         assert_eq!(m.content(), l.content());
         for i in [0, 4, 5, 14, 15, 99] {
-            assert_eq!(m.row_top(i), l.row_top(i), "baris {i}");
+            assert_eq!(m.row_top(i), l.row_top(i), "row {i}");
         }
     }
 
     #[test]
-    fn celah_tertutup_menaikkan_baris_di_bawahnya_tepat_setinggi_bloknya() {
-        let m = dengan_celah(100, 5, 10, 0.0);
+    fn a_closed_gap_raises_the_rows_below_by_exactly_the_block_height() {
+        let m = with_gap(100, 5, 10, 0.0);
         assert_eq!(m.hidden(), 10.0 * 44.0);
         // Rows above stay put; the block itself stays anchored to its top;
         // everything below moves up by the whole block.
@@ -382,8 +382,8 @@ mod tests {
     }
 
     #[test]
-    fn setengah_terbuka_memberi_ruang_separuh_blok() {
-        let m = dengan_celah(100, 5, 10, 0.5);
+    fn half_open_gives_room_for_half_the_block() {
+        let m = with_gap(100, 5, 10, 0.5);
         assert_eq!(m.block_top(), 5.0 * 44.0);
         assert_eq!(m.block_height(), 5.0 * 44.0);
         assert_eq!(m.hidden(), 5.0 * 44.0);
@@ -391,8 +391,8 @@ mod tests {
     }
 
     #[test]
-    fn koordinat_dipetakan_balik_ke_indeks_di_ketiga_potongan() {
-        let m = dengan_celah(100, 5, 10, 0.5);
+    fn coordinates_map_back_to_indices_in_all_three_segments() {
+        let m = with_gap(100, 5, 10, 0.5);
         // Above the block.
         assert_eq!(m.index_at(0.0), Some(0));
         assert_eq!(m.index_at(4.0 * 44.0), Some(4));
@@ -405,23 +405,23 @@ mod tests {
     }
 
     #[test]
-    fn jendela_tetap_sebanding_viewport_walau_celah_terbuka() {
+    fn the_window_stays_proportional_to_the_viewport_with_an_open_gap() {
         // A hundred thousand rows, a block of a thousand halfway open: the
         // window still holds ten rows plus overscan, not a thousand.
-        let m = dengan_celah(100_000, 20, 1_000, 0.5);
+        let m = with_gap(100_000, 20, 1_000, 0.5);
         let r = m.visible_range(0.0, 3);
-        assert!(r.len <= 20, "jendela membengkak jadi {}", r.len);
+        assert!(r.len <= 20, "the window swelled to {}", r.len);
         assert_eq!(r.first, 0);
 
         // Scrolled into the middle of the opening block.
         let r = m.visible_range(30.0 * 44.0, 0);
         assert!(r.contains(30), "{r:?}");
-        assert!(r.len <= 12, "jendela membengkak jadi {}", r.len);
+        assert!(r.len <= 12, "the window swelled to {}", r.len);
     }
 
     #[test]
-    fn jendela_menyeberangi_tepi_bawah_blok_tanpa_melompati_baris() {
-        let m = dengan_celah(100, 5, 10, 0.5);
+    fn the_window_crosses_the_bottom_edge_of_the_block_without_skipping_rows() {
+        let m = with_gap(100, 5, 10, 0.5);
         // The viewport shows content 0…440: rows 0..=4, then the five block
         // rows that have room. Row 15 starts at exactly 440 — outside.
         let r = m.visible_range(0.0, 0);
@@ -431,34 +431,37 @@ mod tests {
         // Scrolled by two rows: the window now straddles the block's bottom
         // edge, and the rows on the far side must not be skipped.
         let r = m.visible_range(88.0, 0);
-        assert!(r.contains(9), "baris terakhir blok hilang: {r:?}");
-        assert!(r.contains(16), "baris setelah blok hilang: {r:?}");
+        assert!(r.contains(9), "the last row of the block is missing: {r:?}");
+        assert!(r.contains(16), "the row after the block is missing: {r:?}");
     }
 
     #[test]
-    fn jendela_terbagi_tiga_dan_membuang_baris_blok_yang_belum_kebagian_ruang() {
+    fn the_window_splits_in_three_and_drops_block_rows_without_room() {
         // A block of a thousand rows, half open, scrolled to its bottom edge:
         // a contiguous range would sweep in every row the block is still
         // hiding — five hundred of them.
-        let m = dengan_celah(2_000, 20, 1_000, 0.5);
-        let batas = m.block_top() + m.block_height();
-        let w = m.window(batas - 220.0, 0);
+        let m = with_gap(2_000, 20, 1_000, 0.5);
+        let limit = m.block_top() + m.block_height();
+        let w = m.window(limit - 220.0, 0);
         assert!(
             w.len() <= 16,
-            "jendela membengkak jadi {} baris: {w:?}",
+            "the window swelled to {} rows: {w:?}",
             w.len()
         );
-        assert!(w.before.is_empty(), "blok mulai di baris 20, bukan di sini");
-        assert!(!w.inside.is_empty(), "sisi blok yang masih terlihat hilang");
-        assert!(!w.after.is_empty(), "baris setelah blok hilang");
+        assert!(w.before.is_empty(), "the block starts at row 20, not here");
+        assert!(
+            !w.inside.is_empty(),
+            "the side of the block that is still visible is missing"
+        );
+        assert!(!w.after.is_empty(), "the row after the block is missing");
         // The two halves really are on opposite sides of the block.
         assert!(w.inside.end() <= 20 + m.block_rows());
         assert!(w.after.first >= 1_020);
     }
 
     #[test]
-    fn tanpa_celah_seluruh_jendela_ada_di_segmen_pertama() {
-        let m = TreeMetrics::settled(dasar(1_000));
+    fn without_a_gap_the_whole_window_is_in_the_first_segment() {
+        let m = TreeMetrics::settled(base(1_000));
         let w = m.window(440.0, 2);
         assert_eq!(w.before, m.visible_range(440.0, 2));
         assert!(w.inside.is_empty() && w.after.is_empty());
@@ -467,8 +470,8 @@ mod tests {
     }
 
     #[test]
-    fn blok_tertutup_penuh_tidak_menyisakan_satu_baris_pun_di_dalamnya() {
-        let m = dengan_celah(100, 5, 10, 0.0);
+    fn a_fully_closed_block_leaves_no_rows_inside_it() {
+        let m = with_gap(100, 5, 10, 0.0);
         assert_eq!(m.block_rows(), 0);
         let w = m.window(0.0, 0);
         assert!(w.inside.is_empty());
@@ -477,31 +480,31 @@ mod tests {
     }
 
     #[test]
-    fn celah_kosong_diperlakukan_seperti_tidak_ada() {
-        let m = dengan_celah(100, 5, 0, 0.4);
+    fn an_empty_gap_is_treated_as_absent() {
+        let m = with_gap(100, 5, 0, 0.4);
         assert_eq!(m.hidden(), 0.0);
         assert_eq!(m.block_height(), 0.0);
-        assert_eq!(m.content(), dasar(100).content());
+        assert_eq!(m.content(), base(100).content());
     }
 
     #[test]
-    fn reveal_memakai_posisi_saat_ini_bukan_posisi_akhir() {
-        let m = dengan_celah(100, 5, 10, 0.0);
+    fn reveal_uses_the_current_position_not_the_final_one() {
+        let m = with_gap(100, 5, 10, 0.0);
         // Row 15 currently sits where row 5 would: already visible, so the
         // scroll must not move at all.
         assert_eq!(m.scroll_to_reveal(15, 0.0), 0.0);
         // Row 99 sits at 89 × 44 while the block is shut.
-        let hasil = m.scroll_to_reveal(99, 0.0);
-        assert_eq!(hasil, m.max_scroll());
+        let result = m.scroll_to_reveal(99, 0.0);
+        assert_eq!(result, m.max_scroll());
         assert_eq!(m.max_scroll(), 90.0 * 44.0 - 440.0);
     }
 
     #[test]
-    fn data_kosong_tidak_membangun_apa_pun() {
-        let m = TreeMetrics::settled(dasar(0));
+    fn empty_data_builds_nothing() {
+        let m = TreeMetrics::settled(base(0));
         assert!(m.visible_range(0.0, 4).is_empty());
         assert_eq!(m.index_at(10.0), None);
-        let m = dengan_celah(0, 0, 0, 0.5);
+        let m = with_gap(0, 0, 0, 0.5);
         assert!(m.visible_range(0.0, 4).is_empty());
     }
 }

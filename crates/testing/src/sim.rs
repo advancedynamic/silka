@@ -633,14 +633,14 @@ mod tests {
     }
 
     #[test]
-    fn ukuran_dan_skala_terpasang_di_runtime() {
+    fn size_and_scale_are_set_in_the_runtime() {
         let mut s = sim().scale(3.0);
         s.frame();
         assert_eq!(s.viewport(), Size::new(200.0, 120.0));
         assert_eq!(
             s.ui()
                 .env::<Signal<ScaleFactor>>()
-                .expect("headless_app menitipkan scale factor")
+                .expect("headless_app provides the scale factor")
                 .get()
                 .get(),
             3.0
@@ -648,7 +648,7 @@ mod tests {
     }
 
     #[test]
-    fn jam_kejadian_maju_setiap_kejadian() {
+    fn the_event_clock_advances_with_every_event() {
         let mut s = sim();
         s.frame();
         assert_eq!(s.now(), Duration::ZERO);
@@ -660,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn tombol_yang_ditekan_terbawa_di_kejadian() {
+    fn pressed_buttons_are_carried_in_events() {
         let mut s = sim();
         s.frame();
         s.move_to(Point::new(5.0, 5.0));
@@ -670,41 +670,45 @@ mod tests {
         assert!(s.buttons.is_empty());
         s.press();
         s.cancel();
-        assert!(s.buttons.is_empty(), "cancel melepas semua tombol");
+        assert!(s.buttons.is_empty(), "cancel releases every button");
     }
 
     #[test]
-    fn drag_menghasilkan_langkah_antara_bukan_teleportasi() {
+    fn drag_produces_intermediate_steps_not_teleportation() {
         let mut s = sim();
         s.frame();
-        let sebelum = s.now();
+        let before = s.now();
         s.drag(Point::new(0.0, 0.0), Point::new(40.0, 0.0), 4);
         // 1 move + 1 down + 4 moves + 1 up = 7 events.
-        assert_eq!(s.now() - sebelum, DEFAULT_EVENT_GAP * 7);
+        assert_eq!(s.now() - before, DEFAULT_EVENT_GAP * 7);
         assert_eq!(s.pointer_position(), Point::new(40.0, 0.0));
     }
 
     #[test]
-    fn mengetik_mengirim_teks_pada_kejadian_tombol() {
+    fn typing_sends_text_on_key_events() {
         // A key event without `text` is a key a text field cannot insert; the
         // harness must not make that mistake on the app's behalf.
         let mut s = Simulator::app(Theme::default(), |_cx| fixed(10.0, 10.0).into());
         s.frame();
         s.type_text("ab");
-        assert_eq!(s.now(), DEFAULT_EVENT_GAP * 4, "dua tombol, tekan + lepas");
+        assert_eq!(
+            s.now(),
+            DEFAULT_EVENT_GAP * 4,
+            "two buttons, press + release"
+        );
     }
 
     #[test]
-    fn settle_berhenti_saat_aplikasi_tenang() {
+    fn settle_stops_when_the_application_is_quiet() {
         let mut s = sim();
         let frames = s.settle();
-        assert_eq!(frames, 1, "pohon statis tenang setelah satu frame");
+        assert_eq!(frames, 1, "a static tree is quiet after one frame");
         assert!(s.ui().is_idle());
     }
 
     #[test]
     #[should_panic(expected = "never settled")]
-    fn settle_menyerah_dan_melapor_bukan_menggantung() {
+    fn settle_gives_up_and_reports_instead_of_hanging() {
         let mut s = sim().settle_limit(5).animator(|_tree, tick| {
             // An animation that never finishes: exactly the bug the limit is
             // there to name.
@@ -715,28 +719,28 @@ mod tests {
     }
 
     #[test]
-    fn membidik_lewat_nama_aksesibilitas_gagal_dengan_dump() {
+    fn aiming_by_accessible_name_fails_with_a_dump() {
         let s = sim();
-        let hasil = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            s.require_center("tidak ada")
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            s.require_center("does not exist")
         }));
-        let e = hasil.unwrap_err();
-        let pesan = e
+        let e = result.unwrap_err();
+        let message = e
             .downcast_ref::<String>()
             .cloned()
             .unwrap_or_else(|| "?".into());
-        assert!(pesan.contains("tidak ada"), "{pesan}");
+        assert!(message.contains("does not exist"), "{message}");
     }
 
     #[test]
-    fn frame_memajukan_jam_animasi_dengan_langkah_tetap() {
+    fn frame_advances_the_animation_clock_by_a_fixed_step() {
         use std::cell::RefCell;
         use std::rc::Rc;
 
         let dt: Rc<RefCell<Vec<Duration>>> = Rc::default();
-        let rekam = dt.clone();
+        let record = dt.clone();
         let mut s = sim().animator(move |_tree, tick| {
-            rekam.borrow_mut().push(tick.dt());
+            record.borrow_mut().push(tick.dt());
             // Something must stay in motion for the driver to keep its clock:
             // once everything settles it deliberately forgets it, which is how
             // an idle window costs nothing (§3.5).
@@ -749,7 +753,7 @@ mod tests {
         assert_eq!(
             dt[0],
             Duration::ZERO,
-            "frame pertama tidak punya pembanding"
+            "the first frame has nothing to compare against"
         );
         // The rest must be the fixed step, not whatever the wall clock did in
         // a tight loop — that is the entire reason the clock is injected.

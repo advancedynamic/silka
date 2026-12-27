@@ -313,25 +313,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn byte_per_piksel_sesuai_format() {
+    fn bytes_per_pixel_match_the_format() {
         assert_eq!(GlyphFormat::Mask.bytes_per_pixel(), 1);
         assert_eq!(GlyphFormat::Color.bytes_per_pixel(), 4);
     }
 
     #[test]
-    fn uv_memetakan_tepi_kotak_ke_tepi_texel() {
+    fn uv_maps_box_edges_to_texel_edges() {
         let uv = AtlasRegion::new(0, 32, 64, 64).uv(128);
         assert_eq!(uv, [0.0, 0.25, 0.5, 0.75]);
     }
 
     #[test]
-    fn uv_pada_atlas_nol_tidak_membagi_nol() {
+    fn uv_on_a_zero_atlas_does_not_divide_by_zero() {
         let uv = AtlasRegion::new(0, 0, 1, 1).uv(0);
         assert!(uv.iter().all(|v| v.is_finite()));
     }
 
     #[test]
-    fn kotak_kosong_dikenali() {
+    fn empty_rect_is_recognised() {
         assert!(AtlasRegion::EMPTY.is_empty());
         assert!(AtlasRegion::new(4, 4, 0, 3).is_empty());
         assert!(!AtlasRegion::new(4, 4, 1, 1).is_empty());
@@ -340,11 +340,11 @@ mod tests {
     }
 
     #[test]
-    fn sumber_kosong_tidak_pernah_punya_glyph() {
-        let mut kosong = NoGlyphs;
-        assert_eq!(kosong.atlas_size(GlyphFormat::Mask), 0);
-        assert!(kosong.atlas_pixels(GlyphFormat::Color).is_empty());
-        assert_eq!(kosong.take_dirty(GlyphFormat::Mask), None);
-        assert_eq!(kosong.placement(GlyphImageId::from_raw(0)), None);
+    fn an_empty_source_never_has_glyphs() {
+        let mut empty = NoGlyphs;
+        assert_eq!(empty.atlas_size(GlyphFormat::Mask), 0);
+        assert!(empty.atlas_pixels(GlyphFormat::Color).is_empty());
+        assert_eq!(empty.take_dirty(GlyphFormat::Mask), None);
+        assert_eq!(empty.placement(GlyphImageId::from_raw(0)), None);
     }
 }

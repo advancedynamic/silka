@@ -18,35 +18,35 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-const RUANG: Size = Size::new(400.0, 200.0);
+const SPACE: Size = Size::new(400.0, 200.0);
 /// One 120 Hz frame — in a real application the number comes from the display
 /// link, never from a constant (§3.5); in tests it only has to be deterministic.
 const FRAME: Duration = Duration::from_micros(8_333);
 
-fn tema() -> Theme {
+fn theme() -> Theme {
     Theme::cupertino(Appearance::Dark)
 }
 
-fn pohon(view: impl Into<View>) -> RenderTree {
+fn sample_tree(view: impl Into<View>) -> RenderTree {
     let mut tree = RenderTree::new();
     reconcile(&mut tree, view);
-    tree.layout(BoxConstraints::loose(RUANG));
+    tree.layout(BoxConstraints::loose(SPACE));
     tree
 }
 
 /// The button node inside the tree (found by type, not by index).
-fn id_tombol(tree: &RenderTree) -> NodeId {
-    fn cari(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
+fn id_of_button(tree: &RenderTree) -> NodeId {
+    fn find(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
         if tree.node_ref::<ButtonBox>(id).is_some() {
             return Some(id);
         }
-        tree.children(id).iter().find_map(|c| cari(tree, *c))
+        tree.children(id).iter().find_map(|c| find(tree, *c))
     }
-    cari(tree, tree.root()).expect("pohon ini tidak punya tombol")
+    find(tree, tree.root()).expect("this tree has no button")
 }
 
-fn tombol(tree: &RenderTree) -> &ButtonBox {
-    tree.node_ref::<ButtonBox>(id_tombol(tree)).unwrap()
+fn button(tree: &RenderTree) -> &ButtonBox {
+    tree.node_ref::<ButtonBox>(id_of_button(tree)).unwrap()
 }
 
 fn scene(tree: &mut RenderTree) -> Scene {
@@ -55,7 +55,7 @@ fn scene(tree: &mut RenderTree) -> Scene {
     s
 }
 
-fn kotak_gambar(scene: &Scene) -> Vec<Quad> {
+fn image_box(scene: &Scene) -> Vec<Quad> {
     scene
         .commands()
         .iter()
@@ -71,14 +71,14 @@ fn kotak_gambar(scene: &Scene) -> Vec<Quad> {
 /// At rest there is none: `PaintCtx::with_transform` emits no command for an
 /// identity matrix, which is what keeps an idle button exactly as cheap as it was
 /// before scale-on-press became a real transform.
-fn transform_tekan(scene: &Scene) -> Option<Transform> {
+fn press_transform(scene: &Scene) -> Option<Transform> {
     scene.commands().iter().find_map(|c| match c {
         Command::PushTransform(t) => Some(*t),
         _ => None,
     })
 }
 
-fn warna_teks(scene: &Scene) -> Vec<Color> {
+fn text_color(scene: &Scene) -> Vec<Color> {
     scene
         .commands()
         .iter()
@@ -90,30 +90,30 @@ fn warna_teks(scene: &Scene) -> Vec<Color> {
 }
 
 /// Advance the animation by one frame; true while something is still moving.
-fn maju(tree: &mut RenderTree, motion: Motion) -> bool {
+fn forward(tree: &mut RenderTree, motion: Motion) -> bool {
     let tick = Tick::manual(FRAME, motion);
     let dirty = crate::motion::advance(tree, &tick);
     dirty.contains(Dirty::ANIMATION)
 }
 
 /// Advance until everything settles; returns how many frames that took.
-fn maju_sampai_diam(tree: &mut RenderTree, motion: Motion) -> usize {
+fn advance_until_idle(tree: &mut RenderTree, motion: Motion) -> usize {
     for n in 0..2_000 {
-        if !maju(tree, motion) {
+        if !forward(tree, motion) {
             return n;
         }
     }
-    panic!("spring tidak pernah settle — renderer tidak akan pernah tidur");
+    panic!("the spring never settles — the renderer would never sleep");
 }
 
-fn titik_tengah(tree: &RenderTree) -> Point {
-    let id = id_tombol(tree);
+fn center_point(tree: &RenderTree) -> Point {
+    let id = id_of_button(tree);
     let s = tree.size(id);
     Point::new(s.width / 2.0, s.height / 2.0)
 }
 
 /// One full click through the input layer: move, press, release.
-fn klik(router: &mut InputRouter, tree: &mut RenderTree, p: Point) {
+fn click(router: &mut InputRouter, tree: &mut RenderTree, p: Point) {
     for e in [
         PointerEvent::new(PointerPhase::Move, p, Duration::ZERO),
         PointerEvent::new(PointerPhase::Down, p, Duration::from_millis(8))
@@ -130,14 +130,14 @@ fn klik(router: &mut InputRouter, tree: &mut RenderTree, p: Point) {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn hit_target_minimal_44pt_di_kedua_sumbu() {
+fn hit_target_is_at_least_44pt_on_both_axes() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let tree = pohon(button_in(&f, &t, "Ok"));
-    let ukuran = tree.size(id_tombol(&tree));
+    let t = theme();
+    let tree = sample_tree(button_in(&f, &t, "Ok"));
+    let size = tree.size(id_of_button(&tree));
     assert!(
-        ukuran.height >= MIN_HIT_TARGET && ukuran.width >= MIN_HIT_TARGET,
-        "hit target cuma {ukuran:?} (HIG minta {MIN_HIT_TARGET}pt)"
+        size.height >= MIN_HIT_TARGET && size.width >= MIN_HIT_TARGET,
+        "the hit target is only {size:?} (HIG asks for {MIN_HIT_TARGET}pt)"
     );
 }
 
@@ -145,109 +145,107 @@ fn hit_target_minimal_44pt_di_kedua_sumbu() {
 /// its padding. That is what lets it line up with a `text_field` beside it — and
 /// it has to hold in **both** presets, which pick different numbers.
 #[test]
-fn tinggi_tombol_datang_dari_token_kontrol() {
+fn button_height_comes_from_the_control_token() {
     use silka_theme::ControlToken;
 
     let f = Fonts::bundled_only();
     for preset in Preset::ALL {
         let t = Theme::new(preset, Appearance::Light);
-        let tree = pohon(button_in(&f, &t, "Ok"));
-        let tinggi = tree.size(id_tombol(&tree)).height;
+        let tree = sample_tree(button_in(&f, &t, "Ok"));
+        let height = tree.size(id_of_button(&tree)).height;
 
         // Whatever the preset asks for, clamped up by the HIG floor — never the
         // leftover of text plus padding.
-        let diharapkan = t
+        let wanted = t
             .control_of(ControlToken::Md)
             .max(t.hit_target_of(ControlToken::Md));
         assert_eq!(
-            tinggi, diharapkan,
-            "{preset:?}: tinggi tombol harus token, bukan sisa perhitungan teks"
+            height, wanted,
+            "{preset:?}: the button height must be a token, not a leftover of text measurement"
         );
     }
 }
 
 #[test]
-fn warna_dan_bentuk_sudut_selalu_datang_dari_token() {
+fn colors_and_corner_shape_always_come_from_tokens() {
     let f = Fonts::bundled_only();
     for preset in Preset::ALL {
         for appearance in [Appearance::Light, Appearance::Dark] {
             let t = Theme::new(preset, appearance);
-            let mut tree = pohon(button_in(&f, &t, "Simpan"));
+            let mut tree = sample_tree(button_in(&f, &t, "Save"));
             let s = scene(&mut tree);
 
-            let kotak = kotak_gambar(&s);
+            let bounds = image_box(&s);
             assert_eq!(
-                kotak.len(),
+                bounds.len(),
                 1,
-                "satu latar tombol ({preset:?} {appearance:?})"
+                "one button background ({preset:?} {appearance:?})"
             );
-            assert_eq!(kotak[0].background, t.color.accent);
-            assert_eq!(kotak[0].corners.style, t.radius.style);
-            assert_eq!(warna_teks(&s), vec![t.color.on_accent]);
+            assert_eq!(bounds[0].background, t.color.accent);
+            assert_eq!(bounds[0].corners.style, t.radius.style);
+            assert_eq!(text_color(&s), vec![t.color.on_accent]);
         }
     }
 }
 
 #[test]
-fn setiap_varian_memakai_perannya_sendiri_di_kedua_preset() {
+fn every_variant_uses_its_own_role_in_both_presets() {
     let f = Fonts::bundled_only();
     for preset in Preset::ALL {
         let t = Theme::new(preset, Appearance::Dark);
-        for varian in ButtonVariant::ALL {
-            let gaya = button_variant_in(&f, &t, varian.name(), varian).style();
-            match varian {
+        for variant in ButtonVariant::ALL {
+            let style = button_variant_in(&f, &t, variant.name(), variant).style();
+            match variant {
                 ButtonVariant::Primary => {
-                    assert_eq!(gaya.rest, t.color.accent);
-                    assert_eq!(gaya.hover, t.color.accent_hover);
-                    assert_eq!(gaya.pressed, t.color.accent_pressed);
+                    assert_eq!(style.rest, t.color.accent);
+                    assert_eq!(style.hover, t.color.accent_hover);
+                    assert_eq!(style.pressed, t.color.accent_pressed);
                 }
                 ButtonVariant::Secondary => {
-                    assert_eq!(gaya.rest, t.color.surface);
-                    assert!(gaya.border_width > 0.0, "sekunder punya batas kontrol");
-                    assert_eq!(gaya.border_for(), t.color.border);
+                    assert_eq!(style.rest, t.color.surface);
+                    assert!(style.border_width > 0.0, "secondary has a control border");
+                    assert_eq!(style.border_for(), t.color.border);
                 }
                 // Ghost and link draw nothing at all until they are touched.
                 ButtonVariant::Ghost | ButtonVariant::Link => {
-                    assert_eq!(gaya.rest.a, 0.0, "{varian:?} tidak boleh punya latar diam");
-                    assert!(gaya.hover.a > 0.0, "{varian:?} harus terlihat saat hover");
-                    assert!(!gaya.shadows.is_visible());
+                    assert_eq!(
+                        style.rest.a, 0.0,
+                        "{variant:?} must not have a background at rest"
+                    );
+                    assert!(style.hover.a > 0.0, "{variant:?} must be visible on hover");
+                    assert!(!style.shadows.is_visible());
                 }
-                ButtonVariant::Destructive => assert_eq!(gaya.rest, t.color.destructive),
+                ButtonVariant::Destructive => assert_eq!(style.rest, t.color.destructive),
             }
             // Corner shape always belongs to the preset, never to the widget.
-            assert_eq!(gaya.corners.style, t.radius.style);
+            assert_eq!(style.corners.style, t.radius.style);
         }
     }
 }
 
 #[test]
-fn varian_link_dibacakan_sebagai_tautan() {
+fn link_variant_is_announced_as_a_link() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let tree = pohon(button_variant_in(
-        &f,
-        &t,
-        "Selengkapnya",
-        ButtonVariant::Link,
-    ));
+    let t = theme();
+    let tree = sample_tree(button_variant_in(&f, &t, "Learn more", ButtonVariant::Link));
     let a11y = tree.access_tree(None);
     let e = a11y
-        .find_label("Selengkapnya")
+        .find_label("Learn more")
         .unwrap_or_else(|| panic!("{}", a11y.dump()));
     assert_eq!(e.node.role, AccessRole::Link);
     // The text still uses the accent token, not some new color.
     let mut tree = tree;
-    assert_eq!(warna_teks(&scene(&mut tree)), vec![t.color.accent]);
+    assert_eq!(text_color(&scene(&mut tree)), vec![t.color.accent]);
 }
 
 #[test]
-fn ghost_diam_tidak_menghasilkan_perintah_gambar_sama_sekali() {
+fn idle_ghost_produces_no_draw_commands_at_all() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let mut tree = pohon(button_variant_in(&f, &t, "Ghost", ButtonVariant::Ghost));
+    let t = theme();
+    let mut tree = sample_tree(button_variant_in(&f, &t, "Ghost", ButtonVariant::Ghost));
     assert!(
-        kotak_gambar(&scene(&mut tree)).is_empty(),
-        "latar transparan tanpa border tidak boleh membebani scene"
+        image_box(&scene(&mut tree)).is_empty(),
+        "a transparent background without a border must not burden the scene"
     );
 }
 
@@ -256,41 +254,45 @@ fn ghost_diam_tidak_menghasilkan_perintah_gambar_sama_sekali() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn labelnya_dibacakan_sekali_sebagai_tombol() {
+fn its_label_is_announced_once_as_a_button() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let tree = pohon(button_in(&f, &t, "Simpan"));
+    let t = theme();
+    let tree = sample_tree(button_in(&f, &t, "Save"));
     let a11y = tree.access_tree(None);
 
     let e = a11y
-        .find_label("Simpan")
+        .find_label("Save")
         .unwrap_or_else(|| panic!("{}", a11y.dump()));
     assert_eq!(e.node.role, AccessRole::Button);
     assert!(e.node.actions.contains(AccessActions::CLICK));
     assert!(e.node.actions.contains(AccessActions::FOCUS));
-    assert_eq!(e.bounds.size, tree.size(e.id), "kotak a11y = hasil layout");
+    assert_eq!(
+        e.bounds.size,
+        tree.size(e.id),
+        "the a11y box = the layout result"
+    );
 
-    let jumlah = a11y
+    let count = a11y
         .entries()
         .iter()
-        .filter(|x| x.node.label.as_deref() == Some("Simpan"))
+        .filter(|x| x.node.label.as_deref() == Some("Save"))
         .count();
     assert_eq!(
-        jumlah,
+        count,
         1,
-        "nama tombol dibacakan dua kali:\n{}",
+        "the button name is announced twice:\n{}",
         a11y.dump()
     );
 }
 
 #[test]
-fn tombol_mati_tetap_dibacakan_tapi_tanpa_aksi() {
+fn disabled_button_is_still_announced_but_without_actions() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let tree = pohon(button_in(&f, &t, "Kirim").disabled(true));
+    let t = theme();
+    let tree = sample_tree(button_in(&f, &t, "Send").disabled(true));
     let a11y = tree.access_tree(None);
-    let e = a11y.find_label("Kirim").unwrap();
-    assert!(e.node.disabled, "screen reader harus tahu ia dimmed");
+    let e = a11y.find_label("Send").unwrap();
+    assert!(e.node.disabled, "the screen reader must know it is dimmed");
     assert!(!e.node.actions.contains(AccessActions::CLICK));
     assert!(!e.node.actions.contains(AccessActions::FOCUS));
 }
@@ -300,34 +302,36 @@ fn tombol_mati_tetap_dibacakan_tapi_tanpa_aksi() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn klik_memanggil_on_press_lewat_lapisan_input() {
+fn click_calls_on_press_through_the_input_layer() {
     let f = Fonts::bundled_only();
-    let t = tema();
+    let t = theme();
     let n = Rc::new(Cell::new(0u32));
-    let catat = n.clone();
-    let mut tree = pohon(button_in(&f, &t, "Tambah").on_press(move || catat.set(catat.get() + 1)));
-    let p = titik_tengah(&tree);
+    let note_down = n.clone();
+    let mut tree =
+        sample_tree(button_in(&f, &t, "Add").on_press(move || note_down.set(note_down.get() + 1)));
+    let p = center_point(&tree);
     let mut router = InputRouter::new();
-    klik(&mut router, &mut tree, p);
+    click(&mut router, &mut tree, p);
     assert_eq!(n.get(), 1);
-    assert_eq!(tombol(&tree).activations(), 1);
+    assert_eq!(button(&tree).activations(), 1);
 }
 
 #[test]
-fn tekan_lalu_tarik_keluar_membatalkan_klik() {
+fn pressing_then_dragging_out_cancels_the_click() {
     let f = Fonts::bundled_only();
-    let t = tema();
+    let t = theme();
     let n = Rc::new(Cell::new(0u32));
-    let catat = n.clone();
-    let mut tree = pohon(button_in(&f, &t, "Tambah").on_press(move || catat.set(catat.get() + 1)));
-    let dalam = titik_tengah(&tree);
-    let luar = Point::new(RUANG.width - 1.0, RUANG.height - 1.0);
+    let note_down = n.clone();
+    let mut tree =
+        sample_tree(button_in(&f, &t, "Add").on_press(move || note_down.set(note_down.get() + 1)));
+    let inner = center_point(&tree);
+    let outer = Point::new(SPACE.width - 1.0, SPACE.height - 1.0);
 
     let mut router = InputRouter::new();
     router.dispatch(
         &mut tree,
         &Event::Pointer(
-            PointerEvent::new(PointerPhase::Down, dalam, Duration::ZERO)
+            PointerEvent::new(PointerPhase::Down, inner, Duration::ZERO)
                 .button(PointerButton::Primary),
         ),
     );
@@ -335,99 +339,100 @@ fn tekan_lalu_tarik_keluar_membatalkan_klik() {
         &mut tree,
         &Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            luar,
+            outer,
             Duration::from_millis(20),
         )),
     );
     router.dispatch(
         &mut tree,
         &Event::Pointer(
-            PointerEvent::new(PointerPhase::Up, luar, Duration::from_millis(40))
+            PointerEvent::new(PointerPhase::Up, outer, Duration::from_millis(40))
                 .button(PointerButton::Primary),
         ),
     );
-    assert_eq!(n.get(), 0, "pelepasan di luar bentuk node bukan klik");
+    assert_eq!(
+        n.get(),
+        0,
+        "a release outside the node's shape is not a click"
+    );
 }
 
 #[test]
-fn keyboard_mengaktifkan_dan_menumbuhkan_cincin_fokus() {
+fn keyboard_activates_and_grows_the_focus_ring() {
     let f = Fonts::bundled_only();
-    let t = tema();
+    let t = theme();
     let n = Rc::new(Cell::new(0u32));
-    let catat = n.clone();
-    let mut tree = pohon(button_in(&f, &t, "Simpan").on_press(move || catat.set(catat.get() + 1)));
-    let id = id_tombol(&tree);
+    let note_down = n.clone();
+    let mut tree =
+        sample_tree(button_in(&f, &t, "Save").on_press(move || note_down.set(note_down.get() + 1)));
+    let id = id_of_button(&tree);
 
     let mut router = InputRouter::new();
     router.focus_node(&mut tree, Some(id));
-    assert!(tombol(&tree).is_focused());
+    assert!(button(&tree).is_focused());
 
     // The focus ring **grows**, it does not appear: before any animation
     // frame it is still zero, afterwards it is full.
-    assert_eq!(tombol(&tree).focus_progress(), 0.0);
-    maju_sampai_diam(&mut tree, Motion::Full);
-    assert_eq!(tombol(&tree).focus_progress(), 1.0);
+    assert_eq!(button(&tree).focus_progress(), 0.0);
+    advance_until_idle(&mut tree, Motion::Full);
+    assert_eq!(button(&tree).focus_progress(), 1.0);
 
-    let cincin = kotak_gambar(&scene(&mut tree))
+    let ring = image_box(&scene(&mut tree))
         .into_iter()
         .find(|q| q.border_color == t.color.focus_ring)
-        .expect("cincin fokus harus digambar");
-    assert!(cincin.border_width > 0.0);
+        .expect("the focus ring must be drawn");
+    assert!(ring.border_width > 0.0);
     // Drawn outside the node's box so the label stays fully readable.
-    assert!(cincin.rect.size.width > tree.size(id).width);
+    assert!(ring.rect.size.width > tree.size(id).width);
 
-    for tombol_tekan in [NamedKey::Space, NamedKey::Enter] {
+    for press_button in [NamedKey::Space, NamedKey::Enter] {
         router.dispatch(
             &mut tree,
             &Event::Key(KeyEvent::pressed(
-                KeyCode::Named(tombol_tekan),
+                KeyCode::Named(press_button),
                 Duration::ZERO,
             )),
         );
     }
-    assert_eq!(n.get(), 2, "Space dan Enter sama-sama mengaktifkan");
+    assert_eq!(n.get(), 2, "Space and Enter both activate");
 }
 
 #[test]
-fn tombol_mati_tidak_bisa_diklik_tapi_tetap_menyerap_penunjuk() {
+fn disabled_button_cannot_be_clicked_but_still_absorbs_the_pointer() {
     let f = Fonts::bundled_only();
-    let t = tema();
+    let t = theme();
     let n = Rc::new(Cell::new(0u32));
-    let catat = n.clone();
-    let mut tree = pohon(
-        button_in(&f, &t, "Kirim")
+    let note_down = n.clone();
+    let mut tree = sample_tree(
+        button_in(&f, &t, "Send")
             .disabled(true)
-            .on_press(move || catat.set(catat.get() + 1)),
+            .on_press(move || note_down.set(note_down.get() + 1)),
     );
-    let p = titik_tengah(&tree);
+    let p = center_point(&tree);
     let mut router = InputRouter::new();
-    klik(&mut router, &mut tree, p);
+    click(&mut router, &mut tree, p);
     assert_eq!(n.get(), 0);
-    assert!(!tombol(&tree).is_pressed());
+    assert!(!button(&tree).is_pressed());
 }
 
 #[test]
-fn tombol_yang_sedang_memuat_menolak_aktivasi() {
+fn loading_button_refuses_activation() {
     let f = Fonts::bundled_only();
-    let t = tema();
+    let t = theme();
     let n = Rc::new(Cell::new(0u32));
-    let catat = n.clone();
-    let mut tree = pohon(
-        button_in(&f, &t, "Kirim")
+    let note_down = n.clone();
+    let mut tree = sample_tree(
+        button_in(&f, &t, "Send")
             .loading(true)
-            .on_press(move || catat.set(catat.get() + 1)),
+            .on_press(move || note_down.set(note_down.get() + 1)),
     );
-    let p = titik_tengah(&tree);
+    let p = center_point(&tree);
     let mut router = InputRouter::new();
-    klik(&mut router, &mut tree, p);
-    assert_eq!(
-        n.get(),
-        0,
-        "aplikasi yang sedang sibuk tidak boleh dikirimi dua kali"
-    );
+    click(&mut router, &mut tree, p);
+    assert_eq!(n.get(), 0, "a busy application must not be sent to twice");
 
     let a11y = tree.access_tree(None);
-    assert!(a11y.find_label("Kirim").unwrap().node.disabled);
+    assert!(a11y.find_label("Send").unwrap().node.disabled);
 }
 
 // ---------------------------------------------------------------------------
@@ -435,54 +440,57 @@ fn tombol_yang_sedang_memuat_menolak_aktivasi() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn hover_menggeser_latar_lewat_spring_bukan_lompat() {
+fn hover_shifts_the_background_on_a_spring_not_a_jump() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let mut tree = pohon(button_in(&f, &t, "Simpan"));
-    let diam = tombol(&tree).background();
-    assert_eq!(diam, t.color.accent);
+    let t = theme();
+    let mut tree = sample_tree(button_in(&f, &t, "Save"));
+    let idle = button(&tree).background();
+    assert_eq!(idle, t.color.accent);
 
-    let p = titik_tengah(&tree);
+    let p = center_point(&tree);
     let mut router = InputRouter::new();
     router.dispatch(
         &mut tree,
         &Event::Pointer(PointerEvent::new(PointerPhase::Move, p, Duration::ZERO)),
     );
-    assert!(tombol(&tree).is_hovered());
+    assert!(button(&tree).is_hovered());
     assert_eq!(
-        tombol(&tree).background_target(),
+        button(&tree).background_target(),
         t.color.accent_hover,
-        "hover menetapkan target, bukan nilai"
+        "hover sets a target, not a value"
     );
     assert_eq!(
-        tombol(&tree).background(),
-        diam,
-        "warna belum boleh berpindah"
+        button(&tree).background(),
+        idle,
+        "the color must not have moved yet"
     );
 
     // One frame: already moving, but not there yet.
-    maju(&mut tree, Motion::Full);
-    maju(&mut tree, Motion::Full);
-    let tengah = tombol(&tree).background();
-    assert_ne!(tengah, diam, "spring harus benar-benar bergerak");
+    forward(&mut tree, Motion::Full);
+    forward(&mut tree, Motion::Full);
+    let center = button(&tree).background();
+    assert_ne!(center, idle, "the spring must really move");
     assert_ne!(
-        tengah, t.color.accent_hover,
-        "dan tidak boleh langsung sampai"
+        center, t.color.accent_hover,
+        "and must not arrive immediately"
     );
 
-    let frames = maju_sampai_diam(&mut tree, Motion::Full);
-    assert!(frames > 1, "transisi sekejap = lompat");
-    assert_eq!(tombol(&tree).background(), t.color.accent_hover);
-    assert!(!crate::motion::is_animating(&tree), "GPU harus boleh tidur");
+    let frames = advance_until_idle(&mut tree, Motion::Full);
+    assert!(frames > 1, "an instant transition = a jump");
+    assert_eq!(button(&tree).background(), t.color.accent_hover);
+    assert!(
+        !crate::motion::is_animating(&tree),
+        "the GPU must be allowed to sleep"
+    );
 }
 
 #[test]
-fn tekanan_mengecilkan_seluruh_tombol_dan_kembali_saat_dilepas() {
+fn press_shrinks_the_whole_button_and_release_restores_it() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let mut tree = pohon(button_in(&f, &t, "Simpan"));
-    let id = id_tombol(&tree);
-    let p = titik_tengah(&tree);
+    let t = theme();
+    let mut tree = sample_tree(button_in(&f, &t, "Save"));
+    let id = id_of_button(&tree);
+    let p = center_point(&tree);
     let mut router = InputRouter::new();
     router.dispatch(
         &mut tree,
@@ -495,46 +503,46 @@ fn tekanan_mengecilkan_seluruh_tombol_dan_kembali_saat_dilepas() {
                 .button(PointerButton::Primary),
         ),
     );
-    maju_sampai_diam(&mut tree, Motion::Full);
-    assert_eq!(tombol(&tree).press_progress(), 1.0);
+    advance_until_idle(&mut tree, Motion::Full);
+    assert_eq!(button(&tree).press_progress(), 1.0);
 
     let s = scene(&mut tree);
-    let penuh = tree.size(id);
+    let full = tree.size(id);
     // The press is a REAL transform, so the label shrinks with the background
     // instead of staying at full size inside a deflated box.
-    let t_tekan = transform_tekan(&s).expect("scale-on-press harus jadi transform");
+    let t_press = press_transform(&s).expect("scale-on-press must become a transform");
     assert!(
-        t_tekan.a < 1.0 && t_tekan.d < 1.0,
-        "harus mengecil: {t_tekan:?}"
+        t_press.a < 1.0 && t_press.d < 1.0,
+        "must shrink: {t_press:?}"
     );
-    assert!(t_tekan.a > 0.8, "dan hanya sedikit: {t_tekan:?}");
+    assert!(t_press.a > 0.8, "and only slightly: {t_press:?}");
     // A uniform scale with no rotation and no shear: a button must not appear to
     // slide or tilt while it is held.
-    assert!((t_tekan.a - t_tekan.d).abs() < 1e-6, "{t_tekan:?}");
-    assert!(t_tekan.is_axis_aligned(), "{t_tekan:?}");
+    assert!((t_press.a - t_press.d).abs() < 1e-6, "{t_press:?}");
+    assert!(t_press.is_axis_aligned(), "{t_press:?}");
     // The label is INSIDE the bracket — which is the whole point: the old
     // "deflate the background rect" version left the text at full size.
-    let mulai = s
+    let start = s
         .commands()
         .iter()
         .position(|c| matches!(c, Command::PushTransform(_)))
-        .expect("ada push");
-    let selesai = s
+        .expect("there is a push");
+    let done = s
         .commands()
         .iter()
         .position(|c| matches!(c, Command::PopTransform))
-        .expect("ada pop");
+        .expect("there is a pop");
     assert!(
-        s.commands()[mulai..selesai]
+        s.commands()[start..done]
             .iter()
             .any(|c| matches!(c, Command::GlyphRun(_))),
-        "label harus ikut mengecil"
+        "the label must shrink too"
     );
     // The drawn box itself stays full size — the matrix is what shrinks it.
-    assert_eq!(kotak_gambar(&s)[0].rect.size, penuh);
+    assert_eq!(image_box(&s)[0].rect.size, full);
     // The hit area does **not** shrink either: a finger must not lose the
     // button in the middle of a press.
-    assert_eq!(tree.size(id), penuh);
+    assert_eq!(tree.size(id), full);
 
     router.dispatch(
         &mut tree,
@@ -543,22 +551,22 @@ fn tekanan_mengecilkan_seluruh_tombol_dan_kembali_saat_dilepas() {
                 .button(PointerButton::Primary),
         ),
     );
-    maju_sampai_diam(&mut tree, Motion::Full);
-    assert_eq!(tombol(&tree).press_progress(), 0.0);
-    let lepas = scene(&mut tree);
-    assert_eq!(kotak_gambar(&lepas)[0].rect.size, penuh);
+    advance_until_idle(&mut tree, Motion::Full);
+    assert_eq!(button(&tree).press_progress(), 0.0);
+    let release = scene(&mut tree);
+    assert_eq!(image_box(&release)[0].rect.size, full);
     assert!(
-        transform_tekan(&lepas).is_none(),
-        "tombol yang diam tidak boleh menyisakan perintah transform"
+        press_transform(&release).is_none(),
+        "a button at rest must not leave a transform command behind"
     );
 }
 
 #[test]
-fn retarget_di_tengah_gerakan_tidak_pernah_melompat() {
+fn retarget_mid_motion_never_jumps() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let mut tree = pohon(button_in(&f, &t, "Simpan"));
-    let p = titik_tengah(&tree);
+    let t = theme();
+    let mut tree = sample_tree(button_in(&f, &t, "Save"));
+    let p = center_point(&tree);
     let mut router = InputRouter::new();
 
     // Hover starts, then is cancelled before it arrives: the value has to
@@ -568,55 +576,55 @@ fn retarget_di_tengah_gerakan_tidak_pernah_melompat() {
         &Event::Pointer(PointerEvent::new(PointerPhase::Move, p, Duration::ZERO)),
     );
     for _ in 0..3 {
-        maju(&mut tree, Motion::Full);
+        forward(&mut tree, Motion::Full);
     }
-    let di_tengah = tombol(&tree).background();
+    let in_the_middle = button(&tree).background();
 
     router.dispatch(
         &mut tree,
         &Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            Point::new(RUANG.width - 1.0, RUANG.height - 1.0),
+            Point::new(SPACE.width - 1.0, SPACE.height - 1.0),
             Duration::from_millis(30),
         )),
     );
-    assert!(!tombol(&tree).is_hovered());
-    assert_eq!(tombol(&tree).background_target(), t.color.accent);
+    assert!(!button(&tree).is_hovered());
+    assert_eq!(button(&tree).background_target(), t.color.accent);
     assert_eq!(
-        tombol(&tree).background(),
-        di_tengah,
-        "membalik arah tidak boleh mereset posisi"
+        button(&tree).background(),
+        in_the_middle,
+        "reversing direction must not reset the position"
     );
-    maju_sampai_diam(&mut tree, Motion::Full);
-    assert_eq!(tombol(&tree).background(), t.color.accent);
+    advance_until_idle(&mut tree, Motion::Full);
+    assert_eq!(button(&tree).background(), t.color.accent);
 }
 
 #[test]
-fn mengganti_state_lewat_diff_juga_berjalan_lewat_spring() {
+fn changing_state_through_a_diff_also_runs_on_a_spring() {
     let f = Fonts::bundled_only();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, button_in(&f, &t, "Kirim"));
-    tree.layout(BoxConstraints::loose(RUANG));
-    let gaya = button_in(&f, &t, "Kirim").style();
+    reconcile(&mut tree, button_in(&f, &t, "Send"));
+    tree.layout(BoxConstraints::loose(SPACE));
+    let style = button_in(&f, &t, "Send").style();
 
-    let stat = reconcile(&mut tree, button_in(&f, &t, "Kirim").disabled(true));
-    assert_eq!(stat.created, 0, "node yang sama, hanya propsnya berganti");
-    tree.layout(BoxConstraints::loose(RUANG));
-    assert_eq!(tombol(&tree).background(), gaya.rest, "belum berpindah");
-    assert_eq!(tombol(&tree).background_target(), gaya.disabled);
-    maju_sampai_diam(&mut tree, Motion::Full);
-    assert_eq!(tombol(&tree).background(), gaya.disabled);
+    let stat = reconcile(&mut tree, button_in(&f, &t, "Send").disabled(true));
+    assert_eq!(stat.created, 0, "the same node, only its props changed");
+    tree.layout(BoxConstraints::loose(SPACE));
+    assert_eq!(button(&tree).background(), style.rest, "has not moved yet");
+    assert_eq!(button(&tree).background_target(), style.disabled);
+    advance_until_idle(&mut tree, Motion::Full);
+    assert_eq!(button(&tree).background(), style.disabled);
 }
 
 #[test]
-fn rebuild_tidak_menyapu_keadaan_yang_sedang_disentuh_pengguna() {
+fn rebuild_does_not_wipe_state_the_user_is_touching() {
     let f = Fonts::bundled_only();
-    let t = tema();
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, button_in(&f, &t, "Tambah"));
-    tree.layout(BoxConstraints::loose(RUANG));
-    let p = titik_tengah(&tree);
+    reconcile(&mut tree, button_in(&f, &t, "Add"));
+    tree.layout(BoxConstraints::loose(SPACE));
+    let p = center_point(&tree);
 
     let mut router = InputRouter::new();
     router.dispatch(
@@ -630,18 +638,18 @@ fn rebuild_tidak_menyapu_keadaan_yang_sedang_disentuh_pengguna() {
                 .button(PointerButton::Primary),
         ),
     );
-    assert!(tombol(&tree).is_pressed() && tombol(&tree).is_hovered());
+    assert!(button(&tree).is_pressed() && button(&tree).is_hovered());
 
     // A rebuild triggered by another signal — the user's finger is still down.
-    reconcile(&mut tree, button_in(&f, &t, "Tambah"));
+    reconcile(&mut tree, button_in(&f, &t, "Add"));
     assert!(
-        tombol(&tree).is_pressed() && tombol(&tree).is_hovered(),
-        "diff tidak boleh menghapus keadaan runtime"
+        button(&tree).is_pressed() && button(&tree).is_hovered(),
+        "a diff must not erase runtime state"
     );
 
     // But disabling it really does have to clear them.
-    reconcile(&mut tree, button_in(&f, &t, "Tambah").disabled(true));
-    assert!(!tombol(&tree).is_pressed() && !tombol(&tree).is_hovered());
+    reconcile(&mut tree, button_in(&f, &t, "Add").disabled(true));
+    assert!(!button(&tree).is_pressed() && !button(&tree).is_hovered());
 }
 
 // ---------------------------------------------------------------------------
@@ -649,74 +657,74 @@ fn rebuild_tidak_menyapu_keadaan_yang_sedang_disentuh_pengguna() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn memuat_menyembunyikan_label_tanpa_mengubah_lebar() {
+fn loading_hides_the_label_without_changing_the_width() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let biasa = pohon(button_in(&f, &t, "Kirim sekarang"));
-    let sibuk = pohon(button_in(&f, &t, "Kirim sekarang").loading(true));
+    let t = theme();
+    let ordinary = sample_tree(button_in(&f, &t, "Send now"));
+    let busy = sample_tree(button_in(&f, &t, "Send now").loading(true));
     assert_eq!(
-        biasa.size(id_tombol(&biasa)),
-        sibuk.size(id_tombol(&sibuk)),
-        "tombol tidak boleh berkedut saat mulai memuat"
+        ordinary.size(id_of_button(&ordinary)),
+        busy.size(id_of_button(&busy)),
+        "the button must not twitch when loading starts"
     );
 
-    let mut sibuk = sibuk;
-    let s = scene(&mut sibuk);
+    let mut busy = busy;
+    let s = scene(&mut busy);
     assert_eq!(
-        warna_teks(&s),
+        text_color(&s),
         vec![Color::TRANSPARENT],
-        "label disembunyikan"
+        "the label is hidden"
     );
-    let kotak = kotak_gambar(&s);
-    assert_eq!(kotak.len(), 1 + JUMLAH_TITIK, "latar + tiga titik");
-    for titik in &kotak[1..] {
-        assert!(titik.background.a > 0.0);
-        assert_eq!(titik.rect.size.width, titik.rect.size.height, "titik bulat");
+    let bounds = image_box(&s);
+    assert_eq!(bounds.len(), 1 + POINT_COUNT, "background + three dots");
+    for point in &bounds[1..] {
+        assert!(point.background.a > 0.0);
+        assert_eq!(point.rect.size.width, point.rect.size.height, "round dot");
     }
 }
 
 #[test]
-fn denyut_titik_menahan_frame_tetap_datang_dan_diam_saat_reduced_motion() {
+fn dot_pulse_keeps_frames_coming_and_rests_under_reduced_motion() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let mut tree = pohon(button_in(&f, &t, "Kirim").loading(true));
+    let t = theme();
+    let mut tree = sample_tree(button_in(&f, &t, "Send").loading(true));
 
     // Indeterminate indicator: there is always a next frame…
     for _ in 0..50 {
         assert!(
-            maju(&mut tree, Motion::Full),
-            "indikator memuat harus tetap meminta frame"
+            forward(&mut tree, Motion::Full),
+            "the loading indicator must keep requesting frames"
         );
     }
     // …and its opacity really does change from frame to frame.
-    let mut contoh = Vec::new();
+    let mut example = Vec::new();
     for _ in 0..40 {
-        contoh.push(kotak_gambar(&scene(&mut tree))[1].background.a);
-        maju(&mut tree, Motion::Full);
+        example.push(image_box(&scene(&mut tree))[1].background.a);
+        forward(&mut tree, Motion::Full);
     }
-    let pertama = contoh[0];
+    let first = example[0];
     assert!(
-        contoh.iter().any(|a| *a != pertama),
-        "titiknya tidak berdenyut sama sekali: {contoh:?}"
+        example.iter().any(|a| *a != first),
+        "the dots do not pulse at all: {example:?}"
     );
 
     // …unless the user asked for reduced motion: the dots are still there,
     // simply motionless, and the GPU may sleep.
-    let mut diam = pohon(button_in(&f, &t, "Kirim").loading(true));
-    assert!(!maju(&mut diam, Motion::Reduced));
-    let sebelum = kotak_gambar(&scene(&mut diam))[1].background.a;
+    let mut idle = sample_tree(button_in(&f, &t, "Send").loading(true));
+    assert!(!forward(&mut idle, Motion::Reduced));
+    let before = image_box(&scene(&mut idle))[1].background.a;
     for _ in 0..30 {
-        assert!(!maju(&mut diam, Motion::Reduced));
+        assert!(!forward(&mut idle, Motion::Reduced));
     }
-    assert_eq!(kotak_gambar(&scene(&mut diam))[1].background.a, sebelum);
+    assert_eq!(image_box(&scene(&mut idle))[1].background.a, before);
 }
 
 #[test]
-fn opasitas_titik_berdenyut_tapi_tidak_pernah_hilang() {
-    for i in 0..JUMLAH_TITIK {
-        for langkah in 0..20 {
-            let a = dot_opacity(langkah as f32 / 20.0, i);
-            assert!((0.35..=1.0).contains(&a), "opasitas di luar jangkauan: {a}");
+fn dot_opacity_pulses_but_never_vanishes() {
+    for i in 0..POINT_COUNT {
+        for step in 0..20 {
+            let a = dot_opacity(step as f32 / 20.0, i);
+            assert!((0.35..=1.0).contains(&a), "opacity out of range: {a}");
         }
     }
     // The dots are out of phase — otherwise this is not a travelling pulse.
@@ -728,11 +736,11 @@ fn opasitas_titik_berdenyut_tapi_tidak_pernah_hilang() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn reduced_motion_mematikan_hiasan_tapi_menjaga_yang_menjelaskan() {
+fn reduced_motion_drops_decoration_but_keeps_what_explains() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let mut tree = pohon(button_in(&f, &t, "Simpan"));
-    let p = titik_tengah(&tree);
+    let t = theme();
+    let mut tree = sample_tree(button_in(&f, &t, "Save"));
+    let p = center_point(&tree);
     let mut router = InputRouter::new();
     router.dispatch(
         &mut tree,
@@ -746,16 +754,16 @@ fn reduced_motion_mematikan_hiasan_tapi_menjaga_yang_menjelaskan() {
         ),
     );
 
-    maju_sampai_diam(&mut tree, Motion::Reduced);
+    advance_until_idle(&mut tree, Motion::Reduced);
     // Shrink-on-press is decoration: gone entirely.
-    assert_eq!(tombol(&tree).press_progress(), 0.0);
+    assert_eq!(button(&tree).press_progress(), 0.0);
     // State color explains something: it still reaches its destination.
-    assert_eq!(tombol(&tree).background(), t.color.accent_pressed);
+    assert_eq!(button(&tree).background(), t.color.accent_pressed);
     let s = scene(&mut tree);
-    assert_eq!(kotak_gambar(&s)[0].rect.size, tree.size(id_tombol(&tree)));
+    assert_eq!(image_box(&s)[0].rect.size, tree.size(id_of_button(&tree)));
     assert!(
-        transform_tekan(&s).is_none(),
-        "reduced motion: tidak ada pengecilan sama sekali"
+        press_transform(&s).is_none(),
+        "reduced motion: no shrinking at all"
     );
 }
 
@@ -764,11 +772,11 @@ fn reduced_motion_mematikan_hiasan_tapi_menjaga_yang_menjelaskan() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn settle_menyelesaikan_semuanya_seketika() {
+fn settle_finishes_everything_immediately() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let mut tree = pohon(button_in(&f, &t, "Simpan"));
-    let p = titik_tengah(&tree);
+    let t = theme();
+    let mut tree = sample_tree(button_in(&f, &t, "Save"));
+    let p = center_point(&tree);
     let mut router = InputRouter::new();
     router.dispatch(
         &mut tree,
@@ -777,17 +785,17 @@ fn settle_menyelesaikan_semuanya_seketika() {
     assert!(crate::motion::is_animating(&tree));
     crate::motion::settle(&mut tree);
     assert!(!crate::motion::is_animating(&tree));
-    assert_eq!(tombol(&tree).background(), t.color.accent_hover);
+    assert_eq!(button(&tree).background(), t.color.accent_hover);
 }
 
 #[test]
-fn pohon_tanpa_animasi_tidak_meminta_frame_sama_sekali() {
+fn tree_without_animation_requests_no_frames_at_all() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let mut tree = pohon(button_in(&f, &t, "Simpan"));
+    let t = theme();
+    let mut tree = sample_tree(button_in(&f, &t, "Save"));
     let tick = Tick::manual(FRAME, Motion::Full);
     assert_eq!(crate::motion::advance(&mut tree, &tick), Dirty::NONE);
-    assert!(!tick.is_active(), "idle harus benar-benar nol kerja");
+    assert!(!tick.is_active(), "idle must really be zero work");
 }
 
 /// Compact draws a small button; what answers the pointer stays 44pt (HIG).
@@ -810,11 +818,11 @@ fn compact_draws_small_but_keeps_the_44pt_target() {
         ] {
             let t = preset.with_density(density);
             let fonts = Fonts::bundled_only();
-            let mut tree = pohon(button_in(&fonts, &t, "Simpan"));
-            let id = id_tombol(&tree);
+            let mut tree = sample_tree(button_in(&fonts, &t, "Save"));
+            let id = id_of_button(&tree);
             assert_eq!(tree.size(id).height, MIN_HIT_TARGET);
 
-            let drawn = kotak_gambar(&scene(&mut tree))
+            let drawn = image_box(&scene(&mut tree))
                 .into_iter()
                 .find(|q| q.background == t.color.accent)
                 .expect("the button surface is drawn")
@@ -835,16 +843,17 @@ fn a_click_outside_the_drawn_part_still_presses_the_button() {
     let f = Fonts::bundled_only();
     let n = Rc::new(Cell::new(0u32));
     let count = n.clone();
-    let mut tree = pohon(button_in(&f, &t, "Simpan").on_press(move || count.set(count.get() + 1)));
-    let target = tree.bounds(id_tombol(&tree));
-    let drawn = drawn_rect(target, tombol(&tree).style().drawn_height);
+    let mut tree =
+        sample_tree(button_in(&f, &t, "Save").on_press(move || count.set(count.get() + 1)));
+    let target = tree.bounds(id_of_button(&tree));
+    let drawn = drawn_rect(target, button(&tree).style().drawn_height);
     let p = Point::new(target.center().x, target.min_y() + 3.0);
     assert!(
         p.y < drawn.min_y(),
         "this point must be outside the drawing"
     );
 
-    klik(&mut InputRouter::new(), &mut tree, p);
+    click(&mut InputRouter::new(), &mut tree, p);
     assert_eq!(n.get(), 1);
 }
 
@@ -855,8 +864,8 @@ fn overlay_anchor_follows_the_drawing_not_the_target() {
     use silka_theme::{ControlToken, Density};
 
     let t = Theme::cupertino(Appearance::Light).with_density(Density::Compact);
-    let tree = pohon(button_in(&Fonts::bundled_only(), &t, "Buka"));
-    let id = id_tombol(&tree);
+    let tree = sample_tree(button_in(&Fonts::bundled_only(), &t, "Open"));
+    let id = id_of_button(&tree);
     let Anchor::Rect(r) = anchor_rect(&tree, id, tree.root()) else {
         panic!("the button is in the tree");
     };
@@ -870,21 +879,21 @@ fn a_longer_label_widens_a_button_inside_a_flex_container() {
         silka_core::view::div()
             .items_center()
             .justify_center()
-            .child(button_in(&Fonts::bundled_only(), &tema(), label))
+            .child(button_in(&Fonts::bundled_only(), &theme(), label))
             .into()
     }
     fn start(label: &str) -> RenderTree {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, toolbar(label));
-        tree.perform_layout(BoxConstraints::tight(RUANG));
+        tree.perform_layout(BoxConstraints::tight(SPACE));
         tree
     }
-    let width = |tree: &RenderTree| tree.size(id_tombol(tree)).width;
+    let width = |tree: &RenderTree| tree.size(id_of_button(tree)).width;
 
     let mut tree = start("Follow");
     let before = width(&tree);
     reconcile(&mut tree, toolbar("Following everyone"));
-    tree.perform_layout(BoxConstraints::tight(RUANG));
+    tree.perform_layout(BoxConstraints::tight(SPACE));
     assert!(width(&tree) > before);
     assert_eq!(width(&tree), width(&start("Following everyone")));
 }

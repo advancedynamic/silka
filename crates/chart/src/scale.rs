@@ -305,12 +305,12 @@ impl BandScale {
         }
         // Measured from whichever end band 0 sits at, so a mirrored axis is the
         // same arithmetic read the other way.
-        let dari_awal = if self.is_reversed() {
+        let from_start = if self.is_reversed() {
             hi - position
         } else {
             position - lo
         };
-        let raw = dari_awal / step - self.padding_outer;
+        let raw = from_start / step - self.padding_outer;
         Some((raw.floor().max(0.0) as usize).min(self.count - 1))
     }
 
@@ -328,12 +328,12 @@ impl BandScale {
         // The first series leads: leftmost in a normal axis, rightmost in a
         // mirrored one. A legend that reads right-to-left over bars that still
         // run left-to-right is a chart nobody can match up (§9.8).
-        let ke = if self.is_reversed() {
+        let to = if self.is_reversed() {
             groups.saturating_sub(group + 1)
         } else {
             group
         };
-        (self.start(index) + sub * ke as f32, sub)
+        (self.start(index) + sub * to as f32, sub)
     }
 }
 
@@ -342,7 +342,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn linear_memetakan_ujung_ke_ujung() {
+    fn linear_maps_end_to_end() {
         let s = LinearScale::new(0.0, 10.0, 0.0, 100.0);
         assert_eq!(s.map(0.0), 0.0);
         assert_eq!(s.map(10.0), 100.0);
@@ -350,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn range_terbalik_untuk_sumbu_y() {
+    fn the_range_is_inverted_for_the_y_axis() {
         // Screen y grows downward: the biggest value must come out smallest.
         let s = LinearScale::new(0.0, 100.0, 240.0, 0.0);
         assert!(s.map(100.0) < s.map(0.0));
@@ -359,16 +359,16 @@ mod tests {
     }
 
     #[test]
-    fn invert_adalah_kebalikan_map() {
+    fn invert_is_the_inverse_of_map() {
         let s = LinearScale::new(-20.0, 80.0, 300.0, 0.0);
         for v in [-20.0, 0.0, 33.5, 80.0] {
-            let bolak_balik = s.invert(s.map(v));
-            assert!((bolak_balik - v).abs() < 1e-3, "{v} -> {bolak_balik}");
+            let round_trip = s.invert(s.map(v));
+            assert!((round_trip - v).abs() < 1e-3, "{v} -> {round_trip}");
         }
     }
 
     #[test]
-    fn domain_datar_tidak_membagi_dengan_nol() {
+    fn a_flat_domain_does_not_divide_by_zero() {
         // One data point, or a series that never moves. The naive formula
         // yields NaN here and every mark disappears — silently.
         let s = LinearScale::new(42.0, 42.0, 0.0, 100.0);
@@ -376,22 +376,26 @@ mod tests {
         assert!(p.is_finite(), "{p}");
         assert!(
             (p - 50.0).abs() < 1e-3,
-            "nilai tunggal harus di tengah, bukan {p}"
+            "a single value must be in the center, not {p}"
         );
 
-        let nol = LinearScale::new(0.0, 0.0, 0.0, 100.0);
-        assert_eq!(nol.domain(), (0.0, 1.0), "deret nol total dapat sumbu 0..1");
-        assert!(nol.map(0.0).is_finite());
+        let zero = LinearScale::new(0.0, 0.0, 0.0, 100.0);
+        assert_eq!(
+            zero.domain(),
+            (0.0, 1.0),
+            "an all-zero series gets a 0..1 axis"
+        );
+        assert!(zero.map(0.0).is_finite());
     }
 
     #[test]
-    fn domain_terbalik_dinormalkan() {
+    fn reversed_domain_is_normalised() {
         let s = LinearScale::new(100.0, 0.0, 0.0, 10.0);
         assert_eq!(s.domain(), (0.0, 100.0));
     }
 
     #[test]
-    fn nilai_di_luar_domain_tidak_dijepit() {
+    fn values_outside_the_domain_are_not_clamped() {
         // Deliberate: an outlier has to land outside the plot so clipping
         // decides, instead of being quietly drawn at the edge as if it were in
         // range.
@@ -403,10 +407,13 @@ mod tests {
     }
 
     #[test]
-    fn band_membagi_lebar_dengan_jarak_di_antaranya() {
+    fn band_splits_the_width_with_gaps_in_between() {
         let b = BandScale::new(4, 0.0, 400.0);
         assert_eq!(b.len(), 4);
-        assert!(b.band_width() < b.step(), "harus ada jarak antar batang");
+        assert!(
+            b.band_width() < b.step(),
+            "there must be a gap between bars"
+        );
         // Every band inside the range, in order, none overlapping.
         for i in 0..4 {
             assert!(b.start(i) >= 0.0, "{i}");
@@ -418,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn band_kosong_tidak_panik() {
+    fn an_empty_band_does_not_panic() {
         let b = BandScale::new(0, 0.0, 400.0);
         assert!(b.is_empty());
         assert_eq!(b.step(), 0.0);
@@ -426,19 +433,19 @@ mod tests {
     }
 
     #[test]
-    fn index_at_memungut_band_terdekat_termasuk_di_celahnya() {
+    fn index_at_picks_the_nearest_band_even_in_a_gap() {
         let b = BandScale::new(3, 0.0, 300.0);
         assert_eq!(b.index_at(b.center(0)), Some(0));
         assert_eq!(b.index_at(b.center(2)), Some(2));
         // In the gap between band 0 and band 1 — a tooltip must not blink out.
-        let celah = b.start(0) + b.band_width() + 0.5;
-        assert_eq!(b.index_at(celah), Some(0));
+        let gap = b.start(0) + b.band_width() + 0.5;
+        assert_eq!(b.index_at(gap), Some(0));
         assert_eq!(b.index_at(-5.0), None);
         assert_eq!(b.index_at(305.0), None);
     }
 
     #[test]
-    fn subband_membelah_band_untuk_batang_berkelompok() {
+    fn subband_splits_a_band_for_grouped_bars() {
         let b = BandScale::new(2, 0.0, 200.0);
         let (a0, w0) = b.subband(0, 0, 3);
         let (a1, w1) = b.subband(0, 1, 3);
@@ -452,68 +459,71 @@ mod tests {
     }
 
     #[test]
-    fn band_terbalik_menaruh_kategori_pertama_di_ujung_kanan() {
+    fn a_reversed_band_puts_the_first_category_at_the_right_end() {
         // The RTL case (§9.8): same twelve slots, same widths, same gaps —
         // read from the other end.
-        let maju = BandScale::new(4, 0.0, 400.0);
-        let mundur = BandScale::new(4, 400.0, 0.0);
-        assert!(!maju.is_reversed() && mundur.is_reversed());
-        assert_eq!(maju.step(), mundur.step());
-        assert_eq!(maju.band_width(), mundur.band_width());
+        let forward = BandScale::new(4, 0.0, 400.0);
+        let backward = BandScale::new(4, 400.0, 0.0);
+        assert!(!forward.is_reversed() && backward.is_reversed());
+        assert_eq!(forward.step(), backward.step());
+        assert_eq!(forward.band_width(), backward.band_width());
 
         // Band 0 leads in both, from opposite ends.
-        assert!(mundur.center(0) > mundur.center(3));
-        assert!((maju.center(0) - (400.0 - mundur.center(0))).abs() < 1e-3);
+        assert!(backward.center(0) > backward.center(3));
+        assert!((forward.center(0) - (400.0 - backward.center(0))).abs() < 1e-3);
         // Still in order, still inside the range, still not overlapping.
         for i in 0..4 {
-            assert!(mundur.start(i) >= 0.0, "{i}");
-            assert!(mundur.start(i) + mundur.band_width() <= 400.001, "{i}");
+            assert!(backward.start(i) >= 0.0, "{i}");
+            assert!(backward.start(i) + backward.band_width() <= 400.001, "{i}");
             if i > 0 {
-                assert!(mundur.start(i) + mundur.band_width() < mundur.start(i - 1) + 0.001);
+                assert!(backward.start(i) + backward.band_width() < backward.start(i - 1) + 0.001);
             }
         }
     }
 
     #[test]
-    fn hit_test_band_terbalik_adalah_kebalikan_posisinya() {
-        let mundur = BandScale::new(3, 300.0, 0.0);
+    fn hit_testing_a_reversed_band_is_the_inverse_of_its_position() {
+        let backward = BandScale::new(3, 300.0, 0.0);
         for i in 0..3 {
-            assert_eq!(mundur.index_at(mundur.center(i)), Some(i), "{i}");
+            assert_eq!(backward.index_at(backward.center(i)), Some(i), "{i}");
         }
         // The gap between band 0 and band 1 still belongs to band 0 — mirrored,
         // that gap is on the *left* of band 0.
-        let celah = mundur.start(0) - 0.5;
-        assert_eq!(mundur.index_at(celah), Some(0));
-        assert_eq!(mundur.index_at(-5.0), None);
-        assert_eq!(mundur.index_at(305.0), None);
+        let gap = backward.start(0) - 0.5;
+        assert_eq!(backward.index_at(gap), Some(0));
+        assert_eq!(backward.index_at(-5.0), None);
+        assert_eq!(backward.index_at(305.0), None);
     }
 
     #[test]
-    fn subband_terbalik_menaruh_deret_pertama_di_sisi_awal_baca() {
-        let maju = BandScale::new(2, 0.0, 200.0);
-        let mundur = BandScale::new(2, 200.0, 0.0);
-        let (a0, w) = maju.subband(0, 0, 3);
-        let (a2, _) = maju.subband(0, 2, 3);
-        assert!(a0 < a2, "deret pertama di kiri saat membaca ke kanan");
+    fn a_reversed_subband_puts_the_first_series_at_the_reading_start() {
+        let forward = BandScale::new(2, 0.0, 200.0);
+        let backward = BandScale::new(2, 200.0, 0.0);
+        let (a0, w) = forward.subband(0, 0, 3);
+        let (a2, _) = forward.subband(0, 2, 3);
+        assert!(
+            a0 < a2,
+            "the first series is on the left when reading rightward"
+        );
 
-        let (b0, wb) = mundur.subband(0, 0, 3);
-        let (b2, _) = mundur.subband(0, 2, 3);
-        assert!(b0 > b2, "…dan di kanan saat membaca ke kiri");
-        assert!((w - wb).abs() < 1e-4, "lebarnya tidak ikut berubah");
+        let (b0, wb) = backward.subband(0, 0, 3);
+        let (b2, _) = backward.subband(0, 2, 3);
+        assert!(b0 > b2, "…and on the right when reading leftward");
+        assert!((w - wb).abs() < 1e-4, "its width does not change");
         // Every sub-band stays inside its own band in both directions.
         for g in 0..3 {
-            let (x, sw) = mundur.subband(0, g, 3);
-            assert!(x >= mundur.start(0) - 1e-3, "{g}");
+            let (x, sw) = backward.subband(0, g, 3);
+            assert!(x >= backward.start(0) - 1e-3, "{g}");
             assert!(
-                x + sw <= mundur.start(0) + mundur.band_width() + 1e-3,
+                x + sw <= backward.start(0) + backward.band_width() + 1e-3,
                 "{g}"
             );
         }
     }
 
     #[test]
-    fn padding_dijepit_ke_rentang_masuk_akal() {
+    fn padding_is_clamped_to_a_sensible_range() {
         let b = BandScale::new(3, 0.0, 300.0).padding_inner(5.0);
-        assert!(b.band_width() > 0.0, "batang tidak boleh hilang total");
+        assert!(b.band_width() > 0.0, "a bar must not vanish completely");
     }
 }

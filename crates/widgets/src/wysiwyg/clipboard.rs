@@ -16,8 +16,8 @@
 //! ```text
 //! silka-rich/1
 //! #0                          a block, kind index 0 (paragraph)
-//! >0,0|lihat                  a span: mark bits 0, link length 0, then the text
-//! >0,17|https://silka.dev situs   mark bits 0, 17 bytes of link, then the text
+//! >0,0|look                  a span: mark bits 0, link length 0, then the text
+//! >0,17|https://silka.dev pages   mark bits 0, 17 bytes of link, then the text
 //! ```
 //!
 //! A span line carries the **byte length** of its link rather than a delimiter,
@@ -40,12 +40,12 @@ pub fn encode(fragment: &Fragment) -> String {
     for piece in &fragment.pieces {
         out.push_str(&format!("\n#{}", kind_index(piece.kind)));
         for span in &piece.spans {
-            let tautan = span.style.link.clone().unwrap_or_default();
+            let link = span.style.link.clone().unwrap_or_default();
             out.push_str(&format!(
                 "\n>{},{}|{}{}",
                 span.style.marks.bits(),
-                tautan.len(),
-                tautan,
+                link.len(),
+                link,
                 span.text
             ));
         }
@@ -55,36 +55,36 @@ pub fn encode(fragment: &Fragment) -> String {
 
 /// Parse the internal format, or `None` when the text came from elsewhere.
 pub fn decode(text: &str) -> Option<Fragment> {
-    let mut baris = text.split('\n');
-    if baris.next()? != MAGIC {
+    let mut row = text.split('\n');
+    if row.next()? != MAGIC {
         return None;
     }
     let mut pieces: Vec<Piece> = Vec::new();
-    for l in baris {
-        if let Some(sisa) = l.strip_prefix('#') {
-            let kind = kind_from_index(sisa.trim().parse::<usize>().ok()?)?;
+    for l in row {
+        if let Some(remaining) = l.strip_prefix('#') {
+            let kind = kind_from_index(remaining.trim().parse::<usize>().ok()?)?;
             pieces.push(Piece {
                 kind,
                 spans: Vec::new(),
             });
             continue;
         }
-        let sisa = l.strip_prefix('>')?;
-        let (kepala, isi) = sisa.split_once('|')?;
-        let (bits, panjang) = kepala.split_once(',')?;
+        let remaining = l.strip_prefix('>')?;
+        let (header, content) = remaining.split_once('|')?;
+        let (bits, length) = header.split_once(',')?;
         let bits: u8 = bits.parse().ok()?;
-        let panjang: usize = panjang.parse().ok()?;
-        if panjang > isi.len() || !isi.is_char_boundary(panjang) {
+        let length: usize = length.parse().ok()?;
+        if length > content.len() || !content.is_char_boundary(length) {
             return None;
         }
-        let (tautan, teks) = isi.split_at(panjang);
+        let (link, body_text) = content.split_at(length);
         let style = InlineStyle {
             marks: marks_from_bits(bits),
-            link: (!tautan.is_empty()).then(|| tautan.to_string()),
+            link: (!link.is_empty()).then(|| link.to_string()),
         };
         // A span line before any block line means a malformed payload; refusing
         // it is the whole point of having a format.
-        pieces.last_mut()?.spans.push(Span::new(teks, style));
+        pieces.last_mut()?.spans.push(Span::new(body_text, style));
     }
     if pieces.is_empty() {
         return None;
@@ -123,20 +123,20 @@ fn kind_from_index(index: usize) -> Option<BlockKind> {
 mod tests {
     use super::*;
 
-    fn potongan() -> Fragment {
+    fn piece() -> Fragment {
         Fragment {
             pieces: vec![
                 Piece {
                     kind: BlockKind::Heading2,
                     spans: vec![
-                        Span::plain("Rilis "),
+                        Span::plain("Issue "),
                         Span::new("1.0", InlineStyle::with_marks(Marks::BOLD)),
                     ],
                 },
                 Piece {
                     kind: BlockKind::Bullet,
                     spans: vec![Span::new(
-                        "catatan",
+                        "notes",
                         InlineStyle::link("https://silka.dev/a|b"),
                     )],
                 },
@@ -145,30 +145,30 @@ mod tests {
     }
 
     #[test]
-    fn bolak_balik_mempertahankan_gaya_dan_jenis_blok() {
-        let asal = potongan();
-        let hasil = decode(&encode(&asal)).expect("format sendiri harus terbaca");
-        assert_eq!(hasil, asal);
+    fn a_round_trip_keeps_styles_and_block_kinds() {
+        let origin = piece();
+        let result = decode(&encode(&origin)).expect("our own format must be readable");
+        assert_eq!(result, origin);
     }
 
     #[test]
-    fn tautan_yang_memuat_pemisah_tetap_utuh() {
-        let hasil = decode(&encode(&potongan())).expect("terbaca");
+    fn a_link_containing_the_separator_stays_intact() {
+        let result = decode(&encode(&piece())).expect("readable");
         assert_eq!(
-            hasil.pieces[1].spans[0].style.link.as_deref(),
+            result.pieces[1].spans[0].style.link.as_deref(),
             Some("https://silka.dev/a|b"),
         );
     }
 
     #[test]
-    fn teks_dari_luar_aplikasi_ditolak_bukan_ditebak() {
-        assert!(decode("halo dunia").is_none());
+    fn text_from_outside_the_app_is_rejected_not_guessed() {
+        assert!(decode("good earth").is_none());
         assert!(decode("silka-rich/9\n#0").is_none());
         assert!(decode("").is_none());
     }
 
     #[test]
-    fn teks_polos_menurunkan_gaya_tapi_bukan_isinya() {
-        assert_eq!(potongan().plain_text(), "Rilis 1.0\n• catatan");
+    fn plain_text_drops_the_styles_but_not_the_content() {
+        assert_eq!(piece().plain_text(), "Issue 1.0\n• notes");
     }
 }

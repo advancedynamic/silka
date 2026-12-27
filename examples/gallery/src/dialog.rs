@@ -52,124 +52,124 @@ use silka_widgets::{
 };
 
 /// The page title.
-pub const JUDUL: &str = "Dialog";
+pub const TITLE: &str = "Dialog";
 
 /// The button that opens the ordinary dialog.
-pub const BUKA_SIMPAN: &str = "Save changes…";
+pub const OPEN_SAVE: &str = "Save changes…";
 /// The button that opens the destructive alert.
-pub const BUKA_HAPUS: &str = "Delete files…";
+pub const OPEN_DELETE: &str = "Delete files…";
 /// The button that opens the dialog with Windows-style button order.
-pub const BUKA_WINDOWS: &str = "Windows layout…";
+pub const OPEN_WINDOWS: &str = "Windows layout…";
 
 /// The ordinary dialog's title.
-pub const JUDUL_SIMPAN: &str = "Save changes?";
+pub const SAVE_TITLE: &str = "Save changes?";
 /// The destructive alert's title.
-pub const JUDUL_HAPUS: &str = "Delete 3 files?";
+pub const DELETE_TITLE: &str = "Delete 3 files?";
 /// The title of the Windows-button-order example dialog.
-pub const JUDUL_WINDOWS: &str = "Windows button order";
+pub const WINDOWS_TITLE: &str = "Windows button order";
 
 /// The answer before the user presses anything.
-pub const BELUM_DIJAWAB: &str = "none yet";
+pub const NOT_ANSWERED: &str = "none yet";
 
 /// Which dialog is currently open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Buka {
+enum Open {
     /// None.
     #[default]
-    Tidak,
+    No,
     /// The "Save changes?" dialog.
-    Simpan,
+    Save,
     /// The "Delete 3 files?" alert.
-    Hapus,
+    Delete,
     /// The Windows-button-order example dialog.
     Windows,
 }
 
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution; the logical sizes
     // below do not change with it (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
-    let buka = use_signal(|| Buka::Tidak);
-    let jawaban = use_signal(|| String::from(BELUM_DIJAWAB));
+    let open = use_signal(|| Open::No);
+    let answer = use_signal(|| String::from(NOT_ANSWERED));
 
-    // `jawaban` is written from inside the dialog and read on the page: proof
+    // `answer` is written from inside the dialog and read on the page: proof
     // that the button clicked really does run its action, not merely close the
     // panel.
-    let jawab = move |apa: &'static str| {
+    let answer_with = move |what: &'static str| {
         move || {
-            jawaban.set(apa.to_string());
-            buka.set(Buka::Tidak);
+            answer.set(what.to_string());
+            open.set(Open::No);
         }
     };
-    let tutup = move || buka.set(Buka::Tidak);
+    let close = move || open.set(Open::No);
 
-    overlay_layer(konten(cx, &t, buka, jawaban))
+    overlay_layer(body(cx, &t, open, answer))
         .overlay(
-            dialog(JUDUL_SIMPAN)
+            dialog(SAVE_TITLE)
                 .message(
                     "This document has unsaved changes. Closing it now \
                      will throw them away.",
                 )
-                .open(buka.get() == Buka::Simpan)
-                .action(silka_widgets::action("Don't Save").on_press(jawab("Don't Save")))
-                .cancel("Cancel", jawab("Cancel"))
-                .confirm("Save", jawab("Save")),
+                .open(open.get() == Open::Save)
+                .action(silka_widgets::action("Don't Save").on_press(answer_with("Don't Save")))
+                .cancel("Cancel", answer_with("Cancel"))
+                .confirm("Save", answer_with("Save")),
         )
         .overlay(
             // A destructive alert: clicking outside does not close it, and
             // Return never runs "Delete" (HIG).
-            alert(JUDUL_HAPUS)
+            alert(DELETE_TITLE)
                 .message("Deleted files cannot be recovered.")
-                .open(buka.get() == Buka::Hapus)
-                .cancel("Cancel", jawab("Cancel"))
-                .destructive("Delete", jawab("Delete")),
+                .open(open.get() == Open::Delete)
+                .cancel("Cancel", answer_with("Cancel"))
+                .destructive("Delete", answer_with("Delete")),
         )
         .overlay(
-            dialog(JUDUL_WINDOWS)
+            dialog(WINDOWS_TITLE)
                 .message(
                     "The same layout forced into the Windows convention: \
                      the default button on the left, cancel to its right.",
                 )
-                .open(buka.get() == Buka::Windows)
+                .open(open.get() == Open::Windows)
                 .order(ButtonOrder::ConfirmFirst)
-                .cancel("Cancel", tutup)
-                .confirm("Ok", tutup),
+                .cancel("Cancel", close)
+                .confirm("Ok", close),
         )
         .into()
 }
 
 /// The page content behind the dialog — inert while a modal is open.
-fn konten(cx: &BuildCtx, t: &Theme, buka: Signal<Buka>, jawaban: Signal<String>) -> View {
+fn body(cx: &BuildCtx, t: &Theme, open: Signal<Open>, answer: Signal<String>) -> View {
     column([
-        crate::kepala::pembuka(
+        crate::header::opener(
             cx,
             t,
-            JUDUL,
+            TITLE,
             "A modal with a dimmed backdrop, on the same overlay system \
                  as popover and toast. The button order follows the OS \
                  convention; Esc cancels, Return runs the default button.",
         ),
         View::from(
-            text(format!("Last answer: {}", jawaban.get()))
+            text(format!("Last answer: {}", answer.get()))
                 .size(t.typography.callout.size)
                 .color(t.color.tertiary_label)
                 .single_line(),
         ),
         View::from(
             row([
-                View::from(button(BUKA_SIMPAN).on_press(move || buka.set(Buka::Simpan))),
+                View::from(button(OPEN_SAVE).on_press(move || open.set(Open::Save))),
                 View::from(
-                    button_variant(BUKA_HAPUS, ButtonVariant::Destructive)
-                        .on_press(move || buka.set(Buka::Hapus)),
+                    button_variant(OPEN_DELETE, ButtonVariant::Destructive)
+                        .on_press(move || open.set(Open::Delete)),
                 ),
                 View::from(
-                    button_variant(BUKA_WINDOWS, ButtonVariant::Secondary)
-                        .on_press(move || buka.set(Buka::Windows)),
+                    button_variant(OPEN_WINDOWS, ButtonVariant::Secondary)
+                        .on_press(move || open.set(Open::Windows)),
                 ),
             ])
             .spacing(t.space(3.0))
@@ -204,65 +204,64 @@ mod tests {
 
     /// This page inside **exactly the same** lifecycle as `run_app_with`:
     /// animate → frame, with a clock the test controls.
-    struct Uji {
+    struct Test {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Uji {
-        fn baru(theme: Theme) -> Self {
-            let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
+    impl Test {
+        fn new(theme: Theme) -> Self {
+            let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
             Self {
                 ui,
-                jam: Instant::now(),
+                clock: Instant::now(),
             }
         }
 
         /// One frame, springs stepped included — the same order as the shell.
         fn frame(&mut self) {
-            self.jam += FRAME;
-            self.ui.animate_at(self.jam, silka_widgets::advance);
+            self.clock += FRAME;
+            self.ui.animate_at(self.clock, silka_widgets::advance);
             self.ui.frame();
         }
 
         /// Pump frames until nothing is moving any more.
-        fn diam(&mut self) -> u32 {
+        fn idle(&mut self) -> u32 {
             let mut n = 0;
             while !self.ui.is_idle() {
                 self.frame();
                 n += 1;
-                assert!(n < 600, "halaman tidak pernah diam");
+                assert!(n < 600, "the page never goes idle");
             }
             n
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.ui.access_tree();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.ui.access_tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
-        fn ada(&self, label: &str) -> bool {
+        fn exists(&self, label: &str) -> bool {
             self.ui.access_tree().find_label(label).is_some()
         }
 
-        fn klik(&mut self, titik: Point) {
+        fn click(&mut self, point: Point) {
             for e in [
-                PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-                PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+                PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+                PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                     .button(PointerButton::Primary),
-                PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+                PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                     .button(PointerButton::Primary),
             ] {
                 self.ui.dispatch(&Event::Pointer(e));
             }
         }
 
-        fn tombol(&mut self, label: &str) {
-            let p = self.kotak(label).center();
-            self.klik(p);
+        fn button(&mut self, label: &str) {
+            let p = self.bounds(label).center();
+            self.click(p);
         }
 
         fn key(&mut self, named: NamedKey) {
@@ -272,14 +271,13 @@ mod tests {
             )));
         }
 
-        fn jawaban(&self) -> String {
-            let pohon = self.ui.access_tree();
-            pohon
-                .entries()
+        fn answer(&self) -> String {
+            let tree = self.ui.access_tree();
+            tree.entries()
                 .iter()
                 .filter_map(|e| e.node.label.clone())
                 .find(|l| l.starts_with("Last answer: "))
-                .unwrap_or_else(|| panic!("baris jawaban hilang:\n{}", pohon.dump()))
+                .unwrap_or_else(|| panic!("the answer row is missing:\n{}", tree.dump()))
         }
 
         fn scene(&self) -> &Scene {
@@ -288,36 +286,36 @@ mod tests {
     }
 
     #[test]
-    fn halaman_dimulai_tanpa_dialog_dan_benar_benar_diam() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        uji.diam();
+    fn the_page_starts_without_a_dialog_and_is_really_idle() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        test.idle();
 
-        assert!(!uji.ada(JUDUL_SIMPAN));
-        for label in [BUKA_SIMPAN, BUKA_HAPUS, BUKA_WINDOWS] {
-            assert!(uji.ada(label), "{label} hilang");
+        assert!(!test.exists(SAVE_TITLE));
+        for label in [OPEN_SAVE, OPEN_DELETE, OPEN_WINDOWS] {
+            assert!(test.exists(label), "{label} is missing");
         }
-        assert!(uji.ui.is_idle(), "halaman diam tidak menyisakan pekerjaan");
+        assert!(test.ui.is_idle(), "an idle page leaves no work behind");
     }
 
     #[test]
-    fn klik_membuka_dialog_yang_beranimasi_masuk_lalu_diam() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        uji.diam();
+    fn a_click_opens_a_dialog_that_animates_in_and_then_goes_idle() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        test.idle();
 
-        uji.tombol(BUKA_SIMPAN);
-        assert!(!uji.ui.is_idle(), "klik harus menjadwalkan frame");
-        uji.frame();
+        test.button(OPEN_SAVE);
+        assert!(!test.ui.is_idle(), "a click must schedule a frame");
+        test.frame();
 
         // The dialog is in the a11y tree from the very first frame…
-        let a11y = uji.ui.access_tree();
+        let a11y = test.ui.access_tree();
         let d = a11y
-            .find_label(JUDUL_SIMPAN)
+            .find_label(SAVE_TITLE)
             .unwrap_or_else(|| panic!("{}", a11y.dump()));
         assert_eq!(d.node.role, AccessRole::Dialog);
         // …and the content behind it is already inert.
         assert!(
-            a11y.find_label(BUKA_SIMPAN).is_none(),
-            "konten di belakang modal masih dibacakan:\n{}",
+            a11y.find_label(OPEN_SAVE).is_none(),
+            "content behind the modal is still announced:\n{}",
             a11y.dump()
         );
 
@@ -326,13 +324,13 @@ mod tests {
         // **started by the view-diff** (the `open` prop changed) must still
         // schedule the next frame.
         assert!(
-            !uji.ui.is_idle(),
-            "panel yang baru muncul harus meminta frame berikutnya"
+            !test.ui.is_idle(),
+            "a panel that has just appeared must request the next frame"
         );
-        let frame = uji.diam();
-        assert!(frame > 1, "transisi harus memakan lebih dari satu frame");
+        let frame = test.idle();
+        assert!(frame > 1, "the transition must take more than one frame");
 
-        let panel = uji.kotak(JUDUL_SIMPAN);
+        let panel = test.bounds(SAVE_TITLE);
         assert!(
             (panel.center().x - VIEWPORT.width / 2.0).abs() < 1.0,
             "{panel:?}"
@@ -340,95 +338,98 @@ mod tests {
     }
 
     #[test]
-    fn tombol_dialog_menjawab_lalu_menutup() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        uji.diam();
-        assert!(uji.jawaban().ends_with(BELUM_DIJAWAB));
+    fn a_dialog_button_answers_and_then_closes() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        test.idle();
+        assert!(test.answer().ends_with(NOT_ANSWERED));
 
-        uji.tombol(BUKA_SIMPAN);
-        uji.diam();
-        uji.tombol("Save");
-        uji.diam();
+        test.button(OPEN_SAVE);
+        test.idle();
+        test.button("Save");
+        test.idle();
 
-        assert!(uji.jawaban().ends_with("Save"));
+        assert!(test.answer().ends_with("Save"));
         assert!(
-            !uji.ada(JUDUL_SIMPAN),
-            "setelah transisi keluar habis, dialog benar-benar tidak ada"
+            !test.exists(SAVE_TITLE),
+            "once the exit transition is over, the dialog is really gone"
         );
         // The content behind it comes back to life.
-        assert!(uji.ada(BUKA_SIMPAN));
+        assert!(test.exists(OPEN_SAVE));
     }
 
     #[test]
-    fn esc_membatalkan_setelah_fokus_masuk_ke_dialog() {
-        let mut uji = Uji::baru(Theme::tailwind(Appearance::Dark));
-        uji.diam();
-        uji.tombol(BUKA_SIMPAN);
-        uji.diam();
+    fn esc_cancels_once_focus_has_entered_the_dialog() {
+        let mut test = Test::new(Theme::tailwind(Appearance::Dark));
+        test.idle();
+        test.button(OPEN_SAVE);
+        test.idle();
 
         // Tab enters the dialog's focus trap; Esc then bubbles through the
         // overlay entry and runs the cancel action.
-        uji.key(NamedKey::Tab);
-        uji.key(NamedKey::Escape);
-        uji.diam();
+        test.key(NamedKey::Tab);
+        test.key(NamedKey::Escape);
+        test.idle();
 
-        assert!(uji.jawaban().ends_with("Cancel"));
-        assert!(!uji.ada(JUDUL_SIMPAN));
+        assert!(test.answer().ends_with("Cancel"));
+        assert!(!test.exists(SAVE_TITLE));
     }
 
     #[test]
-    fn keyboard_mengaktifkan_tombol_dialog_tanpa_mouse() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        uji.diam();
-        uji.tombol(BUKA_WINDOWS);
-        uji.diam();
+    fn the_keyboard_activates_a_dialog_button_without_a_mouse() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        test.idle();
+        test.button(OPEN_WINDOWS);
+        test.idle();
 
         // The first Tab lands on the dialog itself (where a modal lands), the
         // second on the first button — which under the Windows order is the
         // default one — and then Space activates it.
-        uji.key(NamedKey::Tab);
-        uji.key(NamedKey::Tab);
-        uji.key(NamedKey::Space);
-        uji.diam();
-        assert!(!uji.ada(JUDUL_WINDOWS));
+        test.key(NamedKey::Tab);
+        test.key(NamedKey::Tab);
+        test.key(NamedKey::Space);
+        test.idle();
+        assert!(!test.exists(WINDOWS_TITLE));
     }
 
     #[test]
-    fn klik_di_luar_menutup_dialog_tapi_tidak_menutup_alert() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        let pojok = Point::new(6.0, 6.0);
+    fn clicking_outside_closes_a_dialog_but_not_an_alert() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        let corner_spot = Point::new(6.0, 6.0);
 
-        uji.diam();
-        uji.tombol(BUKA_SIMPAN);
-        uji.diam();
-        uji.klik(pojok);
-        uji.diam();
-        assert!(!uji.ada(JUDUL_SIMPAN), "dialog biasa: klik luar = batal");
-        assert!(uji.jawaban().ends_with("Cancel"));
-
-        uji.tombol(BUKA_HAPUS);
-        uji.diam();
-        uji.klik(pojok);
-        uji.diam();
+        test.idle();
+        test.button(OPEN_SAVE);
+        test.idle();
+        test.click(corner_spot);
+        test.idle();
         assert!(
-            uji.ada(JUDUL_HAPUS),
-            "alert tidak boleh hilang karena kursor tergelincir"
+            !test.exists(SAVE_TITLE),
+            "ordinary dialog: an outside click = cancel"
+        );
+        assert!(test.answer().ends_with("Cancel"));
+
+        test.button(OPEN_DELETE);
+        test.idle();
+        test.click(corner_spot);
+        test.idle();
+        assert!(
+            test.exists(DELETE_TITLE),
+            "an alert must not vanish because of a slipped cursor"
         );
     }
 
     #[test]
-    fn warna_halaman_dan_panel_selalu_datang_dari_token() {
+    fn page_and_panel_colors_always_come_from_tokens() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let mut uji = Uji::baru(t);
-                uji.diam();
-                assert_eq!(uji.scene().clear_color(), t.color.background);
+                let mut test = Test::new(t);
+                test.idle();
+                assert_eq!(test.scene().clear_color(), t.color.background);
 
-                uji.tombol(BUKA_SIMPAN);
-                uji.diam();
+                test.button(OPEN_SAVE);
+                test.idle();
 
-                let kotak: Vec<_> = uji
+                let bounds: Vec<_> = test
                     .scene()
                     .commands()
                     .iter()
@@ -438,22 +439,22 @@ mod tests {
                     })
                     .collect();
                 assert!(
-                    kotak
+                    bounds
                         .iter()
                         .any(|q| q.background == t.color.scrim && q.rect.size == VIEWPORT),
-                    "{preset:?}/{appearance:?}: backdrop bukan token scrim"
+                    "{preset:?}/{appearance:?}: the backdrop is not the scrim token"
                 );
                 // Found by width, not by color alone: in the Cupertino preset
                 // `surface_elevated` equals `surface`, so secondary buttons
                 // share the panel's background.
-                let lebar = t.space(silka_widgets::DIALOG_WIDTH_STEPS);
-                let panel = kotak
+                let width = t.space(silka_widgets::DIALOG_WIDTH_STEPS);
+                let panel = bounds
                     .iter()
                     .find(|q| {
                         q.background == t.color.surface_elevated
-                            && (q.rect.size.width - lebar).abs() < 0.5
+                            && (q.rect.size.width - width).abs() < 0.5
                     })
-                    .unwrap_or_else(|| panic!("{preset:?}/{appearance:?}: panel tidak tergambar"));
+                    .unwrap_or_else(|| panic!("{preset:?}/{appearance:?}: the panel is not drawn"));
                 assert_eq!(panel.corners.style, t.radius.style);
                 assert_eq!(panel.corners.radii.max(), t.radius.xl);
             }
@@ -461,22 +462,22 @@ mod tests {
     }
 
     #[test]
-    fn setiap_tombol_dialog_bisa_diklik_dan_memenuhi_hit_target() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        uji.diam();
-        uji.tombol(BUKA_SIMPAN);
-        uji.diam();
+    fn every_dialog_button_is_clickable_and_meets_the_hit_target() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        test.idle();
+        test.button(OPEN_SAVE);
+        test.idle();
 
-        let pohon = uji.ui.access_tree();
+        let tree = test.ui.access_tree();
         for label in ["Save", "Cancel", "Don't Save"] {
-            let e = pohon
+            let e = tree
                 .find_label(label)
-                .unwrap_or_else(|| panic!("{label} hilang:\n{}", pohon.dump()));
+                .unwrap_or_else(|| panic!("{label} is missing:\n{}", tree.dump()));
             assert_eq!(e.node.role, AccessRole::Button);
             assert!(e.node.actions.contains(AccessActions::CLICK));
             assert!(
                 e.bounds.size.height >= silka_widgets::MIN_HIT_TARGET,
-                "hit target {label} cuma {:?}",
+                "the {label} hit target is only {:?}",
                 e.bounds.size
             );
         }

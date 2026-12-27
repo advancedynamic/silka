@@ -233,12 +233,12 @@ impl RenderNode for DrawerPanel {
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.resolved = self.side.resolve(ctx.direction());
         let vertical = self.resolved.is_vertical();
-        let terbesar = constraints.biggest();
+        let largest = constraints.biggest();
         let main = self.extent.max(0.0);
         let cross_max = if vertical {
-            terbesar.width
+            largest.width
         } else {
-            terbesar.height
+            largest.height
         };
 
         if ctx.child_count() == 0 {
@@ -285,11 +285,11 @@ impl RenderNode for DrawerPanel {
             } else {
                 BoxConstraints::new(main, main, 0.0, f32::INFINITY)
             };
-            let isi = ctx.layout_child(child, inner);
+            let content = ctx.layout_child(child, inner);
             if vertical {
-                Size::new(isi.width, main)
+                Size::new(content.width, main)
             } else {
-                Size::new(main, isi.height)
+                Size::new(main, content.height)
             }
         };
         ctx.place_child(child, Point::ZERO);
@@ -322,9 +322,9 @@ impl RenderNode for DrawerPanel {
         // The hairline is drawn **after** the content and only on the inner
         // edge: a translucent panel still gets a crisp boundary rather than a
         // faded one, and the three edges nobody can see cost nothing.
-        let garis = inner_edge(self.resolved, bounds.size, self.style.separator_thickness);
-        if self.style.separator.a > 0.0 && !garis.size.is_empty() {
-            ctx.quad(Quad::new(garis).background(self.style.separator));
+        let line = inner_edge(self.resolved, bounds.size, self.style.separator_thickness);
+        if self.style.separator.a > 0.0 && !line.size.is_empty() {
+            ctx.quad(Quad::new(line).background(self.style.separator));
         }
     }
 

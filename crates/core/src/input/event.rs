@@ -962,7 +962,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn modifiers_adalah_bitset() {
+    fn modifiers_are_a_bitset() {
         let mut m = Modifiers::SHIFT;
         m |= Modifiers::ALT;
         assert!(m.contains(Modifiers::SHIFT | Modifiers::ALT));
@@ -972,7 +972,7 @@ mod tests {
     }
 
     #[test]
-    fn is_exactly_menolak_modifier_tambahan() {
+    fn is_exactly_rejects_extra_modifiers() {
         let m = Modifiers::SHIFT | Modifiers::CONTROL;
         assert!(m.contains(Modifiers::SHIFT));
         assert!(!m.is_exactly(Modifiers::SHIFT));
@@ -980,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn command_mengikuti_platform() {
+    fn command_follows_the_platform() {
         // Not the same constant on every OS — that is the whole point.
         #[cfg(target_os = "macos")]
         assert_eq!(Modifiers::COMMAND, Modifiers::META);
@@ -989,14 +989,14 @@ mod tests {
     }
 
     #[test]
-    fn debug_modifiers_menyebut_namanya() {
+    fn debugging_modifiers_names_them() {
         let m = Modifiers::SHIFT | Modifiers::META;
         assert_eq!(format!("{m:?}"), "Modifiers(shift|meta)");
         assert_eq!(format!("{:?}", Modifiers::NONE), "Modifiers(none)");
     }
 
     #[test]
-    fn buttons_melacak_tekanan() {
+    fn buttons_track_presses() {
         let mut b = Buttons::NONE;
         assert!(b.is_empty());
         b.insert(PointerButton::Primary);
@@ -1010,7 +1010,7 @@ mod tests {
     }
 
     #[test]
-    fn scroll_baris_dikonversi_dengan_tinggi_baris() {
+    fn line_scrolling_is_converted_with_the_line_height() {
         let d = ScrollDelta::Lines { x: 0.0, y: -3.0 };
         assert_eq!(d.to_points(20.0), Point::new(0.0, -60.0));
         let p = ScrollDelta::Points { x: 4.0, y: 8.0 };
@@ -1018,7 +1018,7 @@ mod tests {
     }
 
     #[test]
-    fn momentum_dikenali_sebagai_milik_os() {
+    fn momentum_is_recognised_as_belonging_to_the_os() {
         assert!(ScrollPhase::Momentum.is_momentum());
         assert!(ScrollPhase::MomentumEnded.is_momentum());
         assert!(!ScrollPhase::Wheel.is_momentum());
@@ -1026,21 +1026,21 @@ mod tests {
     }
 
     #[test]
-    fn preedit_kosong_bukan_komposisi() {
-        let habis = ImeEvent::Preedit {
+    fn an_empty_preedit_is_not_a_composition() {
+        let exhausted = ImeEvent::Preedit {
             text: String::new(),
             cursor: None,
         };
-        assert!(!habis.is_composing());
-        let jalan = ImeEvent::Preedit {
+        assert!(!exhausted.is_composing());
+        let walk = ImeEvent::Preedit {
             text: "に".into(),
             cursor: Some((0, 3)),
         };
-        assert!(jalan.is_composing());
+        assert!(walk.is_composing());
     }
 
     #[test]
-    fn event_membawa_posisi_hanya_bila_punya() {
+    fn an_event_carries_a_position_only_when_it_has_one() {
         let p = Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
             Point::new(3.0, 4.0),

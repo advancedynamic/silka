@@ -684,7 +684,7 @@ impl Tasks {
                 // Only reachable if a `Delivery` was forged with the wrong
                 // type. Dropping is the §9.7 answer: never panic in the middle
                 // of a frame.
-                Err(_) => debug_assert!(false, "payload tugas bertipe lain"),
+                Err(_) => debug_assert!(false, "the task payload has another type"),
             }
         });
         self.0.pending.borrow_mut().insert(
@@ -823,13 +823,13 @@ mod tests {
     }
 
     #[test]
-    fn hasil_sampai_ke_ui_lewat_deliver() {
+    fn results_reach_the_ui_through_deliver() {
         let rt = Runtime::new();
         let tasks = Tasks::new();
         let sink = Rc::new(Cell::new(0u32));
-        let tulis = sink.clone();
+        let write = sink.clone();
 
-        tasks.spawn_with(&Inline, |_c| 7u32, move |v| tulis.set(v));
+        tasks.spawn_with(&Inline, |_c| 7u32, move |v| write.set(v));
         // Nothing has been applied yet: the payload waits for the frame.
         assert_eq!(sink.get(), 0);
         assert_eq!(tasks.deliver(&rt), 1);
@@ -838,57 +838,57 @@ mod tests {
     }
 
     #[test]
-    fn deliver_kedua_kali_tidak_mengulang() {
+    fn a_second_deliver_does_not_repeat() {
         let rt = Runtime::new();
         let tasks = Tasks::new();
-        let hitung = Rc::new(Cell::new(0u32));
-        let tulis = hitung.clone();
-        tasks.spawn_with(&Inline, |_c| (), move |()| tulis.set(tulis.get() + 1));
+        let count_up = Rc::new(Cell::new(0u32));
+        let write = count_up.clone();
+        tasks.spawn_with(&Inline, |_c| (), move |()| write.set(write.get() + 1));
         assert_eq!(tasks.deliver(&rt), 1);
         assert_eq!(tasks.deliver(&rt), 0);
-        assert_eq!(hitung.get(), 1);
+        assert_eq!(count_up.get(), 1);
     }
 
     #[test]
-    fn cancel_membuang_hasil_dan_menaikkan_bendera() {
+    fn cancel_discards_the_result_and_raises_the_flag() {
         let rt = Runtime::new();
         let tasks = Tasks::new();
         let sink = Rc::new(Cell::new(0u32));
-        let tulis = sink.clone();
+        let write = sink.clone();
 
-        let handle = tasks.spawn_with(&Inline, |_c| 9u32, move |v| tulis.set(v));
+        let handle = tasks.spawn_with(&Inline, |_c| 9u32, move |v| write.set(v));
         handle.cancel();
         assert!(handle.is_cancelled());
-        assert_eq!(tasks.deliver(&rt), 0, "continuation tidak boleh jalan");
+        assert_eq!(tasks.deliver(&rt), 0, "the continuation must not run");
         assert_eq!(sink.get(), 0);
     }
 
     #[test]
-    fn cancel_by_id_menghapus_pendaftaran() {
+    fn cancel_by_id_removes_the_registration() {
         let tasks = Tasks::new();
         let handle = tasks.spawn_with(&ThreadSpawner, |_c| 1u8, |_v| {});
         assert!(tasks.cancel(handle.id()));
-        assert!(!tasks.cancel(handle.id()), "hanya sekali");
+        assert!(!tasks.cancel(handle.id()), "only once");
         assert!(handle.is_cancelled());
     }
 
     #[test]
-    fn kerja_melihat_bendera_yang_sama_dengan_handle() {
+    fn the_work_sees_the_same_flag_as_the_handle() {
         let rt = Runtime::new();
         let tasks = Tasks::new();
         let deferred = Deferred::default();
         let seen = Rc::new(Cell::new(false));
-        let tulis = seen.clone();
+        let write = seen.clone();
 
         // Spawn, cancel, *then* let the job run: this is the shape of a task
         // whose component disappeared while it was queued.
-        let handle = tasks.spawn_with(&deferred, |c| c.is_cancelled(), move |v| tulis.set(v));
+        let handle = tasks.spawn_with(&deferred, |c| c.is_cancelled(), move |v| write.set(v));
         handle.cancel();
         deferred.run();
 
         assert!(
             !seen.get(),
-            "continuation tugas yang dibatalkan tidak boleh jalan"
+            "the continuation of a cancelled task must not run"
         );
         assert_eq!(tasks.deliver(&rt), 0);
         // …and the work itself did observe the flag, which is what lets long
@@ -897,7 +897,7 @@ mod tests {
     }
 
     #[test]
-    fn cancel_all_membersihkan_semuanya() {
+    fn cancel_all_clears_everything() {
         let tasks = Tasks::new();
         let a = tasks.spawn_with(&ThreadSpawner, |_c| 1u8, |_v| {});
         let b = tasks.spawn_with(&ThreadSpawner, |_c| 2u8, |_v| {});
@@ -908,19 +908,19 @@ mod tests {
     }
 
     #[test]
-    fn thread_spawner_benar_benar_menyeberang() {
+    fn the_thread_spawner_really_crosses_over() {
         let rt = Runtime::new();
         let tasks = Tasks::new();
         let sink = Rc::new(Cell::new(0u64));
-        let tulis = sink.clone();
-        tasks.spawn_blocking(|_c| (1..=10u64).sum::<u64>(), move |v| tulis.set(v));
+        let write = sink.clone();
+        tasks.spawn_blocking(|_c| (1..=10u64).sum::<u64>(), move |v| write.set(v));
         tasks.wait_for_idle();
         assert_eq!(tasks.deliver(&rt), 1);
         assert_eq!(sink.get(), 55);
     }
 
     #[test]
-    fn notifier_dipanggil_dari_pekerja() {
+    fn the_notifier_is_called_from_the_worker() {
         let rt = Runtime::new();
         let tasks = Tasks::new();
         let woken = Arc::new(AtomicBool::new(false));
@@ -932,13 +932,13 @@ mod tests {
         tasks.wait_for_idle();
         assert!(
             woken.load(Ordering::Acquire),
-            "hasil yang datang saat idle harus membangunkan event loop"
+            "a result arriving while idle must wake the event loop"
         );
         tasks.deliver(&rt);
     }
 
     #[test]
-    fn tanpa_notifier_tidak_panik() {
+    fn without_a_notifier_nothing_panics() {
         let rt = Runtime::new();
         let tasks = Tasks::new();
         assert!(!tasks.notifier().is_installed());
@@ -948,7 +948,7 @@ mod tests {
     }
 
     #[test]
-    fn load_membedakan_tiga_keadaan() {
+    fn load_distinguishes_three_states() {
         let loading: Load<u8> = Load::Loading;
         assert!(loading.is_loading() && loading.ready().is_none());
         let ready = Load::Ready(3u8);
@@ -959,7 +959,7 @@ mod tests {
     }
 
     #[test]
-    fn task_id_naik_dan_bisa_dicetak() {
+    fn task_ids_increase_and_can_be_printed() {
         let tasks = Tasks::new();
         let a = tasks.spawn_with(&Inline, |_c| (), |()| {});
         let b = tasks.spawn_with(&Inline, |_c| (), |()| {});

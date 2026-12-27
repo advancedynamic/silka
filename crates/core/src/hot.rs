@@ -276,14 +276,14 @@ mod tests {
     use crate::view::{center, fixed};
     use silka_paint::Size;
 
-    fn kotak(w: f32, h: f32) -> View {
+    fn bounds(w: f32, h: f32) -> View {
         fixed(w, h).into()
     }
 
     #[test]
-    fn screen_bisa_ditukar_tanpa_restart() {
+    fn a_screen_can_be_swapped_without_a_restart() {
         clear_screens();
-        register_screen("beranda", |_cx| kotak(100.0, 20.0));
+        register_screen("home", |_cx| bounds(100.0, 20.0));
 
         // A patch changes what the *next* build produces, so something has to
         // mark the tree dirty. A "generation" signal is what a real patcher
@@ -291,70 +291,70 @@ mod tests {
         let mut ui = app(|cx| {
             let generation: Signal<u32> = cx.expect_env();
             let _ = generation.get();
-            center(screen_view("beranda", cx, || kotak(1.0, 1.0))).into()
+            center(screen_view("home", cx, || bounds(1.0, 1.0))).into()
         })
         .with_env(|rt| rt.signal(0u32))
         .sized(320.0, 200.0);
         let generation: Signal<u32> = ui.env().unwrap();
 
         ui.frame();
-        let tengah = ui.tree().children(ui.tree().root())[0];
-        let id = ui.tree().children(tengah)[0];
+        let middle = ui.tree().children(ui.tree().root())[0];
+        let id = ui.tree().children(middle)[0];
         assert_eq!(ui.tree().size(id), Size::new(100.0, 20.0));
 
-        assert!(patch_screen("beranda", |_cx| kotak(180.0, 40.0)));
+        assert!(patch_screen("home", |_cx| bounds(180.0, 40.0)));
         generation.set(1);
         ui.frame();
 
-        let tengah = ui.tree().children(ui.tree().root())[0];
-        let id = ui.tree().children(tengah)[0];
+        let middle = ui.tree().children(ui.tree().root())[0];
+        let id = ui.tree().children(middle)[0];
         assert_eq!(
             ui.tree().size(id),
             Size::new(180.0, 40.0),
-            "layar yang ditukar harus tergambar tanpa restart"
+            "the swapped screen must be drawn without a restart"
         );
         clear_screens();
     }
 
     #[test]
-    fn patch_nama_tak_terdaftar_gagal_terang_terangan() {
+    fn patching_an_unregistered_name_fails_loudly() {
         clear_screens();
-        assert!(!patch_screen("tidak-ada", |_cx| kotak(1.0, 1.0)));
+        assert!(!patch_screen("missing", |_cx| bounds(1.0, 1.0)));
     }
 
     #[test]
-    fn fallback_dipakai_kalau_belum_terdaftar() {
+    fn the_fallback_is_used_when_not_yet_registered() {
         clear_screens();
-        let mut ui = app(|cx| center(screen_view("belum", cx, || kotak(7.0, 9.0))).into())
+        let mut ui = app(|cx| center(screen_view("not-yet", cx, || bounds(7.0, 9.0))).into())
             .sized(100.0, 100.0);
         ui.frame();
-        let tengah = ui.tree().children(ui.tree().root())[0];
-        let id = ui.tree().children(tengah)[0];
+        let middle = ui.tree().children(ui.tree().root())[0];
+        let id = ui.tree().children(middle)[0];
         assert_eq!(ui.tree().size(id), Size::new(7.0, 9.0));
     }
 
     #[test]
-    fn daftar_nama_terurut() {
+    fn sorted_name_list() {
         clear_screens();
-        register_screen("z", |_cx| kotak(1.0, 1.0));
-        register_screen("a", |_cx| kotak(1.0, 1.0));
+        register_screen("z", |_cx| bounds(1.0, 1.0));
+        register_screen("a", |_cx| bounds(1.0, 1.0));
         assert_eq!(screen_names(), vec![String::from("a"), String::from("z")]);
         clear_screens();
         assert!(screen_names().is_empty());
     }
 
     #[test]
-    fn hot_theme_menerapkan_perubahan_dan_diam_saat_tidak_berubah() {
+    fn hot_theme_applies_changes_and_stays_quiet_without_them() {
         let dir = std::env::temp_dir().join(format!("silka-hot-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tokens.silka");
         std::fs::write(&path, "color.accent = #FF0000\n").unwrap();
 
-        let ui = app(|_cx| kotak(10.0, 10.0)).with_env(|rt| rt.signal(Theme::default()));
+        let ui = app(|_cx| bounds(10.0, 10.0)).with_env(|rt| rt.signal(Theme::default()));
         let signal: Signal<Theme> = ui.env().unwrap();
 
         let mut hot = HotTheme::new(&path);
-        assert!(hot.poll_into(signal), "muatan pertama harus diterapkan");
+        assert!(hot.poll_into(signal), "the first load must be applied");
         assert_eq!(
             signal.peek().color.accent,
             silka_paint::Color::hex(0xFF0000)
@@ -369,34 +369,34 @@ mod tests {
     }
 
     #[test]
-    fn berkas_rusak_mempertahankan_tema_terakhir_yang_baik() {
+    fn a_broken_file_keeps_the_last_good_theme() {
         let dir = std::env::temp_dir().join(format!("silka-hot-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tokens.silka");
         std::fs::write(&path, "color.accent = #00FF00\n").unwrap();
 
-        let ui = app(|_cx| kotak(10.0, 10.0)).with_env(|rt| rt.signal(Theme::default()));
+        let ui = app(|_cx| bounds(10.0, 10.0)).with_env(|rt| rt.signal(Theme::default()));
         let signal: Signal<Theme> = ui.env().unwrap();
         let mut hot = HotTheme::new(&path);
         assert!(hot.poll_into(signal));
-        let baik = signal.peek();
+        let good = signal.peek();
 
         // A half-saved file: keep what we had, remember why.
-        std::fs::write(&path, "color.accent = bukan-warna\n").unwrap();
+        std::fs::write(&path, "color.accent = not-a-color\n").unwrap();
         // The stamp has to differ for the poll to read again; writing twice in
         // the same millisecond is possible, so the load is forced.
         match hot.file.load() {
-            Ok(_) => panic!("berkas ini seharusnya tidak valid"),
+            Ok(_) => panic!("this file should be invalid"),
             Err(e) => hot.last_error = Some(e.to_string()),
         }
         assert!(hot.last_error().is_some());
-        assert_eq!(signal.peek().color.accent, baik.color.accent);
+        assert_eq!(signal.peek().color.accent, good.color.accent);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn template_bisa_ditulis_dari_hot_theme() {
+    fn a_template_can_be_written_from_hot_theme() {
         let dir = std::env::temp_dir().join(format!("silka-hot-tpl-{}", std::process::id()));
         let path = dir.join("tokens.silka");
         let hot = HotTheme::with_base(&path, Theme::tailwind(silka_theme::Appearance::Dark));

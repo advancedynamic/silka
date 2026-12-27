@@ -413,9 +413,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gambar_identik_tidak_punya_perbedaan() {
+    fn identical_images_have_no_difference() {
         let img = Image::filled(8, 8, [10, 20, 30, 255]);
-        let d = compare(&img, &img, Tolerance::EXACT).expect("ukuran sama");
+        let d = compare(&img, &img, Tolerance::EXACT).expect("same size");
         assert_eq!(d.different, 0);
         assert_eq!(d.max_channel, 0);
         assert!(d.bounds.is_none());
@@ -423,24 +423,24 @@ mod tests {
     }
 
     #[test]
-    fn selisih_di_bawah_toleransi_bukan_perbedaan() {
+    fn a_gap_below_the_tolerance_is_not_a_difference() {
         let a = Image::filled(4, 4, [100, 100, 100, 255]);
         let b = Image::filled(4, 4, [103, 100, 98, 255]);
-        let d = compare(&a, &b, Tolerance::GEOMETRY).expect("ukuran sama");
-        assert_eq!(d.different, 0, "±3 masih dalam toleransi GEOMETRY");
-        assert_eq!(d.max_channel, 3, "tapi selisihnya tetap dilaporkan");
+        let d = compare(&a, &b, Tolerance::GEOMETRY).expect("same size");
+        assert_eq!(d.different, 0, "±3 is still within the GEOMETRY tolerance");
+        assert_eq!(d.max_channel, 3, "but the difference is still reported");
         assert!(d.is_match());
     }
 
     #[test]
-    fn rasio_menahan_derau_tapi_tidak_menahan_geseran() {
+    fn the_ratio_absorbs_noise_but_not_a_shift() {
         // One pixel in ten thousand is noise; a quarter of the image is a bug.
         let a = Image::filled(100, 100, [0, 0, 0, 255]);
         let mut b = a.clone();
         b.set_pixel(50, 50, [255, 255, 255, 255]);
-        let d = compare(&a, &b, Tolerance::GEOMETRY).expect("ukuran sama");
+        let d = compare(&a, &b, Tolerance::GEOMETRY).expect("same size");
         assert_eq!(d.different, 1);
-        assert!(d.is_match(), "1/10000 di bawah rasio 0,001");
+        assert!(d.is_match(), "1/10000 is below the 0.001 ratio");
 
         let mut c = a.clone();
         for y in 0..50 {
@@ -448,22 +448,22 @@ mod tests {
                 c.set_pixel(x, y, [255, 255, 255, 255]);
             }
         }
-        let d = compare(&a, &c, Tolerance::GEOMETRY).expect("ukuran sama");
-        assert!(!d.is_match(), "seperempat gambar tidak boleh lolos");
+        let d = compare(&a, &c, Tolerance::GEOMETRY).expect("same size");
+        assert!(!d.is_match(), "a quarter of the image must not pass");
         assert_eq!(d.bounds, Some((0, 0, 49, 49)));
     }
 
     #[test]
-    fn alpha_ikut_dibandingkan() {
+    fn alpha_is_compared_too() {
         let a = Image::filled(2, 2, [0, 0, 0, 255]);
         let b = Image::filled(2, 2, [0, 0, 0, 0]);
-        let d = compare(&a, &b, Tolerance::EXACT).expect("ukuran sama");
+        let d = compare(&a, &b, Tolerance::EXACT).expect("same size");
         assert_eq!(d.max_channel, 255);
         assert_eq!(d.different, 4);
     }
 
     #[test]
-    fn ukuran_berbeda_adalah_kegagalan_terpisah() {
+    fn a_different_size_is_a_separate_failure() {
         let a = Image::filled(4, 4, [0; 4]);
         let b = Image::filled(4, 5, [0; 4]);
         let e = compare(&a, &b, Tolerance::EXACT).unwrap_err();
@@ -473,46 +473,49 @@ mod tests {
     }
 
     #[test]
-    fn kotak_perbedaan_menunjuk_lokasi() {
+    fn the_difference_box_points_at_the_location() {
         let a = Image::filled(20, 20, [0, 0, 0, 255]);
         let mut b = a.clone();
         for x in 5..=9 {
             b.set_pixel(x, 12, [255, 255, 255, 255]);
         }
-        let d = compare(&a, &b, Tolerance::EXACT).expect("ukuran sama");
+        let d = compare(&a, &b, Tolerance::EXACT).expect("same size");
         assert_eq!(d.bounds, Some((5, 12, 9, 12)));
         assert!(d.report().contains("5x1 pixels"), "{}", d.report());
     }
 
     #[test]
-    fn visualisasi_menandai_yang_berbeda_dengan_magenta() {
+    fn the_visualisation_marks_differences_in_magenta() {
         let a = Image::filled(3, 1, [200, 200, 200, 255]);
         let mut b = a.clone();
         b.set_pixel(1, 0, [0, 0, 0, 255]);
         let v = visualize(&a, &b, Tolerance::EXACT);
         let [r, g, bl, _] = v.pixel(1, 0);
-        assert!(r > 128 && bl > 128 && g == 0, "piksel beda harus magenta");
+        assert!(
+            r > 128 && bl > 128 && g == 0,
+            "a differing pixel must be magenta"
+        );
         let [r, g, bl, _] = v.pixel(0, 0);
-        assert_eq!((r, g, bl), (66, 66, 66), "yang sama jadi abu-abu redup");
+        assert_eq!((r, g, bl), (66, 66, 66), "matching pixels become dim gray");
     }
 
     #[test]
-    fn preset_toleransi_makin_longgar_sesuai_yang_digambar() {
+    fn tolerance_presets_loosen_with_what_is_drawn() {
         // The ordering is the contract: whoever edits a constant later must
         // keep geometry the strictest and text the loosest, and must not let
         // "loosest" drift into meaninglessness.
-        let kanal: Vec<u8> = [Tolerance::GEOMETRY, Tolerance::SHAPES, Tolerance::TEXT]
+        let channel: Vec<u8> = [Tolerance::GEOMETRY, Tolerance::SHAPES, Tolerance::TEXT]
             .iter()
             .map(|t| t.channel)
             .collect();
-        let mut naik = kanal.clone();
-        naik.sort_unstable();
-        naik.dedup();
-        assert_eq!(kanal, naik, "toleransi harus menaik dan tidak sama");
-        let paling_longgar = Tolerance::TEXT.different_ratio;
+        let mut up = channel.clone();
+        up.sort_unstable();
+        up.dedup();
+        assert_eq!(channel, up, "tolerances must increase and not be equal");
+        let loosest = Tolerance::TEXT.different_ratio;
         assert!(
-            paling_longgar < 0.05,
-            "toleransi teks tetap harus ketat: {paling_longgar}"
+            loosest < 0.05,
+            "the text tolerance must still be strict: {loosest}"
         );
     }
 }

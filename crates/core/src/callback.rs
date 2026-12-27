@@ -8,8 +8,8 @@
 //! # let count = rt.signal(0i32);
 //! use silka_core::Callback;
 //!
-//! let naikkan = Callback::new(move || count.set(count.get() + 1));
-//! naikkan.call();
+//! let increment = Callback::new(move || count.set(count.get() + 1));
+//! increment.call();
 //! assert_eq!(count.get(), 1);
 //! ```
 //!
@@ -84,7 +84,7 @@ mod tests {
     use std::cell::Cell;
 
     #[test]
-    fn memanggil_closure_yang_dibungkus() {
+    fn calls_the_wrapped_closure() {
         let n = Rc::new(Cell::new(0));
         let cb = {
             let n = n.clone();
@@ -96,10 +96,10 @@ mod tests {
     }
 
     #[test]
-    fn kesamaan_adalah_identitas() {
+    fn equality_is_identity() {
         let a = Callback::new(|| {});
         let b = Callback::new(|| {});
         assert_eq!(a, a.clone());
-        assert_ne!(a, b, "dua closure berbeda tidak pernah dianggap sama");
+        assert_ne!(a, b, "two different closures are never considered equal");
     }
 }

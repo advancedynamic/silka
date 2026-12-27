@@ -27,8 +27,8 @@
 //! use silka_paint::Point;
 //!
 //! // A flat top edge costs exactly one box, however wide it is.
-//! let datar = [Point::new(0.0, 20.0), Point::new(600.0, 20.0)];
-//! assert_eq!(area_columns(&datar, 100.0, COLUMN_STEP).len(), 1);
+//! let flat = [Point::new(0.0, 20.0), Point::new(600.0, 20.0)];
+//! assert_eq!(area_columns(&flat, 100.0, COLUMN_STEP).len(), 1);
 //! ```
 
 use silka_paint::{Point, Rect};
@@ -132,10 +132,10 @@ fn push_merged(out: &mut Vec<Rect>, rect: Rect) {
         return;
     }
     if let Some(last) = out.last_mut() {
-        let sama_y = (last.origin.y - rect.origin.y).abs() < 0.01
+        let same_y = (last.origin.y - rect.origin.y).abs() < 0.01
             && (last.size.height - rect.size.height).abs() < 0.01;
-        let bersambung = (last.origin.x + last.size.width - rect.origin.x).abs() < 0.01;
-        if sama_y && bersambung {
+        let connected = (last.origin.x + last.size.width - rect.origin.x).abs() < 0.01;
+        if same_y && connected {
             last.size.width += rect.size.width;
             return;
         }
@@ -156,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn atap_datar_hanya_satu_kotak() {
+    fn a_flat_top_is_a_single_box() {
         // The whole point of merging: a flat top edge must not cost 600 commands.
         let p = [Point::new(0.0, 20.0), Point::new(600.0, 20.0)];
         let r = area_columns(&p, 100.0, COLUMN_STEP);
@@ -165,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn kolom_menutupi_seluruh_rentang_x_tanpa_celah() {
+    fn columns_cover_the_whole_x_range_without_gaps() {
         // A gap between columns is a striped fill, and it is the kind of bug that
         // only shows up on a screenshot.
         let p = [
@@ -190,37 +190,37 @@ mod tests {
     }
 
     #[test]
-    fn area_terisi_sampai_baseline() {
+    fn area_is_filled_down_to_the_baseline() {
         let p = [Point::new(0.0, 20.0), Point::new(100.0, 20.0)];
         let r = area_columns(&p, 100.0, 1.0);
-        assert_eq!(r.len(), 1, "atap datar harus jadi satu kotak");
+        assert_eq!(r.len(), 1, "a flat top must become one box");
         assert!((r[0].min_y() - 20.0).abs() < 0.01);
         assert!((r[0].max_y() - 100.0).abs() < 0.01);
     }
 
     #[test]
-    fn area_melintasi_baseline_terisi_di_kedua_sisi() {
+    fn an_area_crossing_the_baseline_is_filled_on_both_sides() {
         // A series that goes negative: the fill has to appear above *and* below
         // the zero rule, otherwise the losses are invisible.
         let p = [Point::new(0.0, 0.0), Point::new(100.0, 200.0)];
         let r = area_columns(&p, 100.0, 1.0);
         assert!(
             r.iter().any(|x| x.min_y() < 100.0),
-            "harus ada isi di atas baseline"
+            "there must be fill above the baseline"
         );
         assert!(
             r.iter().any(|x| x.max_y() > 100.0),
-            "harus ada isi di bawah baseline"
+            "there must be fill below the baseline"
         );
     }
 
     #[test]
-    fn area_butuh_dua_titik() {
+    fn an_area_needs_two_points() {
         assert!(area_columns(&[Point::new(0.0, 0.0)], 10.0, 1.0).is_empty());
     }
 
     #[test]
-    fn nilai_nan_kehilangan_ruasnya_bukan_seluruh_seri() {
+    fn a_nan_value_loses_its_segment_not_the_whole_series() {
         let p = [
             Point::new(0.0, 10.0),
             Point::new(50.0, f32::NAN),
@@ -233,18 +233,18 @@ mod tests {
     }
 
     #[test]
-    fn biaya_tumbuh_dengan_lebar_bukan_dengan_jumlah_titik() {
+    fn cost_grows_with_width_not_with_the_number_of_points() {
         // The claim the column walk is built on. A hundred points across 400pt
         // must not cost more than the columns that fit in 400pt.
-        let titik: Vec<Point> = (0..100)
+        let point: Vec<Point> = (0..100)
             .map(|i| Point::new(i as f32 * 4.0, if i % 2 == 0 { 10.0 } else { 90.0 }))
             .collect();
-        let r = area_columns(&titik, 200.0, COLUMN_STEP);
-        assert!(r.len() <= 420, "{} kotak untuk 400pt", r.len());
+        let r = area_columns(&point, 200.0, COLUMN_STEP);
+        assert!(r.len() <= 420, "{} boxes for 400pt", r.len());
     }
 
     #[test]
-    fn marker_terpusat_pada_titiknya() {
+    fn markers_are_centered_on_their_points() {
         let m = marker_rect(Point::new(30.0, 40.0), 6.0);
         assert!((m.center().x - 30.0).abs() < 1e-4);
         assert!((m.center().y - 40.0).abs() < 1e-4);

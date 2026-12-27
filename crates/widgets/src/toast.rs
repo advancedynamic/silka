@@ -409,9 +409,9 @@ impl ToastState {
     /// Remove the toast with this id; true when there was one.
     pub fn dismiss(&self, id: u64) -> bool {
         self.items.update(|v| {
-            let sebelum = v.len();
+            let before = v.len();
             v.retain(|t| t.id != id);
-            v.len() != sebelum
+            v.len() != before
         })
     }
 
@@ -588,8 +588,8 @@ impl ToastBox {
             return;
         }
         self.leaving = true;
-        let arah = if direction < 0.0 { -1.0 } else { 1.0 };
-        self.offset.set_target(arah * self.exit_distance());
+        let dir = if direction < 0.0 { -1.0 } else { 1.0 };
+        self.offset.set_target(dir * self.exit_distance());
     }
 
     /// Advance the countdown and the spring by one frame.
@@ -599,9 +599,9 @@ impl ToastBox {
     /// this node has ended, because that callback writes a signal and a signal
     /// write may trigger anything.
     pub fn advance(&mut self, tick: &Tick) -> (bool, bool) {
-        let sebelum = self.offset.position();
+        let before = self.offset.position();
         tick.advance(&mut self.offset);
-        let mut bergeser = self.offset.position() != sebelum;
+        let mut shifted = self.offset.position() != before;
 
         // The countdown is held while the pointer is over the card and while a
         // finger is on it: a message that vanishes mid-read is worse than no
@@ -615,10 +615,10 @@ impl ToastBox {
                 // settled. Same reason `skeleton` and an indeterminate
                 // `progress` keep the frame awake.
                 tick.keep_awake();
-                let sisa = self.remaining.saturating_sub(tick.dt());
-                if sisa != self.remaining {
-                    self.remaining = sisa;
-                    bergeser = true;
+                let remaining = self.remaining.saturating_sub(tick.dt());
+                if remaining != self.remaining {
+                    self.remaining = remaining;
+                    shifted = true;
                 }
                 if self.remaining.is_zero() {
                     // Out towards the end of the line, which is the direction
@@ -628,11 +628,11 @@ impl ToastBox {
             }
         }
 
-        let selesai = self.leaving && !self.offset.is_animating() && !self.fired;
-        if selesai {
+        let done = self.leaving && !self.offset.is_animating() && !self.fired;
+        if done {
             self.fired = true;
         }
-        (bergeser, selesai)
+        (shifted, done)
     }
 
     /// Finish the exit instantly (tests and snapshots).
@@ -647,7 +647,7 @@ impl ToastBox {
 
 /// The travel that turns a press into a swipe — a quarter of the distance that
 /// dismisses, so the card starts following well before it commits.
-fn ambang_geser(style: &ToastStyle) -> f32 {
+fn shift_threshold(style: &ToastStyle) -> f32 {
     style.swipe_threshold.max(1.0) * 0.25
 }
 
@@ -663,10 +663,10 @@ impl RenderNode for ToastBox {
             return constraints.constrain(Size::new(p.horizontal(), p.vertical()));
         }
         let child = ctx.child(0);
-        let isi = ctx.layout_child(child, constraints.deflate(p).loosen());
+        let content = ctx.layout_child(child, constraints.deflate(p).loosen());
         let size = constraints.constrain(Size::new(
-            isi.width + p.horizontal(),
-            isi.height + p.vertical(),
+            content.width + p.horizontal(),
+            content.height + p.vertical(),
         ));
         ctx.place_child(child, Point::new(p.left, p.top));
         self.width = size.width;
@@ -768,15 +768,15 @@ impl RenderNode for ToastBox {
                             return;
                         }
                         let v = u.velocity.x;
-                        let jauh = self.offset.position().abs() >= self.threshold();
-                        let lempar = v.abs() >= SWIPE_FLING;
+                        let far = self.offset.position().abs() >= self.threshold();
+                        let fling = v.abs() >= SWIPE_FLING;
                         // The finger's velocity is handed to the spring exactly
                         // as it is (§3.5) — the card carries on in the
                         // direction it was already going.
                         self.offset.set_velocity(v);
-                        if jauh || lempar {
-                            let arah = if lempar { v } else { self.offset.position() };
-                            self.begin_leaving(arah);
+                        if far || fling {
+                            let dir = if fling { v } else { self.offset.position() };
+                            self.begin_leaving(dir);
                         } else {
                             self.offset.set_target(0.0);
                         }
@@ -826,7 +826,7 @@ impl ViewNode for ToastProps {
             paused: false,
             dragging: DragGesture::new()
                 .axis(DragAxis::Horizontal)
-                .threshold(ambang_geser(&self.style)),
+                .threshold(shift_threshold(&self.style)),
             leaving: false,
             fired: false,
             width: 0.0,
@@ -844,7 +844,7 @@ impl ViewNode for ToastProps {
             dirty |= Dirty::PAINT;
         }
         n.style = self.style;
-        n.dragging.set_threshold(ambang_geser(&self.style));
+        n.dragging.set_threshold(shift_threshold(&self.style));
         // The duration is **not** reset on a rebuild: a toast whose countdown
         // restarted every time the application re-rendered would never leave.
         if n.duration != self.duration {
@@ -870,16 +870,16 @@ impl ViewNode for ToastProps {
 
 /// Every toast node in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if tree.node_ref::<ToastBox>(id).is_some() {
             out.push(id);
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -891,30 +891,30 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
 /// nodes being iterated over.
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
-    let mut selesai: Vec<Callback> = Vec::new();
+    let mut done: Vec<Callback> = Vec::new();
     for id in nodes(tree) {
-        let hasil = tree.node_mut_ref::<ToastBox>(id).map(|t| {
-            let (bergeser, habis) = t.advance(tick);
+        let result = tree.node_mut_ref::<ToastBox>(id).map(|t| {
+            let (shifted, exhausted) = t.advance(tick);
             (
-                bergeser,
+                shifted,
                 t.is_animating(),
-                habis.then(|| t.on_dismiss.clone()).flatten(),
+                exhausted.then(|| t.on_dismiss.clone()).flatten(),
             )
         });
-        if let Some((bergeser, bergerak, cb)) = hasil {
-            if bergeser {
+        if let Some((shifted, moving, cb)) = result {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             if let Some(cb) = cb {
-                selesai.push(cb);
+                done.push(cb);
             }
         }
     }
-    for cb in selesai {
+    for cb in done {
         cb.call();
     }
     dirty
@@ -1121,8 +1121,8 @@ impl Toaster {
         let th = &self.theme;
         let ink = t.tone.ink(th);
 
-        let mut teks: Vec<View> = Vec::with_capacity(2);
-        teks.push(
+        let mut text: Vec<View> = Vec::with_capacity(2);
+        text.push(
             text_in(&self.fonts, t.title.clone())
                 .type_style(th.typography.subheadline)
                 .weight(FontWeight::SEMIBOLD)
@@ -1132,7 +1132,7 @@ impl Toaster {
                 .into(),
         );
         if let Some(d) = &t.description {
-            teks.push(
+            text.push(
                 text_in(&self.fonts, d.clone())
                     .type_style(th.typography.footnote)
                     .color(th.color_of(ColorToken::SecondaryLabel))
@@ -1141,19 +1141,19 @@ impl Toaster {
             );
         }
 
-        let mut baris: Vec<View> = Vec::with_capacity(4);
+        let mut row_view: Vec<View> = Vec::with_capacity(4);
         // The symbol is the second channel the tone needs: colour alone is
         // never a status (§3.8).
-        baris.push(
+        row_view.push(
             crate::icon::icon_in(&self.images, th, t.tone.icon())
                 .sm()
                 .color_raw(ink)
                 .into(),
         );
-        baris.push(silka_core::view::expanded(column(teks).spacing(th.space(0.5))).into());
+        row_view.push(silka_core::view::expanded(column(text).spacing(th.space(0.5))).into());
         if let Some(a) = &t.action {
             let cb = a.on_press.clone();
-            baris.push(
+            row_view.push(
                 button_variant_in(&self.fonts, th, a.label.clone(), ButtonVariant::Link)
                     .on_press(move || cb.call())
                     .into(),
@@ -1162,7 +1162,7 @@ impl Toaster {
         if t.dismissible {
             let id = t.id;
             let sink = self.on_dismiss.clone();
-            baris.push(
+            row_view.push(
                 icon_button_in(&self.images, th, IconName::Close, "Dismiss notification")
                     .sm()
                     .on_press(move || {
@@ -1177,10 +1177,12 @@ impl Toaster {
         // The stated width is the **card's**, so the row inside it is that
         // minus the padding — otherwise every toast would come out one padding
         // wider than the number the caller asked for.
-        let dalam = (self.width - self.style.padding.horizontal()).max(0.0);
-        let isi = silka_core::view::constrained(
-            BoxConstraints::new(dalam, dalam, 0.0, f32::INFINITY),
-            row(baris).spacing(th.space(2.0)).cross(CrossAlign::Center),
+        let inner = (self.width - self.style.padding.horizontal()).max(0.0);
+        let content = silka_core::view::constrained(
+            BoxConstraints::new(inner, inner, 0.0, f32::INFINITY),
+            row(row_view)
+                .spacing(th.space(2.0))
+                .cross(CrossAlign::Center),
         );
 
         let id = t.id;
@@ -1196,22 +1198,22 @@ impl Toaster {
         if let Some(s) = sink {
             props.on_dismiss = Some(Callback::new(move || s.call(id)));
         }
-        Builder::new(props).key(t.key()).child(isi).into()
+        Builder::new(props).key(t.key()).child(content).into()
     }
 }
 
 impl From<Toaster> for OverlayBuilder {
     fn from(b: Toaster) -> OverlayBuilder {
         let placement = b.placement();
-        let terlihat = b.shown().to_vec();
-        let ada = !terlihat.is_empty();
-        let kartu: Vec<View> = terlihat.iter().map(|t| b.card(t)).collect();
-        let tumpukan = column(kartu).spacing(b.gap).cross(CrossAlign::Stretch);
+        let visible = b.shown().to_vec();
+        let exists = !visible.is_empty();
+        let card: Vec<View> = visible.iter().map(|t| b.card(t)).collect();
+        let stacked = column(card).spacing(b.gap).cross(CrossAlign::Stretch);
 
-        overlay(tumpukan)
+        overlay(stacked)
             // An empty stack is "closed", not "absent": the entry stays in the
             // tree so the last toast's departure animates.
-            .open(ada)
+            .open(exists)
             .key(Key::from("toast-stack"))
             .placement(placement)
             .no_backdrop()
@@ -1341,8 +1343,8 @@ mod tests {
 
     #[test]
     fn a_toast_removes_itself_and_says_so_only_once() {
-        let hitung = Rc::new(RefCell::new(Vec::<u64>::new()));
-        let sink = hitung.clone();
+        let count_up = Rc::new(RefCell::new(Vec::<u64>::new()));
+        let sink = count_up.clone();
         let mut tree = opened(
             stack(vec![toast("Saved")
                 .id(7)
@@ -1357,7 +1359,7 @@ mod tests {
         for _ in 0..200 {
             advance(&mut tree, &tick(16));
         }
-        assert_eq!(*hitung.borrow(), vec![7], "exactly one dismissal");
+        assert_eq!(*count_up.borrow(), vec![7], "exactly one dismissal");
     }
 
     #[test]
@@ -1382,7 +1384,7 @@ mod tests {
             .duration(Duration::from_millis(500))]));
         let id = card(&tree);
         advance(&mut tree, &tick(100));
-        let sebelum = tree.node_ref::<ToastBox>(id).unwrap().remaining();
+        let before = tree.node_ref::<ToastBox>(id).unwrap().remaining();
 
         tree.node_mut_ref::<ToastBox>(id).unwrap().paused = true;
         for _ in 0..20 {
@@ -1390,7 +1392,7 @@ mod tests {
         }
         assert_eq!(
             tree.node_ref::<ToastBox>(id).unwrap().remaining(),
-            sebelum,
+            before,
             "a message that vanishes mid-read is worse than no message"
         );
     }
@@ -1402,8 +1404,8 @@ mod tests {
             .duration(Duration::from_millis(500))]));
         let id = card(&tree);
         advance(&mut tree, &tick(200));
-        let sisa = tree.node_ref::<ToastBox>(id).unwrap().remaining();
-        assert!(sisa < Duration::from_millis(500));
+        let remaining = tree.node_ref::<ToastBox>(id).unwrap().remaining();
+        assert!(remaining < Duration::from_millis(500));
 
         reconcile(
             &mut tree,
@@ -1415,7 +1417,7 @@ mod tests {
         );
         assert_eq!(
             tree.node_ref::<ToastBox>(id).unwrap().remaining(),
-            sisa,
+            remaining,
             "a countdown that restarts on every render never ends"
         );
     }
@@ -1448,10 +1450,10 @@ mod tests {
         let id = card(&tree);
         let n = tree.node_mut_ref::<ToastBox>(id).unwrap();
         assert_eq!(n.opacity(), 1.0);
-        let jauh = n.exit_distance();
-        n.offset.jump_to(jauh * 0.5);
+        let far = n.exit_distance();
+        n.offset.jump_to(far * 0.5);
         assert!((n.opacity() - 0.5).abs() < 0.05);
-        n.offset.jump_to(jauh * 2.0);
+        n.offset.jump_to(far * 2.0);
         assert_eq!(n.opacity(), 0.0, "and never goes negative");
     }
 
@@ -1465,8 +1467,8 @@ mod tests {
         let n = tree.node_mut_ref::<ToastBox>(id).unwrap();
         assert!(!n.dismissible);
         // …and it draws no close button, so the row is one item shorter.
-        let anak = tree.children(id);
-        assert_eq!(anak.len(), 1, "the card holds one row");
+        let child = tree.children(id);
+        assert_eq!(child.len(), 1, "the card holds one row");
     }
 
     #[test]
@@ -1588,12 +1590,12 @@ mod tests {
 
     #[test]
     fn every_tone_carries_a_symbol_as_well_as_a_colour() {
-        let mut simbol = Vec::new();
+        let mut symbol = Vec::new();
         for tone in ToastTone::ALL {
-            simbol.push(tone.icon());
+            symbol.push(tone.icon());
         }
-        simbol.dedup();
-        assert_eq!(simbol.len(), ToastTone::ALL.len(), "one symbol per tone");
+        symbol.dedup();
+        assert_eq!(symbol.len(), ToastTone::ALL.len(), "one symbol per tone");
     }
 
     #[test]

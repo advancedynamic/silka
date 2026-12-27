@@ -87,7 +87,7 @@ impl TabBox {
     }
 
     /// Aim the highlight at the current state.
-    fn arahkan(&mut self) {
+    fn point_at(&mut self) {
         let target = self.target_tint();
         if self.driven {
             self.tint.set_target(target);
@@ -124,9 +124,9 @@ impl TabBox {
         if !self.tint.is_animating() {
             return false;
         }
-        let sebelum = self.tint.position();
+        let before = self.tint.position();
         tick.advance(&mut self.tint);
-        self.tint.position() != sebelum
+        self.tint.position() != before
     }
 
     /// Finish the transition instantly (tests and snapshots).
@@ -138,7 +138,7 @@ impl TabBox {
     /// like [`silka_core::tree::Interactive`]: it almost always writes a
     /// signal, and a signal write must not run while this node is borrowed
     /// `&mut`.
-    fn pilih(&mut self) {
+    fn select(&mut self) {
         if self.disabled {
             return;
         }
@@ -164,8 +164,8 @@ impl RenderNode for TabBox {
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        let sorot = self.tint.position();
-        if sorot.a > 0.0 {
+        let highlight = self.tint.position();
+        if highlight.a > 0.0 {
             ctx.quad(
                 Quad::new(crate::button::drawn_rect(
                     ctx.local_bounds().deflate(Insets {
@@ -174,7 +174,7 @@ impl RenderNode for TabBox {
                     }),
                     self.drawn_height,
                 ))
-                .background(sorot)
+                .background(highlight)
                 .corners(self.corners),
             );
         }
@@ -227,7 +227,7 @@ impl RenderNode for TabBox {
             PointerPhase::Enter => {
                 if !self.hovered {
                     self.hovered = true;
-                    self.arahkan();
+                    self.point_at();
                     ctx.request_paint();
                     ctx.request_animation();
                 }
@@ -235,14 +235,14 @@ impl RenderNode for TabBox {
             PointerPhase::Leave => {
                 if self.hovered || self.pressed {
                     self.hovered = false;
-                    self.arahkan();
+                    self.point_at();
                     ctx.request_paint();
                     ctx.request_animation();
                 }
             }
             PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
                 self.pressed = true;
-                self.arahkan();
+                self.point_at();
                 ctx.capture_pointer();
                 ctx.request_paint();
                 ctx.request_animation();
@@ -253,22 +253,22 @@ impl RenderNode for TabBox {
                 // nothing to do with `handled`.
             }
             PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                let di_dalam = self.corners.contains(ctx.size(), ctx.local());
-                let jadi = self.pressed && di_dalam;
+                let inside = self.corners.contains(ctx.size(), ctx.local());
+                let became = self.pressed && inside;
                 self.pressed = false;
-                self.arahkan();
+                self.point_at();
                 ctx.release_pointer();
                 ctx.request_paint();
                 ctx.request_animation();
                 ctx.handled();
-                if jadi {
-                    self.pilih();
+                if became {
+                    self.select();
                 }
             }
             // Cancelled by the OS is not a release: nothing gets selected.
             PointerPhase::Cancel if self.pressed => {
                 self.pressed = false;
-                self.arahkan();
+                self.point_at();
                 ctx.request_paint();
                 ctx.request_animation();
             }
@@ -311,7 +311,7 @@ pub struct TabProps {
 
 impl ViewNode for TabProps {
     fn build(&self) -> Box<dyn RenderNode> {
-        let diam = self.hover.with_alpha(0.0);
+        let idle = self.hover.with_alpha(0.0);
         Box::new(TabBox {
             label: self.label.clone(),
             index: self.index,
@@ -325,7 +325,7 @@ impl ViewNode for TabProps {
             on_press: self.on_press.clone(),
             hovered: false,
             pressed: false,
-            tint: SpringValue::new(diam)
+            tint: SpringValue::new(idle)
                 .with_spring(self.spring)
                 .with_tolerance(Tolerance::COLOR)
                 // The hover highlight explains nothing — under reduced-motion
@@ -365,7 +365,7 @@ impl ViewNode for TabProps {
         if n.hover != self.hover || n.pressed_color != self.pressed {
             n.hover = self.hover;
             n.pressed_color = self.pressed;
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::PAINT;
         }
         if n.disabled != self.disabled {
@@ -376,7 +376,7 @@ impl ViewNode for TabProps {
                 n.pressed = false;
                 n.hovered = false;
             }
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::PAINT;
         }
         if n.tint.spring() != self.spring {

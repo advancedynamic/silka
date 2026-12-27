@@ -403,33 +403,33 @@ mod tests {
     use super::cvd::{contrast, delta_e, worst_required};
     use super::*;
 
-    fn palet(appearance: Appearance) -> ChartPalette {
+    fn palette_value(appearance: Appearance) -> ChartPalette {
         ChartPalette::for_appearance(appearance)
     }
 
     #[test]
-    fn slot_stabil_dan_tidak_bergantung_pada_peringkat() {
+    fn slots_are_stable_and_do_not_depend_on_rank() {
         // The property that makes a filter safe: removing a series must not
         // repaint the ones that remain. A palette that answered "the colors of
         // the first n series" instead of "the color of slot i" could not
         // promise this.
-        let p = palet(Appearance::Light);
+        let p = palette_value(Appearance::Light);
         for i in 0..CATEGORICAL_LEN {
             assert_eq!(p.slot(i), p.slots()[i]);
         }
         assert_eq!(
             p.slot(0),
             p.slot(CATEGORICAL_LEN),
-            "slot melingkar, bukan warna baru"
+            "slots wrap around instead of making a new color"
         );
         assert!(!p.is_exhausted(CATEGORICAL_LEN));
         assert!(p.is_exhausted(CATEGORICAL_LEN + 1));
     }
 
     #[test]
-    fn setiap_slot_berbeda_di_kedua_appearance() {
+    fn every_slot_differs_in_both_appearances() {
         for appearance in [Appearance::Light, Appearance::Dark] {
-            let p = palet(appearance);
+            let p = palette_value(appearance);
             for i in 0..CATEGORICAL_LEN {
                 for j in (i + 1)..CATEGORICAL_LEN {
                     assert_ne!(p.slot(i), p.slot(j), "{appearance:?}: slot {i} == slot {j}");
@@ -439,19 +439,19 @@ mod tests {
     }
 
     #[test]
-    fn pasangan_bertetangga_aman_untuk_buta_warna() {
+    fn neighbouring_pairs_are_safe_for_color_blindness() {
         // The heart of the matter, and the reason this is arithmetic instead of
         // a comment: adjacent slots are the ones that end up side by side in a
         // stack, a grouped bar, or a legend. If protan/deutan vision collapses
         // that pair, the chart is unreadable for ~1 in 12 men — and nobody
         // filing the bug will be able to describe it.
         for appearance in [Appearance::Light, Appearance::Dark] {
-            let p = palet(appearance);
+            let p = palette_value(appearance);
             for i in 0..CATEGORICAL_LEN - 1 {
                 let d = worst_required(p.slot(i), p.slot(i + 1));
                 assert!(
                     d >= MIN_ADJACENT_CVD,
-                    "{appearance:?}: slot {i}↔{} hanya ΔE {d:.1} (minimal {MIN_ADJACENT_CVD})",
+                    "{appearance:?}: slot {i}↔{} is only ΔE {d:.1} (minimum {MIN_ADJACENT_CVD})",
                     i + 1
                 );
             }
@@ -459,16 +459,16 @@ mod tests {
     }
 
     #[test]
-    fn pasangan_bertetangga_juga_jelas_untuk_penglihatan_normal() {
+    fn neighbouring_pairs_are_also_clear_to_normal_vision() {
         // A palette can be CVD-safe and still muddy for everyone else; that is a
         // separate floor, so it gets a separate test.
         for appearance in [Appearance::Light, Appearance::Dark] {
-            let p = palet(appearance);
+            let p = palette_value(appearance);
             for i in 0..CATEGORICAL_LEN - 1 {
                 let d = delta_e(p.slot(i), p.slot(i + 1));
                 assert!(
                     d >= MIN_ADJACENT_NORMAL,
-                    "{appearance:?}: slot {i}↔{} hanya ΔE {d:.1}",
+                    "{appearance:?}: slot {i}↔{} is only ΔE {d:.1}",
                     i + 1
                 );
             }
@@ -476,12 +476,12 @@ mod tests {
     }
 
     #[test]
-    fn tiga_slot_pertama_aman_untuk_semua_pasangan() {
+    fn the_first_three_slots_are_safe_in_every_pairing() {
         // Scatter plots and small multiples put *every* pair on screen at once,
         // not just neighbours. Under that harsher rule the palette carries a
         // documented cap of three — this test is what keeps that claim true.
         for appearance in [Appearance::Light, Appearance::Dark] {
-            let p = palet(appearance);
+            let p = palette_value(appearance);
             for i in 0..3 {
                 for j in (i + 1)..3 {
                     let d = worst_required(p.slot(i), p.slot(j));
@@ -492,7 +492,7 @@ mod tests {
     }
 
     #[test]
-    fn slot_gelap_kontras_terhadap_setiap_permukaan_gelap() {
+    fn dark_slots_contrast_with_every_dark_surface() {
         // The dark column exists precisely because flipping the light one does
         // not work. Which ground it has to clear is not a matter of opinion
         // either: it is whichever of the two presets' dark surfaces is
@@ -502,14 +502,14 @@ mod tests {
             let t = Theme::new(preset, Appearance::Dark);
             let p = ChartPalette::for_theme(&t);
             for i in 0..CATEGORICAL_LEN {
-                for (nama, latar) in [
+                for (name, background) in [
                     ("surface", t.color.surface),
                     ("background", t.color.background),
                 ] {
-                    let rasio = contrast(p.slot(i), latar);
+                    let ratio = contrast(p.slot(i), background);
                     assert!(
-                        rasio >= 3.0,
-                        "{preset:?}: slot {i} hanya {rasio:.2}:1 di atas {nama}"
+                        ratio >= 3.0,
+                        "{preset:?}: slot {i} is only {ratio:.2}:1 on {name}"
                     );
                 }
             }
@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn slot_terang_kontras_terhadap_permukaan_terang_atau_diberi_kelonggaran() {
+    fn light_slots_contrast_with_light_surfaces_or_get_relief() {
         // Three light-mode hues (aqua, yellow, magenta) sit below 3:1 on a white
         // surface, and that is a *documented* relaxation rather than an
         // oversight: it is legal only because this crate never lets identity
@@ -527,38 +527,35 @@ mod tests {
         for preset in silka_theme::Preset::ALL {
             let t = Theme::new(preset, Appearance::Light);
             let p = ChartPalette::for_theme(&t);
-            let lemah = (0..CATEGORICAL_LEN)
+            let weak = (0..CATEGORICAL_LEN)
                 .filter(|i| contrast(p.slot(*i), t.color.surface) < 3.0)
                 .count();
-            assert!(
-                lemah <= 3,
-                "{preset:?}: {lemah} slot butuh kelonggaran kontras"
-            );
+            assert!(weak <= 3, "{preset:?}: {weak} slots need contrast relief");
         }
     }
 
     #[test]
-    fn light_dan_dark_adalah_dua_himpunan_terpilih() {
-        let terang = palet(Appearance::Light);
-        let gelap = palet(Appearance::Dark);
-        let berbeda = (0..CATEGORICAL_LEN)
-            .filter(|i| terang.slot(*i) != gelap.slot(*i))
+    fn light_and_dark_are_two_chosen_sets() {
+        let light = palette_value(Appearance::Light);
+        let dark = palette_value(Appearance::Dark);
+        let different = (0..CATEGORICAL_LEN)
+            .filter(|i| light.slot(*i) != dark.slot(*i))
             .count();
         assert!(
-            berbeda >= CATEGORICAL_LEN - 1,
-            "hampir setiap slot harus dipilih ulang untuk permukaan gelap"
+            different >= CATEGORICAL_LEN - 1,
+            "nearly every slot must be picked again for dark surfaces"
         );
     }
 
     #[test]
-    fn simulasi_buta_warna_meruntuhkan_pasangan_yang_memang_runtuh() {
+    fn color_blindness_simulation_collapses_pairs_that_really_collapse() {
         // A guard on the guard: if the simulation were the identity function
         // (a plausible way to silently break the matrix), the test above would
         // pass no matter how bad the palette was. Red vs green must collapse.
-        let merah = Color::hex(0xD00000);
-        let hijau = Color::hex(0x00A000);
-        let normal = delta_e(merah, hijau);
-        let deutan = worst_required(merah, hijau);
+        let red = Color::hex(0xD00000);
+        let green = Color::hex(0x00A000);
+        let normal = delta_e(red, green);
+        let deutan = worst_required(red, green);
         assert!(normal > 30.0, "normal ΔE {normal:.1}");
         assert!(
             deutan < normal * 0.5,
@@ -567,7 +564,7 @@ mod tests {
     }
 
     #[test]
-    fn oklab_sepakat_dengan_titik_acuan() {
+    fn oklab_agrees_with_the_reference_points() {
         // White is L=1 with no chroma; a bug in the matrix shows up here first.
         let [l, a, b] = super::cvd::oklab([1.0, 1.0, 1.0]);
         assert!((l - 1.0).abs() < 0.001, "L={l}");
@@ -576,26 +573,27 @@ mod tests {
     }
 
     #[test]
-    fn isi_area_lebih_pudar_daripada_garisnya() {
-        let p = palet(Appearance::Dark);
-        let garis = p.slot(0);
-        assert!(p.fill(garis).a < garis.a);
-        assert!(p.muted(garis).a < garis.a);
+    fn area_fill_is_fainter_than_its_line() {
+        let p = palette_value(Appearance::Dark);
+        let line = p.slot(0);
+        assert!(p.fill(line).a < line.a);
+        assert!(p.muted(line).a < line.a);
         assert_eq!(
-            p.with_fill_alpha(2.0).fill(garis).a,
-            garis.a,
-            "alpha dijepit ke 1"
+            p.with_fill_alpha(2.0).fill(line).a,
+            line.a,
+            "alpha is clamped to 1"
         );
     }
 
     #[test]
-    fn palet_brand_bisa_menggantikan_isinya() {
-        let p = palet(Appearance::Light).with_slots([Color::hex(0x7C3AED); CATEGORICAL_LEN]);
+    fn a_brand_palette_can_replace_the_contents() {
+        let p =
+            palette_value(Appearance::Light).with_slots([Color::hex(0x7C3AED); CATEGORICAL_LEN]);
         assert_eq!(p.slot(3), Color::hex(0x7C3AED));
     }
 
     #[test]
-    fn palet_sama_untuk_kedua_preset() {
+    fn the_palette_is_the_same_for_both_presets() {
         // Documented on purpose: CVD safety is a promise to the reader, not a
         // brand decision, so switching preset must not touch the marks.
         for appearance in [Appearance::Light, Appearance::Dark] {

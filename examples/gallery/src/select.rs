@@ -25,8 +25,8 @@
 //!   announces it as dimmed.
 //!
 //! ```text
-//! cargo run -p silka-gallery -- --page pilihan
-//! cargo run -p silka-gallery -- --page pilihan --preset tailwind --appearance light
+//! cargo run -p silka-gallery -- --page choice
+//! cargo run -p silka-gallery -- --page choice --preset tailwind --appearance light
 //! ```
 //!
 //! A limitation named honestly because it shows up immediately: **focus does
@@ -49,15 +49,15 @@ use silka_widgets::{
 };
 
 /// The page title.
-pub const JUDUL: &str = "Select";
+pub const TITLE: &str = "Select";
 
 /// The currency control's name — also used by the tests to find it in the
 /// a11y tree.
-pub const LABEL_MATA_UANG: &str = "Currency";
+pub const CURRENCY_LABEL: &str = "Currency";
 /// The country control's name.
-pub const LABEL_NEGARA: &str = "Country";
+pub const COUNTRY_LABEL: &str = "Country";
 /// The name of the deliberately disabled control.
-pub const LABEL_MATI: &str = "Period (locked)";
+pub const DISABLED_LABEL: &str = "Period (locked)";
 
 /// The autocomplete field's name.
 pub const LABEL_AUTOCOMPLETE: &str = "Find a country";
@@ -67,16 +67,16 @@ pub const LABEL_AUTOCOMPLETE: &str = "Find a country";
 pub const MAX_SUGGESTIONS: usize = 8;
 
 /// The currency options.
-pub const MATA_UANG: [&str; 5] = ["Rupiah", "US dollar", "Euro", "Yen", "Singapore dollar"];
+pub const CURRENCY: [&str; 5] = ["Rupiah", "US dollar", "Euro", "Yen", "Singapore dollar"];
 
 /// The period options for the disabled control.
-pub const PERIODE: [&str; 3] = ["Daily", "Monthly", "Yearly"];
+pub const PERIOD: [&str; 3] = ["Daily", "Monthly", "Yearly"];
 
 /// How many country rows are visible before the popup becomes scrollable.
-pub const NEGARA_TERLIHAT: usize = 6;
+pub const VISIBLE_COUNTRIES: usize = 6;
 
 /// The country list — deliberately longer than its window.
-pub fn negara() -> Vec<String> {
+pub fn country() -> Vec<String> {
     [
         "Indonesia",
         "Malaysia",
@@ -108,7 +108,7 @@ pub fn negara() -> Vec<String> {
 /// names that merely contain it.
 pub fn suggestions(query: &str) -> Vec<String> {
     let query = query.trim().to_lowercase();
-    let (mut starts, contains): (Vec<_>, Vec<_>) = negara()
+    let (mut starts, contains): (Vec<_>, Vec<_>) = country()
         .into_iter()
         .filter(|name| name.to_lowercase().contains(&query))
         .partition(|name| name.to_lowercase().starts_with(&query));
@@ -119,7 +119,7 @@ pub fn suggestions(query: &str) -> Vec<String> {
 
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution; the logical sizes
     // below do not change with it (§3.3).
@@ -129,25 +129,25 @@ pub fn halaman(cx: &BuildCtx) -> View {
     // One signal per select: all of the rules (the clamped highlight, the
     // scroll that follows it, the popup closing after a choice) live in
     // `SelectState::apply`, so this page writes no rules at all.
-    let mata_uang = use_signal(|| SelectState::with_selected(0));
-    let negara_state = use_signal(SelectState::new);
-    let periode = use_signal(|| SelectState::with_selected(1));
+    let currency = use_signal(|| SelectState::with_selected(0));
+    let country_state = use_signal(SelectState::new);
+    let period = use_signal(|| SelectState::with_selected(1));
 
-    let s_mata_uang = select(MATA_UANG)
-        .label(LABEL_MATA_UANG)
-        .key("mata-uang")
-        .bind(mata_uang);
-    let s_negara = select(negara())
-        .label(LABEL_NEGARA)
+    let currency_s = select(CURRENCY)
+        .label(CURRENCY_LABEL)
+        .key("currency")
+        .bind(currency);
+    let country_s = select(country())
+        .label(COUNTRY_LABEL)
         .placeholder("Pick a country…")
-        .max_visible(NEGARA_TERLIHAT)
-        .key("negara")
-        .bind(negara_state);
-    let s_periode = select(PERIODE)
-        .label(LABEL_MATI)
+        .max_visible(VISIBLE_COUNTRIES)
+        .key("country")
+        .bind(country_state);
+    let period_s = select(PERIOD)
+        .label(DISABLED_LABEL)
         .disabled(true)
-        .key("periode")
-        .bind(periode);
+        .key("period")
+        .bind(period);
 
     // Autocomplete: the page decides what matches, the component does the rest.
     let query = use_signal(String::new);
@@ -173,19 +173,19 @@ pub fn halaman(cx: &BuildCtx) -> View {
     // Content first, popups after: the order written here **is** the stacking
     // order (`silka_widgets::overlay`), and not one panel computes its own
     // position.
-    let mut page = overlay_layer(konten(
+    let mut page = overlay_layer(body(
         cx,
         &t,
         [
-            (LABEL_MATA_UANG, &s_mata_uang),
-            (LABEL_NEGARA, &s_negara),
-            (LABEL_MATI, &s_periode),
+            (CURRENCY_LABEL, &currency_s),
+            (COUNTRY_LABEL, &country_s),
+            (DISABLED_LABEL, &period_s),
         ],
-        ringkasan(&s_mata_uang, &s_negara),
+        summary(&currency_s, &country_s),
         column([
-            crate::kepala::bagian(&t, "Autocomplete"),
-            baris_form(&t, LABEL_AUTOCOMPLETE, search_field.into()),
-            crate::kepala::catatan(
+            crate::header::part(&t, "Autocomplete"),
+            form_row(&t, LABEL_AUTOCOMPLETE, search_field.into()),
+            crate::header::notes(
                 &t,
                 match found.get() {
                     Some(name) => format!("Found: {name}"),
@@ -197,9 +197,9 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .cross(CrossAlign::Start)
         .into(),
     ))
-    .overlay(s_mata_uang.popup())
-    .overlay(s_negara.popup())
-    .overlay(s_periode.popup());
+    .overlay(currency_s.popup())
+    .overlay(country_s.popup())
+    .overlay(period_s.popup());
     for panel in search.overlays() {
         page = page.overlay(panel);
     }
@@ -208,41 +208,41 @@ pub fn halaman(cx: &BuildCtx) -> View {
 
 /// The summary text of the current selection — proof that what was clicked
 /// really changes the value, not just closes the panel.
-pub fn ringkasan(mata_uang: &Select, negara: &Select) -> String {
+pub fn summary(currency: &Select, country: &Select) -> String {
     format!(
         "Selected: {} · {}",
-        mata_uang.selected_label().unwrap_or("—"),
-        negara.selected_label().unwrap_or("—"),
+        currency.selected_label().unwrap_or("—"),
+        country.selected_label().unwrap_or("—"),
     )
 }
 
 /// The content behind the overlay layer: title, three form rows, and the
 /// summary.
-fn konten(
+fn body(
     cx: &BuildCtx,
     t: &Theme,
-    kontrol: [(&str, &Select); 3],
-    ringkasan: String,
+    controls: [(&str, &Select); 3],
+    summary: String,
     autocomplete: View,
 ) -> View {
-    let pembuka = crate::kepala::pembuka(
+    let opener = crate::header::opener(
         cx,
         t,
-        JUDUL,
+        TITLE,
         "Click the box, or Tab to it and press Space. Arrows walk the \
          options, typing a letter jumps to the matching one, Esc closes.",
     );
 
-    let baris: Vec<View> = kontrol
+    let row: Vec<View> = controls
         .iter()
-        .map(|(nama, s)| baris_form(t, nama, s.trigger()))
+        .map(|(name, s)| form_row(t, name, s.trigger()))
         .collect();
 
     column([
-        pembuka,
-        View::from(column(baris).spacing(t.space(4.0))),
+        opener,
+        View::from(column(row).spacing(t.space(4.0))),
         View::from(
-            text(ringkasan)
+            text(summary)
                 .size(t.typography.body_size)
                 .weight(FontWeight::MEDIUM)
                 .color(t.color.accent)
@@ -263,12 +263,12 @@ fn konten(
 /// The name column's width is pinned via `constrained` so all three controls
 /// **line up**; that is the macOS Settings layout, and the layout engine is
 /// what computes it, not arithmetic on this page (§3.4).
-fn baris_form(t: &Theme, nama: &str, control: View) -> View {
-    let lebar_nama = t.space(38.0);
+fn form_row(t: &Theme, name: &str, control: View) -> View {
+    let name_width = t.space(38.0);
     row([
         View::from(constrained(
-            BoxConstraints::new(lebar_nama, lebar_nama, 0.0, f32::INFINITY),
-            text(nama)
+            BoxConstraints::new(name_width, name_width, 0.0, f32::INFINITY),
+            text(name)
                 .size(t.typography.body_size)
                 .color(t.color.secondary_label)
                 .single_line()
@@ -299,30 +299,30 @@ mod tests {
     /// The gap between test frames — 120 Hz, the same number a ProMotion
     /// display link reports. A **fake clock**, not `Instant::now()`: tests must
     /// not depend on how fast the CI machine runs their loop (§9.5).
-    const SEFRAME: Duration = Duration::from_millis(8);
+    const ONE_FRAME: Duration = Duration::from_millis(8);
 
     /// A headless app + fake clock, assembled exactly the way `run_app_with`
     /// does it.
-    struct Layar {
+    struct Screen {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Layar {
-        fn baru(theme: Theme) -> Self {
-            let mut layar = Self {
-                ui: headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height),
-                jam: Instant::now(),
+    impl Screen {
+        fn new(theme: Theme) -> Self {
+            let mut screen = Self {
+                ui: headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height),
+                clock: Instant::now(),
             };
-            layar.diamkan();
-            layar
+            screen.let_settle();
+            screen
         }
 
         /// One complete frame: the animation tick first (§3.5), then
         /// rebuild → layout → paint — the same order as the shell.
         fn frame(&mut self) {
-            self.jam += SEFRAME;
-            self.ui.animate_at(self.jam, silka_widgets::advance);
+            self.clock += ONE_FRAME;
+            self.ui.animate_at(self.clock, silka_widgets::advance);
             self.ui.frame();
         }
 
@@ -330,38 +330,37 @@ mod tests {
         ///
         /// The iteration cap is deliberate: an animation that never settles
         /// must become a test failure, not a test that hangs forever.
-        fn diamkan(&mut self) {
+        fn let_settle(&mut self) {
             for _ in 0..600 {
                 self.frame();
                 if self.ui.is_idle() {
                     return;
                 }
             }
-            panic!("ada yang tidak pernah berhenti bergerak");
+            panic!("something never stops moving");
         }
 
-        fn pohon(&self) -> AccessTree {
+        fn tree(&self) -> AccessTree {
             self.ui.access_tree()
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.pohon();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
         /// The value a screen reader announces for a control.
-        fn nilai(&self, label: &str) -> Option<String> {
-            self.pohon()
+        fn value(&self, label: &str) -> Option<String> {
+            self.tree()
                 .find_label(label)
                 .and_then(|e| e.node.value.clone())
         }
 
         /// How many menu rows assistive technology can currently see.
-        fn baris_menu(&self) -> usize {
-            self.pohon()
+        fn menu_row(&self) -> usize {
+            self.tree()
                 .entries()
                 .iter()
                 .filter(|e| e.node.role == AccessRole::MenuItem)
@@ -370,69 +369,73 @@ mod tests {
 
         /// The text in a field, which shares its name with the group around it.
         fn typed(&self, label: &str) -> Option<String> {
-            let tree = self.pohon();
+            let tree = self.tree();
             let field = tree.entries().iter().find(|e| {
                 e.node.role == AccessRole::TextInput && e.node.label.as_deref() == Some(label)
             });
             field.and_then(|e| e.node.value.clone())
         }
 
-        fn klik(&mut self, titik: Point) {
+        fn click(&mut self, point: Point) {
             for e in [
-                PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-                PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+                PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+                PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                     .button(PointerButton::Primary),
-                PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+                PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                     .button(PointerButton::Primary),
             ] {
                 self.ui.dispatch(&Event::Pointer(e));
             }
-            self.diamkan();
+            self.let_settle();
         }
 
-        fn klik_label(&mut self, label: &str) {
-            let titik = self.kotak(label).center();
-            self.klik(titik);
+        fn click_label(&mut self, label: &str) {
+            let point = self.bounds(label).center();
+            self.click(point);
         }
 
-        fn tekan(&mut self, code: KeyCode) {
+        fn press(&mut self, code: KeyCode) {
             self.ui.dispatch(&Event::Key(KeyEvent::pressed(
                 code,
                 Duration::from_millis(12),
             )));
-            self.diamkan();
+            self.let_settle();
         }
     }
 
     #[test]
-    fn halaman_menampilkan_tiga_kontrol_dengan_hit_target_hig() {
-        let layar = Layar::baru(Theme::cupertino(Appearance::Dark));
+    fn the_page_shows_three_controls_with_the_hig_hit_target() {
+        let screen = Screen::new(Theme::cupertino(Appearance::Dark));
 
-        let pohon = layar.pohon();
-        for label in [LABEL_MATA_UANG, LABEL_NEGARA, LABEL_MATI] {
-            let e = pohon
+        let tree = screen.tree();
+        for label in [CURRENCY_LABEL, COUNTRY_LABEL, DISABLED_LABEL] {
+            let e = tree
                 .find_label(label)
-                .unwrap_or_else(|| panic!("{label} hilang:\n{}", pohon.dump()));
+                .unwrap_or_else(|| panic!("{label} is missing:\n{}", tree.dump()));
             assert_eq!(e.node.role, AccessRole::Button);
             assert!(
                 e.bounds.size.height >= silka_widgets::MIN_HIT_TARGET,
-                "hit target {label} cuma {:?}",
+                "the {label} hit target is only {:?}",
                 e.bounds.size
             );
         }
         // A closed popup does not exist at all for assistive technology.
-        assert_eq!(layar.baris_menu(), 0);
-        assert_eq!(layar.nilai(LABEL_MATA_UANG).as_deref(), Some("Rupiah"));
-        assert_eq!(layar.nilai(LABEL_NEGARA), None, "negara belum dipilih");
+        assert_eq!(screen.menu_row(), 0);
+        assert_eq!(screen.value(CURRENCY_LABEL).as_deref(), Some("Rupiah"));
+        assert_eq!(
+            screen.value(COUNTRY_LABEL),
+            None,
+            "no country is selected yet"
+        );
     }
 
     #[test]
-    fn klik_membuka_popup_lalu_memilih_mengubah_nilai_di_layar() {
-        let mut layar = Layar::baru(Theme::cupertino(Appearance::Light));
+    fn a_click_opens_the_popup_and_choosing_changes_the_value_on_screen() {
+        let mut screen = Screen::new(Theme::cupertino(Appearance::Light));
 
-        layar.klik_label(LABEL_MATA_UANG);
-        assert_eq!(layar.baris_menu(), MATA_UANG.len());
-        for e in layar.pohon().entries() {
+        screen.click_label(CURRENCY_LABEL);
+        assert_eq!(screen.menu_row(), CURRENCY.len());
+        for e in screen.tree().entries() {
             if e.node.role == AccessRole::MenuItem {
                 // A row is content, not a control: it takes the menu-row
                 // token, which has no 44pt floor. The *trigger* keeps the
@@ -441,17 +444,17 @@ mod tests {
                 assert_eq!(
                     e.bounds.size.height,
                     t.control_of(silka_theme::ControlToken::MenuRow),
-                    "baris {:?} harus tinggi MenuRow",
+                    "row {:?} must have the MenuRow height",
                     e.node.label
                 );
             }
         }
 
-        layar.klik_label("Euro");
-        assert_eq!(layar.nilai(LABEL_MATA_UANG).as_deref(), Some("Euro"));
-        assert_eq!(layar.baris_menu(), 0, "memilih menutup popup");
+        screen.click_label("Euro");
+        assert_eq!(screen.value(CURRENCY_LABEL).as_deref(), Some("Euro"));
+        assert_eq!(screen.menu_row(), 0, "choosing closes the popup");
         // The on-screen summary changes too — not just internal state.
-        assert!(layar.pohon().entries().iter().any(|e| e
+        assert!(screen.tree().entries().iter().any(|e| e
             .node
             .label
             .as_deref()
@@ -459,40 +462,40 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_menyusuri_daftar_panjang_dan_memilih() {
-        let mut layar = Layar::baru(Theme::tailwind(Appearance::Dark));
+    fn the_keyboard_walks_a_long_list_and_chooses() {
+        let mut screen = Screen::new(Theme::tailwind(Appearance::Dark));
 
         // Tab twice to reach the country control, then Space opens it.
-        layar.tekan(KeyCode::Named(NamedKey::Tab));
-        layar.tekan(KeyCode::Named(NamedKey::Tab));
-        layar.tekan(KeyCode::Named(NamedKey::Space));
+        screen.press(KeyCode::Named(NamedKey::Tab));
+        screen.press(KeyCode::Named(NamedKey::Tab));
+        screen.press(KeyCode::Named(NamedKey::Space));
         assert_eq!(
-            layar.baris_menu(),
-            negara().len(),
-            "seluruh baris ada di pohon a11y"
+            screen.menu_row(),
+            country().len(),
+            "every row is in the a11y tree"
         );
 
         // Move down past the visible window, then choose.
         for _ in 0..8 {
-            layar.tekan(KeyCode::Named(NamedKey::ArrowDown));
+            screen.press(KeyCode::Named(NamedKey::ArrowDown));
         }
-        layar.tekan(KeyCode::Named(NamedKey::Enter));
-        assert_eq!(layar.nilai(LABEL_NEGARA).as_deref(), Some("China"));
-        assert_eq!(layar.baris_menu(), 0);
+        screen.press(KeyCode::Named(NamedKey::Enter));
+        assert_eq!(screen.value(COUNTRY_LABEL).as_deref(), Some("China"));
+        assert_eq!(screen.menu_row(), 0);
     }
 
     #[test]
     fn typing_filters_and_return_picks_while_the_field_keeps_focus() {
-        let mut page = Layar::baru(Theme::cupertino(Appearance::Light));
-        page.klik_label(LABEL_AUTOCOMPLETE);
+        let mut page = Screen::new(Theme::cupertino(Appearance::Light));
+        page.click_label(LABEL_AUTOCOMPLETE);
         for c in "in".chars() {
-            page.tekan(KeyCode::Character(c));
+            page.press(KeyCode::Character(c));
         }
         // Two start with "in"; the others only contain it.
         assert_eq!(suggestions("in")[..2], ["Indonesia", "India"]);
-        assert_eq!(page.baris_menu(), suggestions("in").len());
-        let field = page.kotak(LABEL_AUTOCOMPLETE);
-        let first = page.kotak("Indonesia");
+        assert_eq!(page.menu_row(), suggestions("in").len());
+        let field = page.bounds(LABEL_AUTOCOMPLETE);
+        let first = page.bounds("Indonesia");
         assert!(
             (first.min_x() - field.min_x()).abs() < 24.0
                 && first.min_y() >= field.max_y() - 1.0
@@ -500,61 +503,61 @@ mod tests {
             "field {field:?}, first suggestion {first:?}"
         );
 
-        page.tekan(KeyCode::Character('d'));
-        page.tekan(KeyCode::Named(NamedKey::ArrowDown));
-        page.tekan(KeyCode::Named(NamedKey::ArrowDown));
-        page.tekan(KeyCode::Named(NamedKey::Enter));
+        page.press(KeyCode::Character('d'));
+        page.press(KeyCode::Named(NamedKey::ArrowDown));
+        page.press(KeyCode::Named(NamedKey::ArrowDown));
+        page.press(KeyCode::Named(NamedKey::Enter));
         assert_eq!(page.typed(LABEL_AUTOCOMPLETE).as_deref(), Some("India"));
-        assert_eq!(page.baris_menu(), 0);
+        assert_eq!(page.menu_row(), 0);
 
         // Still typing in the same field, and Escape only closes the list.
-        page.tekan(KeyCode::Named(NamedKey::Backspace));
+        page.press(KeyCode::Named(NamedKey::Backspace));
         assert_eq!(page.typed(LABEL_AUTOCOMPLETE).as_deref(), Some("Indi"));
-        assert!(page.baris_menu() > 0);
-        page.tekan(KeyCode::Named(NamedKey::Escape));
-        assert_eq!(page.baris_menu(), 0);
+        assert!(page.menu_row() > 0);
+        page.press(KeyCode::Named(NamedKey::Escape));
+        assert_eq!(page.menu_row(), 0);
         assert_eq!(page.typed(LABEL_AUTOCOMPLETE).as_deref(), Some("Indi"));
     }
 
     #[test]
-    fn escape_menutup_tanpa_mengubah_pilihan() {
-        let mut layar = Layar::baru(Theme::cupertino(Appearance::Dark));
-        let sebelum = layar.nilai(LABEL_MATA_UANG);
+    fn escape_closes_without_changing_the_choice() {
+        let mut screen = Screen::new(Theme::cupertino(Appearance::Dark));
+        let before = screen.value(CURRENCY_LABEL);
 
-        layar.klik_label(LABEL_MATA_UANG);
-        layar.tekan(KeyCode::Named(NamedKey::ArrowDown));
-        layar.tekan(KeyCode::Named(NamedKey::Escape));
-        assert_eq!(layar.baris_menu(), 0);
-        assert_eq!(layar.nilai(LABEL_MATA_UANG), sebelum);
+        screen.click_label(CURRENCY_LABEL);
+        screen.press(KeyCode::Named(NamedKey::ArrowDown));
+        screen.press(KeyCode::Named(NamedKey::Escape));
+        assert_eq!(screen.menu_row(), 0);
+        assert_eq!(screen.value(CURRENCY_LABEL), before);
     }
 
     #[test]
-    fn kontrol_mati_tetap_dibacakan_tapi_tidak_bisa_dibuka() {
-        let mut layar = Layar::baru(Theme::cupertino(Appearance::Light));
+    fn a_disabled_control_is_still_announced_but_cannot_be_opened() {
+        let mut screen = Screen::new(Theme::cupertino(Appearance::Light));
 
         {
-            let pohon = layar.pohon();
-            let e = pohon.find_label(LABEL_MATI).expect("tetap dibacakan");
+            let tree = screen.tree();
+            let e = tree.find_label(DISABLED_LABEL).expect("is still announced");
             assert!(e.node.disabled);
             assert!(!e.node.actions.contains(AccessActions::CLICK));
-            assert!(!e.node.is_focusable(), "tidak ikut urutan Tab");
+            assert!(!e.node.is_focusable(), "not part of the Tab order");
         }
 
-        layar.klik_label(LABEL_MATI);
-        assert_eq!(layar.baris_menu(), 0, "kontrol mati tidak membuka apa pun");
+        screen.click_label(DISABLED_LABEL);
+        assert_eq!(screen.menu_row(), 0, "a disabled control opens nothing");
     }
 
     #[test]
-    fn halaman_diam_tidak_menyisakan_pekerjaan_di_kedua_preset() {
+    fn an_idle_page_leaves_no_work_in_either_preset() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let theme = Theme::new(preset, appearance);
-                let layar = Layar::baru(theme);
+                let screen = Screen::new(theme);
                 assert!(
-                    layar.ui.is_idle(),
-                    "{preset:?}/{appearance:?}: halaman diam masih meminta frame"
+                    screen.ui.is_idle(),
+                    "{preset:?}/{appearance:?}: an idle page still requests frames"
                 );
-                assert_eq!(layar.ui.scene().clear_color(), theme.color.background);
+                assert_eq!(screen.ui.scene().clear_color(), theme.color.background);
             }
         }
     }

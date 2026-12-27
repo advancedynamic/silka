@@ -466,7 +466,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nama_kosong_ditolak_sebelum_menyentuh_keychain() {
+    fn an_empty_name_is_rejected_before_touching_the_keychain() {
         // An empty half would make every caller share one slot.
         assert_eq!(
             credential("", "ana").check(),
@@ -480,21 +480,21 @@ mod tests {
     }
 
     #[test]
-    fn kredensial_menyimpan_kedua_bagian_namanya() {
+    fn a_credential_keeps_both_parts_of_its_name() {
         let c = credential("com.example.editor", "ana@example.com");
         assert_eq!(c.service(), "com.example.editor");
         assert_eq!(c.account(), "ana@example.com");
     }
 
     #[test]
-    fn dua_akun_di_layanan_yang_sama_bukan_slot_yang_sama() {
+    fn two_accounts_in_one_service_are_not_the_same_slot() {
         // The bug this pair of names exists to prevent.
         assert_ne!(credential("app", "ana"), credential("app", "budi"));
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     #[test]
-    fn belum_ada_yang_tersimpan_bukan_kegagalan_fatal() {
+    fn nothing_stored_yet_is_not_a_fatal_failure() {
         assert_eq!(
             from_keyring(keyring::Error::NoEntry),
             CredentialError::NotFound
@@ -507,7 +507,7 @@ mod tests {
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
-    fn linux_menolak_dengan_alasan_bukan_dengan_diam() {
+    fn linux_refuses_with_a_reason_not_in_silence() {
         // The whole point: an application must not think it saved a token to
         // the login keyring when it saved it to a HashMap.
         let e = credential("app", "ana").password();
@@ -516,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn dukungan_bisa_ditanya_lebih_dulu() {
+    fn support_can_be_queried_in_advance() {
         assert_eq!(
             is_supported(),
             cfg!(any(target_os = "macos", target_os = "windows"))
@@ -525,7 +525,7 @@ mod tests {
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
-    fn biometrik_gagal_tertutup_bukan_terbuka() {
+    fn biometrics_fail_closed_not_open() {
         // Where no backend exists, an `Ok(())` placeholder for an authorisation
         // gesture would be a security hole that looks like progress.
         let prompt = biometric_prompt("unlock your saved sign-in");
@@ -543,15 +543,15 @@ mod tests {
     }
 
     #[test]
-    fn prompt_membawa_alasan_dan_tombol_cadangannya() {
-        let p = biometric_prompt("buka sesi tersimpan").fallback("Pakai kata sandi…");
-        assert_eq!(p.reason(), "buka sesi tersimpan");
-        assert_eq!(p.fallback_title(), Some("Pakai kata sandi…"));
+    fn the_prompt_carries_its_reason_and_fallback_button() {
+        let p = biometric_prompt("open the saved session").fallback("Use password…");
+        assert_eq!(p.reason(), "open the saved session");
+        assert_eq!(p.fallback_title(), Some("Use password…"));
         assert_eq!(biometric_prompt("x").fallback_title(), None);
     }
 
     #[test]
-    fn batal_dan_gagal_bukan_hal_yang_sama() {
+    fn cancelled_and_failed_are_not_the_same_thing() {
         // Treating the two alike locks people out for changing their mind.
         assert_ne!(BiometricError::Cancelled, BiometricError::Failed);
     }

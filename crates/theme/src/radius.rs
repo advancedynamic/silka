@@ -166,19 +166,19 @@ mod tests {
     use silka_paint::Size;
 
     #[test]
-    fn skala_radius_naik_di_kedua_preset() {
+    fn radius_scale_increases_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let r = Theme::new(preset, Appearance::Light).radius;
-            let nilai: Vec<f32> = RadiusToken::ALL.iter().map(|t| r.get(*t)).collect();
+            let value: Vec<f32> = RadiusToken::ALL.iter().map(|t| r.get(*t)).collect();
             assert!(
-                nilai.windows(2).all(|w| w[0] < w[1]),
-                "{preset:?}: {nilai:?}"
+                value.windows(2).all(|w| w[0] < w[1]),
+                "{preset:?}: {value:?}"
             );
         }
     }
 
     #[test]
-    fn token_none_selalu_tajam_tanpa_bentuk() {
+    fn none_token_is_always_sharp_with_no_shape() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let r = Theme::new(preset, Appearance::Dark).radius;
             let c = r.corners(RadiusToken::None);
@@ -188,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn corners_membawa_bentuk_preset_bukan_konstanta() {
+    fn corners_carry_the_preset_shape_not_a_constant() {
         let cup = Theme::cupertino(Appearance::Light).radius;
         let tw = Theme::tailwind(Appearance::Light).radius;
         for token in [
@@ -212,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn radius_full_dibatasi_saat_digambar() {
+    fn radius_full_is_clamped_when_drawn() {
         let r = Theme::tailwind(Appearance::Light).radius;
         let c = r
             .corners(RadiusToken::Full)
@@ -221,11 +221,11 @@ mod tests {
     }
 
     #[test]
-    fn nama_token_unik() {
-        let mut nama: Vec<&str> = RadiusToken::ALL.iter().map(|t| t.name()).collect();
-        nama.sort_unstable();
-        let sebelum = nama.len();
-        nama.dedup();
-        assert_eq!(nama.len(), sebelum);
+    fn token_names_are_unique() {
+        let mut name: Vec<&str> = RadiusToken::ALL.iter().map(|t| t.name()).collect();
+        name.sort_unstable();
+        let before = name.len();
+        name.dedup();
+        assert_eq!(name.len(), before);
     }
 }

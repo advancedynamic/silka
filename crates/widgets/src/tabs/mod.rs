@@ -12,13 +12,13 @@
 //! use silka_widgets::tabs::{tab, tabs, TabsVariant};
 //!
 //! # let rt = Runtime::new();
-//! let terpilih = rt.signal(0usize);
+//! let selected = rt.signal(0usize);
 //!
-//! let _ = tabs([tab("Umum"), tab("Tampilan"), tab("Lanjutan").disabled(true)])
+//! let _ = tabs([tab("General"), tab("Appearance"), tab("Advanced").disabled(true)])
 //!     .variant(TabsVariant::Segmented)
-//!     .selected(terpilih.get())
-//!     .label("Pengaturan")
-//!     .on_select(move |i| terpilih.set(i));
+//!     .selected(selected.get())
+//!     .label("Settings")
+//!     .on_select(move |i| selected.set(i));
 //! ```
 //!
 //! ## Controlled component
@@ -371,10 +371,10 @@ impl Tabs {
 impl From<Tabs> for View {
     fn from(t: Tabs) -> View {
         let style = t.resolved_style();
-        let aktif = t.active_index();
+        let active = t.active_index();
         let props = TabListProps {
             style,
-            selected: aktif,
+            selected: active,
             label: t.label.clone(),
             on_select: t.on_select.clone(),
             enabled: t.items.iter().map(|i| !i.disabled).collect(),
@@ -383,7 +383,7 @@ impl From<Tabs> for View {
 
         let mut builder = Builder::new(props);
         for (i, item) in t.items.iter().enumerate() {
-            builder = builder.child(tab_view(&t, &style, i, item, i == aktif));
+            builder = builder.child(tab_view(&t, &style, i, item, i == active));
         }
         if let Some(key) = t.key {
             builder = builder.key(key);
@@ -394,7 +394,7 @@ impl From<Tabs> for View {
 
 /// Assemble one tab into a view: highlight + label, both driven by tokens.
 fn tab_view(t: &Tabs, style: &TabsStyle, index: usize, item: &Tab, selected: bool) -> View {
-    let warna = if item.disabled {
+    let color = if item.disabled {
         style.disabled_label
     } else if selected {
         style.selected_label
@@ -415,14 +415,14 @@ fn tab_view(t: &Tabs, style: &TabsStyle, index: usize, item: &Tab, selected: boo
     // The label sits in a flex container that centers it — no arithmetic here
     // (§3.4). Its role is `Container` so a screen reader does not announce the
     // tab's name twice: once from the tab node, once from its text.
-    let isi = row([text_in(&t.fonts, &item.label)
+    let content = row([text_in(&t.fonts, &item.label)
         .size(style.label_size)
         .weight(if selected {
             FontWeight::SEMIBOLD
         } else {
             FontWeight::MEDIUM
         })
-        .color(warna)
+        .color(color)
         .single_line()
         .role(AccessRole::Container)])
     .main(MainAlign::Center)
@@ -451,7 +451,7 @@ fn tab_view(t: &Tabs, style: &TabsStyle, index: usize, item: &Tab, selected: boo
         on_press,
         spring: t.spring,
     })
-    .child(isi);
+    .child(content);
     if let Some(key) = item.key.clone() {
         b = b.key(key);
     }
@@ -464,7 +464,7 @@ fn tab_view(t: &Tabs, style: &TabsStyle, index: usize, item: &Tab, selected: boo
 
 /// Every `tabs` node in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if let Some(node) = tree.render(id) {
             if node.downcast_ref::<TabListBox>().is_some()
                 || node.downcast_ref::<TabBox>().is_some()
@@ -472,12 +472,12 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
                 out.push(id);
             }
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -519,18 +519,18 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in nodes(tree) {
-        let (berubah, bergerak) = if let Some(l) = tree.node_mut_ref::<TabListBox>(id) {
+        let (changed, moving) = if let Some(l) = tree.node_mut_ref::<TabListBox>(id) {
             (l.advance(tick), l.is_animating())
         } else if let Some(t) = tree.node_mut_ref::<TabBox>(id) {
             (t.advance(tick), t.is_animating())
         } else {
             continue;
         };
-        if berubah {
+        if changed {
             tree.mark_needs_paint(id);
             dirty |= Dirty::PAINT;
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }

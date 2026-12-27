@@ -9,28 +9,28 @@ use crate::scheduler::{Dirty, FrameScheduler};
 
 /// Records how many times `on_wake` fired, along with the last reason.
 #[derive(Clone, Default)]
-struct Bangun {
-    jumlah: Rc<Cell<u32>>,
-    terakhir: Rc<Cell<Dirty>>,
+struct Build {
+    count: Rc<Cell<u32>>,
+    last: Rc<Cell<Dirty>>,
 }
 
-impl Bangun {
-    fn pasang(rt: &Runtime) -> Self {
-        let b = Bangun::default();
+impl Build {
+    fn install(rt: &Runtime) -> Self {
+        let b = Build::default();
         let c = b.clone();
         rt.on_wake(move |d| {
-            c.jumlah.set(c.jumlah.get() + 1);
-            c.terakhir.set(d);
+            c.count.set(c.count.get() + 1);
+            c.last.set(d);
         });
         b
     }
 
-    fn jumlah(&self) -> u32 {
-        self.jumlah.get()
+    fn count(&self) -> u32 {
+        self.count.get()
     }
 }
 
-fn hitung() -> Rc<Cell<u32>> {
+fn count_up() -> Rc<Cell<u32>> {
     Rc::new(Cell::new(0))
 }
 
@@ -39,13 +39,13 @@ fn hitung() -> Rc<Cell<u32>> {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn use_signal_membuat_state_sekali_dan_bertahan_lintas_rebuild() {
+fn use_signal_creates_state_once_and_survives_rebuilds() {
     let rt = Runtime::new();
-    let init = hitung();
-    let terlihat: Rc<RefCell<Vec<i32>>> = Rc::new(RefCell::new(Vec::new()));
+    let init = count_up();
+    let visible: Rc<RefCell<Vec<i32>>> = Rc::new(RefCell::new(Vec::new()));
 
     let i = init.clone();
-    let t = terlihat.clone();
+    let t = visible.clone();
     let body = move || {
         let s = use_signal(|| {
             i.set(i.get() + 1);
@@ -59,18 +59,18 @@ fn use_signal_membuat_state_sekali_dan_bertahan_lintas_rebuild() {
     a.set(42);
     let b = rt.build_root(body);
 
-    assert_eq!(a, b, "hook yang sama harus mengembalikan signal yang sama");
-    assert_eq!(init.get(), 1, "init hanya berjalan pada build pertama");
-    assert_eq!(*terlihat.borrow(), vec![10, 42], "state bertahan");
+    assert_eq!(a, b, "the same hook must return the same signal");
+    assert_eq!(init.get(), 1, "init runs only on the first build");
+    assert_eq!(*visible.borrow(), vec![10, 42], "the state survives");
     assert_eq!(rt.hook_count(rt.root()), 1);
 }
 
 #[test]
 #[should_panic(expected = "the number of use_signal calls changed")]
-fn hook_kondisional_ditolak() {
+fn conditional_hook_is_rejected() {
     let rt = Runtime::new();
-    let dua = Rc::new(Cell::new(true));
-    let d = dua.clone();
+    let two = Rc::new(Cell::new(true));
+    let d = two.clone();
     let body = move || {
         use_signal(|| 1i32);
         if d.get() {
@@ -78,16 +78,16 @@ fn hook_kondisional_ditolak() {
         }
     };
     rt.build_root(&body);
-    dua.set(false);
+    two.set(false);
     rt.build_root(body);
 }
 
 #[test]
 #[should_panic(expected = "the order of use_signal calls changed")]
-fn hook_yang_berganti_tipe_ditolak() {
+fn a_hook_that_changes_type_is_rejected() {
     let rt = Runtime::new();
-    let pertama = Rc::new(Cell::new(true));
-    let p = pertama.clone();
+    let first = Rc::new(Cell::new(true));
+    let p = first.clone();
     let body = move || {
         if p.get() {
             use_signal(|| 1i32);
@@ -96,24 +96,24 @@ fn hook_yang_berganti_tipe_ditolak() {
         }
     };
     rt.build_root(&body);
-    pertama.set(false);
+    first.set(false);
     rt.build_root(body);
 }
 
 #[test]
 #[should_panic(expected = "use_signal may only be called while a component is being built")]
-fn use_signal_di_luar_build_ditolak() {
+fn use_signal_outside_a_build_is_rejected() {
     let _rt = Runtime::new();
     use_signal(|| 0i32);
 }
 
 #[test]
-fn current_scope_hanya_terisi_saat_membangun() {
+fn current_scope_is_set_only_while_building() {
     let rt = Runtime::new();
     assert_eq!(current_scope(), None);
     rt.build_root(|| {
         assert_eq!(current_scope(), Some(rt.root()));
-        scope("anak", || {
+        scope("child", || {
             assert_ne!(current_scope(), Some(rt.root()));
         });
         assert_eq!(current_scope(), Some(rt.root()));
@@ -126,7 +126,7 @@ fn current_scope_hanya_terisi_saat_membangun() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn membaca_saat_build_berlangganan() {
+fn reading_during_a_build_subscribes() {
     let rt = Runtime::new();
     let s = rt.signal(0i32);
     assert_eq!(rt.subscriber_count(s.id()), 0);
@@ -139,7 +139,7 @@ fn membaca_saat_build_berlangganan() {
 }
 
 #[test]
-fn membaca_di_luar_build_tidak_berlangganan() {
+fn reading_outside_a_build_does_not_subscribe() {
     let rt = Runtime::new();
     let s = rt.signal(0i32);
     assert_eq!(s.get(), 0);
@@ -147,12 +147,12 @@ fn membaca_di_luar_build_tidak_berlangganan() {
     assert_eq!(
         rt.subscriber_count(s.id()),
         0,
-        "event handler tidak boleh jadi pembaca"
+        "an event handler must not become a reader"
     );
 }
 
 #[test]
-fn peek_tidak_pernah_berlangganan() {
+fn peek_never_subscribes() {
     let rt = Runtime::new();
     let s = rt.signal(1i32);
     rt.build_root(|| {
@@ -163,23 +163,23 @@ fn peek_tidak_pernah_berlangganan() {
 }
 
 #[test]
-fn untracked_membatalkan_pelacakan() {
+fn untracked_cancels_tracking() {
     let rt = Runtime::new();
-    let dilacak = rt.signal(1i32);
-    let diam = rt.signal(2i32);
+    let tracked = rt.signal(1i32);
+    let idle = rt.signal(2i32);
     rt.build_root(|| {
-        let _ = dilacak.get();
+        let _ = tracked.get();
         untracked(|| {
-            let _ = diam.get();
+            let _ = idle.get();
         });
     });
-    assert_eq!(rt.subscriber_count(dilacak.id()), 1);
-    assert_eq!(rt.subscriber_count(diam.id()), 0);
+    assert_eq!(rt.subscriber_count(tracked.id()), 1);
+    assert_eq!(rt.subscriber_count(idle.id()), 0);
     assert_eq!(rt.dependency_count(rt.root()), 1);
 }
 
 #[test]
-fn langganan_tidak_ganda_walau_dibaca_berkali_kali() {
+fn subscriptions_are_not_duplicated_by_repeated_reads() {
     let rt = Runtime::new();
     let s = rt.signal(0i32);
     rt.build_root(|| {
@@ -192,12 +192,12 @@ fn langganan_tidak_ganda_walau_dibaca_berkali_kali() {
 }
 
 #[test]
-fn langganan_basi_dilepas_saat_rebuild() {
+fn stale_subscriptions_are_released_on_rebuild() {
     let rt = Runtime::new();
     let a = rt.signal(1i32);
     let b = rt.signal(2i32);
-    let baca_a = Rc::new(Cell::new(true));
-    let f = baca_a.clone();
+    let read_a = Rc::new(Cell::new(true));
+    let f = read_a.clone();
     let body = move || {
         if f.get() {
             let _ = a.get();
@@ -210,12 +210,12 @@ fn langganan_basi_dilepas_saat_rebuild() {
     assert_eq!(rt.subscriber_count(a.id()), 1);
     assert_eq!(rt.subscriber_count(b.id()), 0);
 
-    baca_a.set(false);
+    read_a.set(false);
     rt.build_root(body);
     assert_eq!(
         rt.subscriber_count(a.id()),
         0,
-        "komponen yang berhenti membaca harus berhenti dibangunkan"
+        "a component that stops reading must stop being woken"
     );
     assert_eq!(rt.subscriber_count(b.id()), 1);
 
@@ -226,7 +226,7 @@ fn langganan_basi_dilepas_saat_rebuild() {
 }
 
 #[test]
-fn dua_runtime_di_satu_thread_tidak_saling_mengotori() {
+fn two_runtimes_on_one_thread_do_not_contaminate_each_other() {
     let a = Runtime::new();
     let b = Runtime::new();
     let sa = a.signal(1i32);
@@ -240,7 +240,7 @@ fn dua_runtime_di_satu_thread_tidak_saling_mengotori() {
     assert_eq!(
         a.subscriber_count(sa.id()),
         0,
-        "langganan lintas-runtime tidak dicatat"
+        "a cross-runtime subscription is not recorded"
     );
     assert_eq!(b.subscriber_count(sb.id()), 1);
     assert_eq!(sa.peek(), 1);
@@ -252,21 +252,21 @@ fn dua_runtime_di_satu_thread_tidak_saling_mengotori() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn signal_tanpa_pembaca_tidak_membangunkan_renderer() {
+fn a_signal_without_readers_does_not_wake_the_renderer() {
     let rt = Runtime::new();
-    let bangun = Bangun::pasang(&rt);
+    let build = Build::install(&rt);
     let s = rt.signal(0i32);
     s.set(1);
     s.set(2);
-    assert_eq!(bangun.jumlah(), 0, "render hanya saat benar-benar dirty");
+    assert_eq!(build.count(), 0, "render only when really dirty");
     assert_eq!(rt.dirty_len(), 0);
     assert_eq!(s.peek(), 2);
 }
 
 #[test]
-fn menulis_menandai_pembacanya_dirty_dan_membangunkan_sekali() {
+fn writing_marks_readers_dirty_and_wakes_once() {
     let rt = Runtime::new();
-    let bangun = Bangun::pasang(&rt);
+    let build = Build::install(&rt);
     let s = rt.signal(0i32);
     rt.build_root(|| {
         let _ = s.get();
@@ -274,13 +274,13 @@ fn menulis_menandai_pembacanya_dirty_dan_membangunkan_sekali() {
 
     s.set(1);
     assert!(rt.is_dirty(rt.root()));
-    assert_eq!(bangun.jumlah(), 1);
-    assert_eq!(bangun.terakhir.get(), SIGNAL_DIRTY);
-    assert_eq!(rt.dirty_len(), 1, "tidak ada entri dirty ganda");
+    assert_eq!(build.count(), 1);
+    assert_eq!(build.last.get(), SIGNAL_DIRTY);
+    assert_eq!(rt.dirty_len(), 1, "there are no duplicate dirty entries");
 }
 
 #[test]
-fn update_menandai_dirty() {
+fn update_marks_dirty() {
     let rt = Runtime::new();
     let s = rt.signal(vec![1i32, 2]);
     rt.build_root(|| {
@@ -292,17 +292,17 @@ fn update_menandai_dirty() {
 }
 
 #[test]
-fn replace_mengembalikan_nilai_lama() {
+fn replace_returns_the_old_value() {
     let rt = Runtime::new();
-    let s = rt.signal(String::from("lama"));
-    assert_eq!(s.replace("baru".into()), "lama");
-    assert_eq!(s.peek(), "baru");
+    let s = rt.signal(String::from("old"));
+    assert_eq!(s.replace("new".into()), "old");
+    assert_eq!(s.peek(), "new");
 }
 
 #[test]
-fn set_if_changed_diam_saat_nilainya_sama() {
+fn set_if_changed_is_silent_when_the_value_is_equal() {
     let rt = Runtime::new();
-    let bangun = Bangun::pasang(&rt);
+    let build = Build::install(&rt);
     let s = rt.signal(7i32);
     rt.build_root(|| {
         let _ = s.get();
@@ -310,11 +310,11 @@ fn set_if_changed_diam_saat_nilainya_sama() {
 
     assert!(!s.set_if_changed(7));
     assert!(!rt.is_dirty(rt.root()));
-    assert_eq!(bangun.jumlah(), 0);
+    assert_eq!(build.count(), 0);
 
     assert!(s.set_if_changed(8));
     assert!(rt.is_dirty(rt.root()));
-    assert_eq!(bangun.jumlah(), 1);
+    assert_eq!(build.count(), 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -322,59 +322,63 @@ fn set_if_changed_diam_saat_nilainya_sama() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn batch_membangunkan_renderer_sekali_untuk_banyak_tulisan() {
-    let p = pohon();
-    let bangun = Bangun::pasang(&p.rt);
+fn batch_wakes_the_renderer_once_for_many_writes() {
+    let p = tree();
+    let build = Build::install(&p.rt);
 
     p.rt.batch(|| {
-        p.s_kiri.set(1);
-        p.s_kanan.set(2);
-        p.s_bawah.set(3);
-        assert_eq!(p.s_kiri.peek(), 1, "nilai berubah seketika, bukan di akhir");
-        assert!(p.rt.is_dirty(p.kiri), "dirty juga ditandai seketika");
-        assert_eq!(bangun.jumlah(), 0, "yang ditunda hanya pemberitahuannya");
+        p.s_left.set(1);
+        p.s_right.set(2);
+        p.s_bottom.set(3);
+        assert_eq!(
+            p.s_left.peek(),
+            1,
+            "the value changes immediately, not at the end"
+        );
+        assert!(p.rt.is_dirty(p.left), "dirty is also marked immediately");
+        assert_eq!(build.count(), 0, "only the notification is deferred");
     });
 
-    assert_eq!(bangun.jumlah(), 1, "tiga komponen dirty, satu kali bangun");
-    assert_eq!(p.rt.drain_dirty(), vec![p.kiri, p.kanan]);
+    assert_eq!(build.count(), 1, "three dirty components, one wake");
+    assert_eq!(p.rt.drain_dirty(), vec![p.left, p.right]);
 }
 
 #[test]
-fn tanpa_batch_setiap_komponen_baru_membangunkan() {
-    let p = pohon();
-    let bangun = Bangun::pasang(&p.rt);
-    p.s_kiri.set(1);
-    p.s_kanan.set(2);
-    p.s_bawah.set(3);
-    assert_eq!(bangun.jumlah(), 3);
+fn without_batch_every_new_component_wakes() {
+    let p = tree();
+    let build = Build::install(&p.rt);
+    p.s_left.set(1);
+    p.s_right.set(2);
+    p.s_bottom.set(3);
+    assert_eq!(build.count(), 3);
 }
 
 #[test]
-fn menandai_scope_yang_sudah_dirty_tidak_memoke_platform_lagi() {
-    let p = pohon();
-    let bangun = Bangun::pasang(&p.rt);
-    p.s_kanan.set(1);
-    p.s_kanan.set(2);
+fn marking_an_already_dirty_scope_does_not_poke_the_platform_again() {
+    let p = tree();
+    let build = Build::install(&p.rt);
+    p.s_right.set(1);
+    p.s_right.set(2);
     assert_eq!(
-        bangun.jumlah(),
+        build.count(),
         1,
-        "frame sudah dijadwalkan — tidak perlu dipoke dua kali"
+        "a frame is already scheduled — no need to poke twice"
     );
     assert_eq!(p.rt.dirty_len(), 1);
 
     p.rt.drain_dirty();
-    p.s_kanan.set(3);
+    p.s_right.set(3);
     assert_eq!(
-        bangun.jumlah(),
+        build.count(),
         2,
-        "setelah antrean dilayani, tulisan baru menjadwalkan lagi"
+        "once the queue is served, a new write schedules again"
     );
 }
 
 #[test]
-fn batch_bersarang_flush_hanya_di_batch_terluar() {
+fn nested_batches_flush_only_at_the_outermost() {
     let rt = Runtime::new();
-    let bangun = Bangun::pasang(&rt);
+    let build = Build::install(&rt);
     let s = rt.signal(0i32);
     rt.build_root(|| {
         let _ = s.get();
@@ -386,24 +390,24 @@ fn batch_bersarang_flush_hanya_di_batch_terluar() {
         rt.batch(|| {
             s.set(2);
         });
-        assert_eq!(bangun.jumlah(), 0, "batch dalam tidak boleh flush");
+        assert_eq!(build.count(), 0, "the inner batch must not flush");
     });
     assert!(!rt.is_batching());
-    assert_eq!(bangun.jumlah(), 1);
+    assert_eq!(build.count(), 1);
 }
 
 #[test]
-fn batch_tanpa_perubahan_tidak_membangunkan() {
+fn a_batch_without_changes_does_not_wake() {
     let rt = Runtime::new();
-    let bangun = Bangun::pasang(&rt);
+    let build = Build::install(&rt);
     rt.batch(|| {});
-    assert_eq!(bangun.jumlah(), 0);
+    assert_eq!(build.count(), 0);
 }
 
 #[test]
-fn batch_mengembalikan_nilai_dan_tetap_flush_saat_panik() {
+fn batch_returns_its_value_and_still_flushes_on_panic() {
     let rt = Runtime::new();
-    let bangun = Bangun::pasang(&rt);
+    let build = Build::install(&rt);
     let s = rt.signal(0i32);
     rt.build_root(|| {
         let _ = s.get();
@@ -411,18 +415,18 @@ fn batch_mengembalikan_nilai_dan_tetap_flush_saat_panik() {
 
     assert_eq!(rt.batch(|| 5), 5);
 
-    let hasil = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         rt.batch(|| {
             s.set(1);
             panic!("boom");
         })
     }));
-    assert!(hasil.is_err());
-    assert!(!rt.is_batching(), "kedalaman batch harus pulih");
+    assert!(result.is_err());
+    assert!(!rt.is_batching(), "the batch depth must be restored");
     assert_eq!(
-        bangun.jumlah(),
+        build.count(),
         1,
-        "dirty yang sudah tercatat tetap dibayar"
+        "dirty marks already recorded are still paid"
     );
 }
 
@@ -430,190 +434,190 @@ fn batch_mengembalikan_nilai_dan_tetap_flush_saat_panik() {
 // Dirty queue & per-component rebuild
 // ---------------------------------------------------------------------------
 
-/// Test tree: root → (`kiri` → `kiri.bawah`), `kanan`.
-struct Pohon {
+/// Test tree: root → (`left` → `left.bottom`), `right`.
+struct Tree {
     rt: Runtime,
-    kiri: ScopeId,
-    bawah: ScopeId,
-    kanan: ScopeId,
+    left: ScopeId,
+    bottom: ScopeId,
+    right: ScopeId,
     s_root: Signal<i32>,
-    s_kiri: Signal<i32>,
-    s_bawah: Signal<i32>,
-    s_kanan: Signal<i32>,
+    s_left: Signal<i32>,
+    s_bottom: Signal<i32>,
+    s_right: Signal<i32>,
 }
 
-fn pohon() -> Pohon {
+fn tree() -> Tree {
     let rt = Runtime::new();
     let s_root = rt.signal(0i32);
-    let s_kiri = rt.signal(0i32);
-    let s_bawah = rt.signal(0i32);
-    let s_kanan = rt.signal(0i32);
+    let s_left = rt.signal(0i32);
+    let s_bottom = rt.signal(0i32);
+    let s_right = rt.signal(0i32);
     rt.build_root(|| {
         let _ = s_root.get();
-        scope("kiri", || {
-            let _ = s_kiri.get();
-            scope("bawah", || {
-                let _ = s_bawah.get();
+        scope("left", || {
+            let _ = s_left.get();
+            scope("bottom", || {
+                let _ = s_bottom.get();
             });
         });
-        scope("kanan", || {
-            let _ = s_kanan.get();
+        scope("right", || {
+            let _ = s_right.get();
         });
     });
-    let anak = rt.children(rt.root());
-    let kiri = anak[0];
-    let kanan = anak[1];
-    let bawah = rt.children(kiri)[0];
-    Pohon {
+    let child = rt.children(rt.root());
+    let left = child[0];
+    let right = child[1];
+    let bottom = rt.children(left)[0];
+    Tree {
         rt,
-        kiri,
-        bawah,
-        kanan,
+        left,
+        bottom,
+        right,
         s_root,
-        s_kiri,
-        s_bawah,
-        s_kanan,
+        s_left,
+        s_bottom,
+        s_right,
     }
 }
 
 #[test]
-fn kedalaman_dan_induk_mengikuti_bentuk_pohon() {
-    let p = pohon();
+fn depth_and_parent_follow_the_tree_shape() {
+    let p = tree();
     assert_eq!(p.rt.depth(p.rt.root()), Some(0));
-    assert_eq!(p.rt.depth(p.kiri), Some(1));
-    assert_eq!(p.rt.depth(p.bawah), Some(2));
-    assert_eq!(p.rt.parent(p.bawah), Some(p.kiri));
+    assert_eq!(p.rt.depth(p.left), Some(1));
+    assert_eq!(p.rt.depth(p.bottom), Some(2));
+    assert_eq!(p.rt.parent(p.bottom), Some(p.left));
     assert_eq!(p.rt.parent(p.rt.root()), None);
-    assert_eq!(p.rt.key(p.kanan), Some(Key::text("kanan")));
+    assert_eq!(p.rt.key(p.right), Some(Key::text("right")));
     assert_eq!(p.rt.key(p.rt.root()), Some(Key::Root));
     assert_eq!(p.rt.live_scopes(), 4);
 }
 
 #[test]
-fn drain_dirty_mengurutkan_dari_akar_ke_daun() {
-    let p = pohon();
+fn drain_dirty_sorts_from_root_to_leaf() {
+    let p = tree();
     p.rt.batch(|| {
-        p.s_bawah.set(1);
-        p.s_kanan.set(1);
+        p.s_bottom.set(1);
+        p.s_right.set(1);
     });
-    assert_eq!(p.rt.drain_dirty(), vec![p.kanan, p.bawah]);
+    assert_eq!(p.rt.drain_dirty(), vec![p.right, p.bottom]);
 }
 
 #[test]
-fn drain_dirty_memangkas_keturunan_dari_scope_yang_juga_dirty() {
-    let p = pohon();
+fn drain_dirty_prunes_descendants_of_a_scope_that_is_also_dirty() {
+    let p = tree();
     p.rt.batch(|| {
-        p.s_bawah.set(1);
-        p.s_kiri.set(1);
-        p.s_kanan.set(1);
+        p.s_bottom.set(1);
+        p.s_left.set(1);
+        p.s_right.set(1);
     });
-    let antre = p.rt.drain_dirty();
+    let queued = p.rt.drain_dirty();
     assert_eq!(
-        antre,
-        vec![p.kiri, p.kanan],
-        "membangun ulang `kiri` sudah membangun ulang `bawah`"
+        queued,
+        vec![p.left, p.right],
+        "rebuilding `left` has already rebuilt `bottom`"
     );
-    assert!(!p.rt.is_dirty(p.bawah), "tanda yang dipangkas ikut bersih");
+    assert!(!p.rt.is_dirty(p.bottom), "the pruned mark is cleared too");
 }
 
 #[test]
-fn dirty_di_akar_menelan_seluruh_pohon() {
-    let p = pohon();
+fn a_dirty_root_swallows_the_whole_tree() {
+    let p = tree();
     p.rt.batch(|| {
         p.s_root.set(1);
-        p.s_kiri.set(1);
-        p.s_bawah.set(1);
-        p.s_kanan.set(1);
+        p.s_left.set(1);
+        p.s_bottom.set(1);
+        p.s_right.set(1);
     });
     assert_eq!(p.rt.drain_dirty(), vec![p.rt.root()]);
 }
 
 #[test]
-fn drain_dirty_membersihkan_antrean() {
-    let p = pohon();
-    p.s_kanan.set(1);
-    assert_eq!(p.rt.drain_dirty(), vec![p.kanan]);
+fn drain_dirty_clears_the_queue() {
+    let p = tree();
+    p.s_right.set(1);
+    assert_eq!(p.rt.drain_dirty(), vec![p.right]);
     assert!(p.rt.drain_dirty().is_empty());
-    assert!(!p.rt.is_dirty(p.kanan));
+    assert!(!p.rt.is_dirty(p.right));
 
     // Once drained, the next write is still recorded.
-    p.s_kanan.set(2);
-    assert_eq!(p.rt.drain_dirty(), vec![p.kanan]);
+    p.s_right.set(2);
+    assert_eq!(p.rt.drain_dirty(), vec![p.right]);
 }
 
 #[test]
-fn drain_dirty_melewatkan_scope_yang_sudah_mati() {
-    let p = pohon();
-    p.s_kanan.set(1);
-    // `kanan` disappears from the tree before it can be serviced.
+fn drain_dirty_skips_dead_scopes() {
+    let p = tree();
+    p.s_right.set(1);
+    // `right` disappears from the tree before it can be serviced.
     let s_root = p.s_root;
-    let s_kiri = p.s_kiri;
-    let s_bawah = p.s_bawah;
+    let s_left = p.s_left;
+    let s_bottom = p.s_bottom;
     p.rt.build_root(|| {
         let _ = s_root.get();
-        scope("kiri", || {
-            let _ = s_kiri.get();
-            scope("bawah", || {
-                let _ = s_bawah.get();
+        scope("left", || {
+            let _ = s_left.get();
+            scope("bottom", || {
+                let _ = s_bottom.get();
             });
         });
     });
-    assert!(!p.rt.is_scope_alive(p.kanan));
+    assert!(!p.rt.is_scope_alive(p.right));
     assert!(p.rt.drain_dirty().is_empty());
 }
 
 #[test]
-fn rebuild_per_komponen_tidak_menyentuh_saudaranya() {
+fn a_per_component_rebuild_does_not_touch_its_siblings() {
     let rt = Runtime::new();
-    let kiri_signal = rt.signal(0i32);
-    let n_kiri = hitung();
-    let n_kanan = hitung();
+    let left_signal = rt.signal(0i32);
+    let n_left = count_up();
+    let n_right = count_up();
 
-    let nk = n_kiri.clone();
-    let nn = n_kanan.clone();
-    let bangun_kiri = move || {
+    let nk = n_left.clone();
+    let nn = n_right.clone();
+    let build_left = move || {
         nk.set(nk.get() + 1);
-        let _ = kiri_signal.get();
+        let _ = left_signal.get();
     };
-    let bangun_kanan = move || {
+    let build_right = move || {
         nn.set(nn.get() + 1);
     };
 
     rt.build_root(|| {
-        scope("kiri", &bangun_kiri);
-        scope("kanan", bangun_kanan);
+        scope("left", &build_left);
+        scope("right", build_right);
     });
-    assert_eq!((n_kiri.get(), n_kanan.get()), (1, 1));
+    assert_eq!((n_left.get(), n_right.get()), (1, 1));
 
-    kiri_signal.set(1);
-    let antre = rt.drain_dirty();
-    assert_eq!(antre.len(), 1);
-    for id in antre {
-        rt.rebuild(id, &bangun_kiri).expect("scope hidup");
+    left_signal.set(1);
+    let queued = rt.drain_dirty();
+    assert_eq!(queued.len(), 1);
+    for id in queued {
+        rt.rebuild(id, &build_left).expect("the scope is alive");
     }
     assert_eq!(
-        (n_kiri.get(), n_kanan.get()),
+        (n_left.get(), n_right.get()),
         (2, 1),
-        "hanya komponen pembaca yang dibangun ulang"
+        "only the reading component is rebuilt"
     );
 }
 
 #[test]
-fn rebuild_scope_mati_mengembalikan_none() {
-    let p = pohon();
+fn rebuilding_a_dead_scope_returns_none() {
+    let p = tree();
     let s_root = p.s_root;
     p.rt.build_root(|| {
         let _ = s_root.get();
     });
-    assert!(!p.rt.is_scope_alive(p.kiri));
-    assert_eq!(p.rt.rebuild(p.kiri, || 1), None);
+    assert!(!p.rt.is_scope_alive(p.left));
+    assert_eq!(p.rt.rebuild(p.left, || 1), None);
 }
 
 // ---------------------------------------------------------------------------
 // Scope identity & dynamic lists
 // ---------------------------------------------------------------------------
 
-fn bangun_list(rt: &Runtime, item: &[i64]) -> Vec<Signal<i64>> {
+fn build_list(rt: &Runtime, item: &[i64]) -> Vec<Signal<i64>> {
     rt.build_root(|| {
         list(
             item.iter().copied(),
@@ -624,43 +628,46 @@ fn bangun_list(rt: &Runtime, item: &[i64]) -> Vec<Signal<i64>> {
 }
 
 #[test]
-fn anak_dikenali_dari_kunci_bukan_posisi() {
+fn children_are_recognised_by_key_not_position() {
     let rt = Runtime::new();
-    let a = bangun_list(&rt, &[1, 2, 3]);
-    let awal = rt.children(rt.root());
+    let a = build_list(&rt, &[1, 2, 3]);
+    let initial = rt.children(rt.root());
     a[1].set(999);
 
     // Insert a new item at the front: existing identities must not shift.
-    let b = bangun_list(&rt, &[0, 1, 2, 3]);
-    let sesudah = rt.children(rt.root());
-    assert_eq!(&sesudah[1..], &awal[..], "scope lama dipakai ulang");
-    assert_eq!(b[2].peek(), 999, "state ikut kuncinya, bukan posisinya");
-    assert_eq!(b[0].peek(), 0, "item baru dapat state segar");
+    let b = build_list(&rt, &[0, 1, 2, 3]);
+    let after = rt.children(rt.root());
+    assert_eq!(&after[1..], &initial[..], "the old scope is reused");
+    assert_eq!(b[2].peek(), 999, "state follows its key, not its position");
+    assert_eq!(b[0].peek(), 0, "a new item gets fresh state");
     assert_eq!(rt.live_scopes(), 5);
 }
 
 #[test]
-fn menukar_urutan_memindahkan_scope_bukan_state() {
+fn swapping_the_order_moves_scopes_not_state() {
     let rt = Runtime::new();
-    let awal_signal = bangun_list(&rt, &[1, 2, 3]);
-    awal_signal[0].set(111);
-    let awal = rt.children(rt.root());
+    let initial_signal = build_list(&rt, &[1, 2, 3]);
+    initial_signal[0].set(111);
+    let initial = rt.children(rt.root());
 
-    let balik = bangun_list(&rt, &[3, 2, 1]);
-    assert_eq!(rt.children(rt.root()), vec![awal[2], awal[1], awal[0]]);
-    assert_eq!(balik[2].peek(), 111);
-    assert_eq!(awal_signal[0], balik[2], "signal-nya benar-benar sama");
+    let back = build_list(&rt, &[3, 2, 1]);
+    assert_eq!(
+        rt.children(rt.root()),
+        vec![initial[2], initial[1], initial[0]]
+    );
+    assert_eq!(back[2].peek(), 111);
+    assert_eq!(initial_signal[0], back[2], "it really is the same signal");
     assert_eq!(rt.live_scopes(), 4);
 }
 
 #[test]
-fn anak_yang_hilang_dibuang_beserta_state_dan_langganannya() {
+fn a_missing_child_is_dropped_with_its_state_and_subscriptions() {
     let rt = Runtime::new();
-    let bersama = rt.signal(0i32);
-    let simpan: Rc<RefCell<Vec<Signal<i64>>>> = Rc::new(RefCell::new(Vec::new()));
+    let shared = rt.signal(0i32);
+    let save: Rc<RefCell<Vec<Signal<i64>>>> = Rc::new(RefCell::new(Vec::new()));
 
-    let s = simpan.clone();
-    let bangun = |item: &[i64]| {
+    let s = save.clone();
+    let build = |item: &[i64]| {
         let s = s.clone();
         rt.build_root(|| {
             s.borrow_mut().clear();
@@ -669,7 +676,7 @@ fn anak_yang_hilang_dibuang_beserta_state_dan_langganannya() {
                 |id| Key::num(*id),
                 |id| {
                     let sig = use_signal(|| *id * 10);
-                    let _ = bersama.get();
+                    let _ = shared.get();
                     sig
                 },
             );
@@ -677,35 +684,39 @@ fn anak_yang_hilang_dibuang_beserta_state_dan_langganannya() {
         });
     };
 
-    bangun(&[1, 2, 3]);
-    let anak = rt.children(rt.root());
-    let sinyal_hilang = simpan.borrow()[1];
+    build(&[1, 2, 3]);
+    let child = rt.children(rt.root());
+    let missing_signal = save.borrow()[1];
     assert_eq!(rt.live_scopes(), 4);
-    assert_eq!(rt.live_signals(), 4, "1 signal runtime + 3 milik anak");
-    assert_eq!(rt.subscriber_count(bersama.id()), 3);
+    assert_eq!(
+        rt.live_signals(),
+        4,
+        "1 runtime signal + 3 owned by children"
+    );
+    assert_eq!(rt.subscriber_count(shared.id()), 3);
 
-    bangun(&[1, 3]);
-    assert!(!rt.is_scope_alive(anak[1]));
-    assert!(!rt.is_signal_alive(sinyal_hilang.id()));
+    build(&[1, 3]);
+    assert!(!rt.is_scope_alive(child[1]));
+    assert!(!rt.is_signal_alive(missing_signal.id()));
     assert_eq!(rt.live_scopes(), 3);
     assert_eq!(rt.live_signals(), 3);
     assert_eq!(
-        rt.subscriber_count(bersama.id()),
+        rt.subscriber_count(shared.id()),
         2,
-        "langganan anak yang mati harus ikut dilepas"
+        "the dead child's subscriptions must be released too"
     );
 }
 
 #[test]
-fn membuang_subtree_membuang_seluruh_keturunannya() {
+fn disposing_a_subtree_disposes_all_its_descendants() {
     let rt = Runtime::new();
-    let tampil = Rc::new(Cell::new(true));
-    let t = tampil.clone();
+    let shown = Rc::new(Cell::new(true));
+    let t = shown.clone();
     let body = move || {
         if t.get() {
-            scope("cabang", || {
+            scope("branch", || {
                 use_signal(|| 1i32);
-                scope("ranting", || {
+                scope("branch", || {
                     use_signal(|| 2i32);
                 });
             });
@@ -716,49 +727,53 @@ fn membuang_subtree_membuang_seluruh_keturunannya() {
     assert_eq!(rt.live_scopes(), 3);
     assert_eq!(rt.live_signals(), 2);
 
-    tampil.set(false);
+    shown.set(false);
     rt.build_root(body);
-    assert_eq!(rt.live_scopes(), 1, "hanya akar yang tersisa");
-    assert_eq!(rt.live_signals(), 0, "state keturunan ikut dibuang");
+    assert_eq!(rt.live_scopes(), 1, "only the root remains");
+    assert_eq!(
+        rt.live_signals(),
+        0,
+        "the descendants' state is dropped too"
+    );
 }
 
 #[test]
-fn slot_arena_dipakai_ulang_tanpa_menghidupkan_id_lama() {
+fn arena_slots_are_reused_without_reviving_old_ids() {
     let rt = Runtime::new();
-    let kunci = Rc::new(Cell::new("a"));
-    let k = kunci.clone();
+    let key = Rc::new(Cell::new("a"));
+    let k = key.clone();
     let body = move || {
         scope(k.get(), || {});
     };
 
     rt.build_root(&body);
-    let lama = rt.children(rt.root())[0];
+    let old = rt.children(rt.root())[0];
 
     // The old child is only freed at the end of the build, so "b" gets a fresh
     // slot ...
-    kunci.set("b");
+    key.set("b");
     rt.build_root(&body);
-    assert!(!rt.is_scope_alive(lama));
+    assert!(!rt.is_scope_alive(old));
 
     // ... and the now-free slot of "a" is reused by "c".
-    kunci.set("c");
+    key.set("c");
     rt.build_root(body);
-    let baru = rt.children(rt.root())[0];
+    let new = rt.children(rt.root())[0];
 
-    assert_eq!(lama.index(), baru.index(), "slot arena dipakai ulang");
+    assert_eq!(old.index(), new.index(), "the arena slot is reused");
     assert_ne!(
-        lama.generation(),
-        baru.generation(),
-        "generasi naik supaya ID lama tidak pernah cocok lagi"
+        old.generation(),
+        new.generation(),
+        "the generation rises so an old ID never matches again"
     );
-    assert!(!rt.is_scope_alive(lama));
-    assert!(rt.is_scope_alive(baru));
+    assert!(!rt.is_scope_alive(old));
+    assert!(rt.is_scope_alive(new));
     assert_eq!(rt.live_scopes(), 2);
 }
 
 #[test]
 #[should_panic(expected = "duplicate key")]
-fn kunci_ganda_di_antara_saudara_ditolak() {
+fn duplicate_keys_among_siblings_are_rejected() {
     let rt = Runtime::new();
     rt.build_root(|| {
         scope("a", || {});
@@ -767,26 +782,26 @@ fn kunci_ganda_di_antara_saudara_ditolak() {
 }
 
 #[test]
-fn kunci_yang_sama_di_induk_berbeda_tidak_bentrok() {
+fn the_same_key_under_different_parents_does_not_clash() {
     let rt = Runtime::new();
     rt.build_root(|| {
-        scope("kiri", || {
-            scope("isi", || {});
+        scope("left", || {
+            scope("content", || {});
         });
-        scope("kanan", || {
-            scope("isi", || {});
+        scope("right", || {
+            scope("content", || {});
         });
     });
     assert_eq!(rt.live_scopes(), 5);
 }
 
 #[test]
-fn kunci_teks_dan_angka_tidak_pernah_tertukar() {
+fn text_and_number_keys_are_never_confused() {
     assert_ne!(Key::from(7), Key::from("7"));
     assert_eq!(Key::from(7u32), Key::Num(7));
     assert_eq!(Key::from(String::from("x")), Key::text("x"));
     assert_eq!(Key::Num(3).to_string(), "3");
-    assert_eq!(format!("{:?}", Key::text("baris")), "Key(\"baris\")");
+    assert_eq!(format!("{:?}", Key::text("row")), "Key(\"row\")");
 }
 
 // ---------------------------------------------------------------------------
@@ -794,23 +809,23 @@ fn kunci_teks_dan_angka_tidak_pernah_tertukar() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn kepemilikan_signal_terbaca_dari_runtime() {
+fn signal_ownership_can_be_read_from_the_runtime() {
     let rt = Runtime::new();
     let global = rt.signal(0i32);
-    let lokal: Rc<Cell<Option<Signal<i32>>>> = Rc::new(Cell::new(None));
-    let l = lokal.clone();
+    let local: Rc<Cell<Option<Signal<i32>>>> = Rc::new(Cell::new(None));
+    let l = local.clone();
     rt.build_root(move || {
         scope("a", || {
             l.set(Some(use_signal(|| 1i32)));
         });
     });
-    let anak = rt.children(rt.root())[0];
-    assert_eq!(rt.signal_owner(global.id()), None, "signal milik runtime");
-    assert_eq!(rt.signal_owner(lokal.get().unwrap().id()), Some(anak));
+    let child = rt.children(rt.root())[0];
+    assert_eq!(rt.signal_owner(global.id()), None, "runtime-owned signal");
+    assert_eq!(rt.signal_owner(local.get().unwrap().id()), Some(child));
 }
 
 #[test]
-fn signal_milik_runtime_hidup_selama_runtime() {
+fn a_runtime_owned_signal_lives_as_long_as_the_runtime() {
     let rt = Runtime::new();
     let global = rt.signal(1i32);
     rt.build_root(|| {
@@ -827,24 +842,24 @@ fn signal_milik_runtime_hidup_selama_runtime() {
 
 #[test]
 #[should_panic(expected = "is already dead")]
-fn signal_yang_scope_pemiliknya_dibuang_dilaporkan_jelas() {
+fn a_signal_whose_owner_scope_was_disposed_is_reported_clearly() {
     let rt = Runtime::new();
-    let simpan: Rc<Cell<Option<Signal<i32>>>> = Rc::new(Cell::new(None));
-    let s = simpan.clone();
+    let save: Rc<Cell<Option<Signal<i32>>>> = Rc::new(Cell::new(None));
+    let s = save.clone();
     rt.build_root(|| {
         scope("a", || {
             s.set(Some(use_signal(|| 5i32)));
         });
     });
     rt.build_root(|| {});
-    let mati = simpan.get().unwrap();
-    assert!(!mati.is_alive());
-    let _ = mati.get();
+    let off = save.get().unwrap();
+    assert!(!off.is_alive());
+    let _ = off.get();
 }
 
 #[test]
 #[should_panic(expected = "recursive access")]
-fn akses_rekursif_ke_signal_yang_sama_dilaporkan_jelas() {
+fn recursive_access_to_the_same_signal_is_reported_clearly() {
     let rt = Runtime::new();
     let s = rt.signal(1i32);
     s.with(|_| {
@@ -853,21 +868,21 @@ fn akses_rekursif_ke_signal_yang_sama_dilaporkan_jelas() {
 }
 
 #[test]
-fn membaca_signal_lain_di_dalam_with_tetap_boleh() {
+fn reading_another_signal_inside_with_is_still_allowed() {
     let rt = Runtime::new();
     let a = rt.signal(1i32);
     let b = rt.signal(2i32);
-    let jumlah = a.with(|x| *x + b.peek());
-    assert_eq!(jumlah, 3);
+    let count = a.with(|x| *x + b.peek());
+    assert_eq!(count, 3);
 }
 
 #[test]
-fn signal_copy_masuk_ke_closure_event_handler() {
+fn a_copied_signal_goes_into_an_event_handler_closure() {
     let rt = Runtime::new();
     let count = rt.signal(0i32);
     rt.build_root(|| {
         // Read during the build (so it subscribes) ...
-        let _teks = format!("Nilai: {}", count.get());
+        let _text = format!("Value: {}", count.get());
     });
     // ... then used again from a 'static closure, without cloning.
     let on_press: Box<dyn Fn()> = Box::new(move || count.set(count.peek() + 1));
@@ -882,27 +897,27 @@ fn signal_copy_masuk_ke_closure_event_handler() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn signal_membangunkan_frame_scheduler_dan_diam_saat_tidak_ada_pembaca() {
+fn signals_wake_the_frame_scheduler_and_stay_quiet_without_readers() {
     let rt = Runtime::new();
     let sched = Rc::new(RefCell::new(FrameScheduler::new()));
     let s = sched.clone();
-    rt.on_wake(move |alasan| {
-        s.borrow_mut().request(alasan);
+    rt.on_wake(move |reason| {
+        s.borrow_mut().request(reason);
     });
 
-    let sunyi = rt.signal(0i32);
-    let dibaca = rt.signal(0i32);
+    let quiet = rt.signal(0i32);
+    let read_out = rt.signal(0i32);
     rt.build_root(|| {
-        let _ = dibaca.get();
+        let _ = read_out.get();
     });
 
-    sunyi.set(1);
+    quiet.set(1);
     assert!(
         sched.borrow().is_idle(),
-        "signal tanpa pembaca tidak boleh membangunkan GPU"
+        "a signal without readers must not wake the GPU"
     );
 
-    dibaca.set(1);
+    read_out.set(1);
     assert!(!sched.borrow().is_idle());
     assert!(sched
         .borrow()
@@ -920,10 +935,10 @@ fn signal_membangunkan_frame_scheduler_dan_diam_saat_tidak_ada_pembaca() {
 }
 
 #[test]
-fn debug_runtime_menyebut_isi_arena() {
+fn debugging_the_runtime_names_the_arena_contents() {
     let rt = Runtime::new();
     rt.signal(0i32);
-    let teks = format!("{rt:?}");
-    assert!(teks.contains("scopes: 1"), "{teks}");
-    assert!(teks.contains("signals: 1"), "{teks}");
+    let text = format!("{rt:?}");
+    assert!(text.contains("scopes: 1"), "{text}");
+    assert!(text.contains("signals: 1"), "{text}");
 }

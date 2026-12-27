@@ -21,31 +21,31 @@ use silka_paint::Color;
 use silka_theme::Theme;
 use silka_widgets::{color_picker, hex_string, spectrum, text};
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Color picker";
+pub const TITLE: &str = "Color picker";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "A colour grid, not a colour wheel. There are two \
+pub const CAPTION: &str = "A colour grid, not a colour wheel. There are two \
     reasons, and only one is about the framework: `silka-paint` has no gradient \
     command. The other matters more — an application on a design system does \
     not want an arbitrary colour, it wants one of its own.";
 
 /// The a11y name of the design-system grid.
-pub const NAMA_SISTEM: &str = "Label colour";
+pub const SYSTEM_NAME: &str = "Label colour";
 /// The a11y name of the generated spectrum.
-pub const NAMA_SPEKTRUM: &str = "Spectrum";
+pub const SPECTRUM_NAME: &str = "Spectrum";
 /// The a11y name of the translucent row.
-pub const NAMA_TEMBUS: &str = "Translucent highlight";
+pub const TRANSLUCENT_NAME: &str = "Translucent highlight";
 
 /// How many swatches the generated spectrum has.
-pub const LANGKAH_SPEKTRUM: usize = 24;
+pub const SPECTRUM_STEPS: usize = 24;
 /// How many columns it is laid out in.
-pub const KOLOM_SPEKTRUM: usize = 12;
+pub const SPECTRUM_COLUMNS: usize = 12;
 
 /// The names of the design-system swatches, in grid order.
-pub const NAMA_WARNA: [&str; 6] = [
+pub const COLOR_NAME: [&str; 6] = [
     "Accent",
     "Success",
     "Warning",
@@ -55,14 +55,14 @@ pub const NAMA_WARNA: [&str; 6] = [
 ];
 
 /// The summary line's prefix, so a test can read the choice without pixels.
-pub const AWALAN_PILIHAN: &str = "Selected: ";
+pub const CHOICE_PREFIX: &str = "Selected: ";
 
 /// The design system's own swatches, straight out of the active theme.
 ///
 /// This is the one thing on the page that is **not** a token by accident: it
 /// is a list of tokens on purpose, which is exactly the case the component
 /// exists for.
-pub fn warna_sistem(t: &Theme) -> Vec<Color> {
+pub fn system_color(t: &Theme) -> Vec<Color> {
     vec![
         t.color.accent,
         t.color.success,
@@ -74,7 +74,7 @@ pub fn warna_sistem(t: &Theme) -> Vec<Color> {
 }
 
 /// The translucent row: the same accent at four opacities.
-pub fn warna_tembus(t: &Theme) -> Vec<Color> {
+pub fn translucent_color(t: &Theme) -> Vec<Color> {
     [1.0f32, 0.6, 0.4, 0.2]
         .iter()
         .map(|a| t.color.accent.with_alpha(*a))
@@ -82,70 +82,70 @@ pub fn warna_tembus(t: &Theme) -> Vec<Color> {
 }
 
 /// How the choice reads on the summary line.
-pub fn ringkas(warna: Option<Color>) -> String {
-    match warna {
-        Some(c) => format!("{AWALAN_PILIHAN}{}", hex_string(c)),
-        None => format!("{AWALAN_PILIHAN}none yet"),
+pub fn summarize(color: Option<Color>) -> String {
+    match color {
+        Some(c) => format!("{CHOICE_PREFIX}{}", hex_string(c)),
+        None => format!("{CHOICE_PREFIX}none yet"),
     }
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
-    let terpilih = use_signal(|| None::<Color>);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
+    let selected = use_signal(|| None::<Color>);
 
-    kepala::halaman(
+    header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
+        TITLE,
+        CAPTION,
         [
-            kepala::spesimen(
+            header::specimen(
                 &t,
                 "The application palette, by name",
                 [
                     View::from(
-                        color_picker(terpilih.get())
-                            .key("palet")
-                            .swatches(warna_sistem(&t))
-                            .names(NAMA_WARNA)
-                            .columns(NAMA_WARNA.len())
-                            .label(NAMA_SISTEM)
-                            .on_change(move |c| terpilih.set(Some(c))),
+                        color_picker(selected.get())
+                            .key("palette")
+                            .swatches(system_color(&t))
+                            .names(COLOR_NAME)
+                            .columns(COLOR_NAME.len())
+                            .label(SYSTEM_NAME)
+                            .on_change(move |c| selected.set(Some(c))),
                     ),
-                    kepala::catatan(&t, ringkas(terpilih.get())),
-                    kepala::catatan(
+                    header::notes(&t, summarize(selected.get())),
+                    header::notes(
                         &t,
                         "The name belongs to the application: a screen reader \
                          hears \"Accent\", not six hexadecimal digits.",
                     ),
                 ],
             ),
-            kepala::spesimen(
+            header::specimen(
                 &t,
                 "Free case: generated, not drawn",
                 [
                     View::from(
-                        color_picker(terpilih.get())
-                            .key("spektrum")
-                            .swatches(spectrum(LANGKAH_SPEKTRUM))
-                            .columns(KOLOM_SPEKTRUM)
-                            .label(NAMA_SPEKTRUM)
-                            .on_change(move |c| terpilih.set(Some(c))),
+                        color_picker(selected.get())
+                            .key("spectrum")
+                            .swatches(spectrum(SPECTRUM_STEPS))
+                            .columns(SPECTRUM_COLUMNS)
+                            .label(SPECTRUM_NAME)
+                            .on_change(move |c| selected.set(Some(c))),
                     ),
-                    kepala::catatan(
+                    header::notes(
                         &t,
                         "With no name from the application, each swatch uses \
                          its own hex as its name.",
                     ),
                 ],
             ),
-            kepala::spesimen(
+            header::specimen(
                 &t,
                 "Alpha is drawn, not implied",
                 [
-                    tembus(&t, terpilih),
-                    kepala::catatan(
+                    translucent(&t, selected),
+                    header::notes(
                         &t,
                         "A colour at 40% over a dark surface reads as a dark \
                          colour. The chequerboard is what makes \"this is \
@@ -158,8 +158,8 @@ pub fn halaman(cx: &BuildCtx) -> View {
 }
 
 /// The translucent row, with its own caption.
-fn tembus(t: &Theme, terpilih: Signal<Option<Color>>) -> View {
-    let warna = warna_tembus(t);
+fn translucent(t: &Theme, selected: Signal<Option<Color>>) -> View {
+    let color = translucent_color(t);
     column([
         View::from(
             text("100% · 60% · 40% · 20%")
@@ -168,12 +168,12 @@ fn tembus(t: &Theme, terpilih: Signal<Option<Color>>) -> View {
                 .single_line(),
         ),
         View::from(
-            color_picker(terpilih.get())
-                .key("tembus")
-                .swatches(warna.clone())
-                .columns(warna.len())
-                .label(NAMA_TEMBUS)
-                .on_change(move |c| terpilih.set(Some(c))),
+            color_picker(selected.get())
+                .key("translucent")
+                .swatches(color.clone())
+                .columns(color.len())
+                .label(TRANSLUCENT_NAME)
+                .on_change(move |c| selected.set(Some(c))),
         ),
     ])
     .spacing(t.space(2.0))
@@ -196,169 +196,166 @@ mod tests {
     const VIEWPORT: Size = Size::new(1000.0, 900.0);
     const FRAME: Duration = Duration::from_millis(16);
 
-    struct Uji {
+    struct Test {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Uji {
-        fn baru(theme: Theme) -> Self {
-            let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
-            let mut uji = Self {
+    impl Test {
+        fn new(theme: Theme) -> Self {
+            let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
+            let mut test = Self {
                 ui,
-                jam: Instant::now(),
+                clock: Instant::now(),
             };
-            uji.diam();
-            uji
+            test.idle();
+            test
         }
 
         fn frame(&mut self) {
-            self.jam += FRAME;
-            self.ui.animate_at(self.jam, crate::shell::maju);
+            self.clock += FRAME;
+            self.ui.animate_at(self.clock, crate::shell::forward);
             self.ui.frame();
         }
 
-        fn diam(&mut self) {
+        fn idle(&mut self) {
             let mut n = 0;
             while !self.ui.is_idle() {
                 self.frame();
                 n += 1;
-                assert!(n < 600, "halaman tidak pernah diam");
+                assert!(n < 600, "the page never goes idle");
             }
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.ui.access_tree();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.ui.access_tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
-        fn ada(&self, label: &str) -> bool {
+        fn exists(&self, label: &str) -> bool {
             self.ui.access_tree().find_label(label).is_some()
         }
 
-        fn klik(&mut self, titik: Point) {
+        fn click(&mut self, point: Point) {
             for e in [
-                PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-                PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+                PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+                PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                     .button(PointerButton::Primary),
-                PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+                PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                     .button(PointerButton::Primary),
             ] {
                 self.ui.dispatch(&Event::Pointer(e));
             }
-            self.diam();
+            self.idle();
         }
 
-        fn tombol(&mut self, label: &str) {
-            let p = self.kotak(label).center();
-            self.klik(p);
+        fn button(&mut self, label: &str) {
+            let p = self.bounds(label).center();
+            self.click(p);
         }
 
-        fn pilihan(&self) -> String {
-            let pohon = self.ui.access_tree();
-            pohon
-                .entries()
+        fn choice(&self) -> String {
+            let tree = self.ui.access_tree();
+            tree.entries()
                 .iter()
                 .filter_map(|e| e.node.label.clone())
-                .find(|l| l.starts_with(AWALAN_PILIHAN))
-                .unwrap_or_else(|| panic!("baris pilihan hilang:\n{}", pohon.dump()))
+                .find(|l| l.starts_with(CHOICE_PREFIX))
+                .unwrap_or_else(|| panic!("the selection row is missing:\n{}", tree.dump()))
         }
     }
 
     #[test]
-    fn ringkasan_memakai_heks_yang_bisa_dibaca_balik() {
+    fn the_summary_uses_hex_that_can_be_read_back() {
         let c = Color::hex(0x1E90FF);
-        let teks = ringkas(Some(c));
-        assert_eq!(teks, "Selected: #1E90FF");
+        let text = summarize(Some(c));
+        assert_eq!(text, "Selected: #1E90FF");
         // The two halves of a hex field really are inverses.
-        assert_eq!(parse_hex(&teks["Selected: ".len()..]), Some(c));
-        assert_eq!(ringkas(None), "Selected: none yet");
+        assert_eq!(parse_hex(&text["Selected: ".len()..]), Some(c));
+        assert_eq!(summarize(None), "Selected: none yet");
     }
 
     #[test]
-    fn petak_bernama_memakai_nama_aplikasinya_bukan_heksnya() {
-        let uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        for nama in NAMA_WARNA {
-            assert!(uji.ada(nama), "petak {nama} tidak bernama");
+    fn a_named_swatch_uses_its_app_name_not_its_hex() {
+        let test = Test::new(Theme::cupertino(Appearance::Dark));
+        for name in COLOR_NAME {
+            assert!(test.exists(name), "swatch {name} has no name");
         }
         // …and a generated swatch, which the application never named, falls
         // back to its own hex.
-        let hex = hex_string(spectrum(LANGKAH_SPEKTRUM)[0]);
+        let hex = hex_string(spectrum(SPECTRUM_STEPS)[0]);
         assert!(
-            uji.ada(&hex),
-            "petak tanpa nama tidak memakai heksnya: {hex}"
+            test.exists(&hex),
+            "an unnamed swatch does not use its hex: {hex}"
         );
     }
 
     #[test]
-    fn mengklik_petak_menulis_pilihan_halaman() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        assert!(uji.pilihan().ends_with("none yet"));
+    fn clicking_a_swatch_writes_the_page_selection() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        assert!(test.choice().ends_with("none yet"));
 
-        uji.tombol(NAMA_WARNA[1]);
+        test.button(COLOR_NAME[1]);
         let t = Theme::cupertino(Appearance::Light);
         assert_eq!(
-            uji.pilihan(),
-            format!("{AWALAN_PILIHAN}{}", hex_string(warna_sistem(&t)[1])),
-            "klik pada petak tidak sampai ke halaman"
+            test.choice(),
+            format!("{CHOICE_PREFIX}{}", hex_string(system_color(&t)[1])),
+            "the click on the swatch did not reach the page"
         );
     }
 
     #[test]
-    fn kisi_adalah_satu_perhentian_tab() {
-        let uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        let pohon = uji.ui.access_tree();
+    fn the_grid_is_one_tab_stop() {
+        let test = Test::new(Theme::cupertino(Appearance::Dark));
+        let tree = test.ui.access_tree();
         assert_eq!(
-            pohon
-                .find_label(NAMA_SISTEM)
-                .expect("kisi hilang")
+            tree.find_label(SYSTEM_NAME)
+                .expect("the grid is missing")
                 .node
                 .role,
             AccessRole::Group
         );
-        let berhenti = pohon.focus_order().count();
+        let stop = tree.focus_order().count();
         assert!(
-            berhenti <= 6,
-            "{berhenti} perhentian Tab: petaknya ikut jadi tab stop, dan \
-             menyeberangi palet butuh dua puluh tekan"
+            stop <= 6,
+            "{stop} Tab stops: the swatches have become tab stops too, and \
+             crossing the palette takes twenty presses"
         );
     }
 
     #[test]
-    fn bentuk_kisi_mengikuti_kolom_yang_diminta() {
+    fn the_grid_shape_follows_the_requested_columns() {
         // A pure function, so the layout claim is arguable without a window.
         assert_eq!(
-            grid_shape(LANGKAH_SPEKTRUM, KOLOM_SPEKTRUM),
-            (KOLOM_SPEKTRUM, 2)
+            grid_shape(SPECTRUM_STEPS, SPECTRUM_COLUMNS),
+            (SPECTRUM_COLUMNS, 2)
         );
-        assert_eq!(grid_shape(NAMA_WARNA.len(), NAMA_WARNA.len()), (6, 1));
+        assert_eq!(grid_shape(COLOR_NAME.len(), COLOR_NAME.len()), (6, 1));
     }
 
     #[test]
-    fn baris_tembus_pandang_benar_benar_tembus() {
+    fn the_translucent_row_is_really_translucent() {
         let t = Theme::cupertino(Appearance::Dark);
-        let warna = warna_tembus(&t);
-        assert!(warna[0].a >= 1.0, "yang pertama harus buram");
+        let color = translucent_color(&t);
+        assert!(color[0].a >= 1.0, "the first one must be opaque");
         assert!(
-            warna.iter().skip(1).all(|c| c.a < 1.0),
-            "tidak ada yang tembus pandang: papan caturnya tidak akan pernah \
-             tergambar"
+            color.iter().skip(1).all(|c| c.a < 1.0),
+            "nothing is translucent: the chequerboard would never \
+             be drawn"
         );
     }
 
     #[test]
-    fn halaman_terbangun_di_kedua_preset() {
+    fn the_page_builds_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let uji = Uji::baru(t);
-                assert_eq!(uji.ui.scene().clear_color(), t.color.background);
+                let test = Test::new(t);
+                assert_eq!(test.ui.scene().clear_color(), t.color.background);
                 assert!(
-                    !uji.ui.scene().is_empty(),
-                    "{preset:?}/{appearance:?}: kosong"
+                    !test.ui.scene().is_empty(),
+                    "{preset:?}/{appearance:?}: empty"
                 );
             }
         }

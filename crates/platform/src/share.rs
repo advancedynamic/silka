@@ -377,7 +377,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn url_dari_dokumen_tidak_pernah_lewat_shell() {
+    fn a_url_from_a_document_never_goes_through_a_shell() {
         // The property this whole module is arranged around.
         let helper = opener_command("https://example.com");
         assert!(!helper.program.contains("sh"));
@@ -386,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn hanya_skema_yang_boleh_dibuka() {
+    fn only_allowed_schemes_may_be_opened() {
         assert!(is_safe_url("https://example.com"));
         assert!(is_safe_url("HTTP://EXAMPLE.COM"));
         assert!(is_safe_url("mailto:ana@example.com"));
@@ -401,19 +401,19 @@ mod tests {
     }
 
     #[test]
-    fn url_dengan_karakter_kendali_ditolak() {
+    fn a_url_with_control_characters_is_rejected() {
         // A newline in a URL is an attempt to confuse whatever parses it next.
         assert!(!is_safe_url("https://example.com\nrm -rf /"));
         assert!(!is_safe_url("https://example.com\u{0}"));
     }
 
     #[test]
-    fn spasi_di_depan_bukan_url() {
+    fn a_leading_space_is_not_a_url() {
         assert!(!is_safe_url("  https://example.com"));
     }
 
     #[test]
-    fn membuka_url_terlarang_ditolak_sebelum_proses_dijalankan() {
+    fn a_forbidden_url_is_rejected_before_a_process_is_run() {
         assert_eq!(
             open_url("javascript:alert(1)"),
             Err(ShareError::UnsafeUrl("javascript:alert(1)".into()))
@@ -421,8 +421,8 @@ mod tests {
     }
 
     #[test]
-    fn berkas_yang_tidak_ada_tidak_dibuka() {
-        let missing = std::env::temp_dir().join("silka-share-tidak-ada-sama-sekali");
+    fn a_file_that_does_not_exist_is_not_opened() {
+        let missing = std::env::temp_dir().join("silka-share-does-not-exist-at-all");
         let _ = std::fs::remove_file(&missing);
         assert!(matches!(open_path(&missing), Err(ShareError::NotFound(_))));
         assert!(matches!(reveal(&missing), Err(ShareError::NotFound(_))));
@@ -430,26 +430,26 @@ mod tests {
     }
 
     #[test]
-    fn share_sheet_kosong_ditolak() {
+    fn an_empty_share_sheet_is_rejected() {
         assert_eq!(share_sheet().check(), Err(ShareError::Empty));
         assert_eq!(share(&share_sheet()), Err(ShareError::Empty));
     }
 
     #[test]
-    fn share_sheet_menyimpan_urutan_itemnya() {
+    fn share_sheet_keeps_the_order_of_its_items() {
         let sheet = share_sheet()
-            .text("Lihat ini")
+            .text("Look at this")
             .url("https://example.com")
             .file("/tmp/a.pdf");
         assert_eq!(sheet.items().len(), 3);
-        assert_eq!(sheet.items()[0], ShareItem::Text("Lihat ini".into()));
+        assert_eq!(sheet.items()[0], ShareItem::Text("Look at this".into()));
         assert_eq!(sheet.items()[2], ShareItem::File("/tmp/a.pdf".into()));
         // Honest about not being wired up.
         assert!(matches!(share(&sheet), Err(ShareError::Unsupported(_))));
     }
 
     #[test]
-    fn reveal_bukan_sekadar_membuka_folder() {
+    fn reveal_is_not_just_opening_the_folder() {
         // The flag that makes the file arrive selected is the whole point; a
         // folder with forty files in it does not answer "where is this?".
         #[cfg(target_os = "macos")]

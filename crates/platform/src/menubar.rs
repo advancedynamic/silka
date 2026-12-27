@@ -700,7 +700,7 @@ mod tests {
     }
 
     #[test]
-    fn mnemonik_dicabut_dari_label() {
+    fn the_mnemonic_is_stripped_from_the_label() {
         // A label drawn with its `&` still in it is the classic sign of a
         // menubar written in a hurry.
         assert_eq!(strip_mnemonic("&File"), ("File".to_string(), Some('f')));
@@ -712,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn ampersand_ganda_adalah_ampersand_sungguhan() {
+    fn a_double_ampersand_is_a_real_ampersand() {
         assert_eq!(
             strip_mnemonic("Cut && &Paste"),
             ("Cut & Paste".to_string(), Some('p'))
@@ -721,19 +721,19 @@ mod tests {
     }
 
     #[test]
-    fn ampersand_di_ujung_dibuang() {
+    fn a_trailing_ampersand_is_dropped() {
         assert_eq!(strip_mnemonic("File&"), ("File".to_string(), None));
     }
 
     #[test]
-    fn mnemonik_selalu_huruf_kecil() {
+    fn a_mnemonic_is_always_lowercase() {
         // Matching must not depend on whether Shift was held.
         assert_eq!(strip_mnemonic("&Save").1, Some('s'));
         assert_eq!(strip_mnemonic("&SAVE").1, Some('s'));
     }
 
     #[test]
-    fn urutan_modifier_mengikuti_platformnya() {
+    fn modifier_order_follows_its_platform() {
         let s = shortcut(
             Modifiers::META
                 .union(Modifiers::SHIFT)
@@ -754,7 +754,7 @@ mod tests {
     }
 
     #[test]
-    fn tombol_bernama_punya_label_yang_bisa_dibaca() {
+    fn named_keys_have_readable_labels() {
         assert_eq!(
             key_label(&KeyCode::Named(NamedKey::Enter)).as_deref(),
             Some("Enter")
@@ -775,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn peran_os_diberi_label_sendiri() {
+    fn os_roles_get_their_own_labels() {
         // On macOS the OS supplies these; a drawn menubar has to.
         assert_eq!(role_label(MenuRole::SelectAll), "Select All");
         assert_eq!(role_label(MenuRole::Copy), "Copy");
@@ -783,13 +783,13 @@ mod tests {
     }
 
     #[test]
-    fn model_membawa_judul_dan_barisnya() {
+    fn the_model_carries_titles_and_their_rows() {
         let model = in_window_model_for(&bar(), HostOs::Unix);
         assert_eq!(model.len(), 2);
         assert_eq!(model.titles()[0].label(), "File");
         assert_eq!(model.titles()[0].mnemonic(), Some('f'));
 
-        let rows = model.rows(0).expect("menu pertama ada");
+        let rows = model.rows(0).expect("the first menu exists");
         assert_eq!(rows.len(), 4);
         assert_eq!(rows[0].label(), "New");
         assert_eq!(rows[0].shortcut(), Some("Ctrl+N"));
@@ -798,26 +798,26 @@ mod tests {
     }
 
     #[test]
-    fn peran_muncul_sebagai_baris_biasa() {
+    fn a_role_appears_as_an_ordinary_row() {
         let model = in_window_model_for(&bar(), HostOs::Unix);
-        let rows = model.rows(1).expect("menu kedua ada");
+        let rows = model.rows(1).expect("the second menu exists");
         assert_eq!(rows[0].label(), "Copy");
         assert!(matches!(rows[0].action(), RowAction::Role(MenuRole::Copy)));
     }
 
     #[test]
-    fn submenu_membawa_baris_bersarangnya() {
+    fn a_submenu_carries_its_nested_rows() {
         let bar = MenuBar::empty()
             .menu(menu("File").submenu(menu("Recent").item(item("recent.1", "notes.md"))));
         let model = in_window_model_for(&bar, HostOs::Unix);
-        let rows = model.rows(0).expect("ada");
+        let rows = model.rows(0).expect("present");
         assert_eq!(rows[0].label(), "Recent");
         assert_eq!(rows[0].submenu().len(), 1);
         assert_eq!(rows[0].submenu()[0].label(), "notes.md");
     }
 
     #[test]
-    fn menu_terbuka_tanpa_baris_tersorot() {
+    fn a_menu_opens_with_no_row_highlighted() {
         // A menu that opens pre-selected invites an accidental Return.
         let model = in_window_model_for(&bar(), HostOs::Unix);
         let mut state = MenuBarState::default();
@@ -828,7 +828,7 @@ mod tests {
     }
 
     #[test]
-    fn panah_melewati_pemisah_dan_baris_mati() {
+    fn arrows_skip_separators_and_disabled_rows() {
         let model = in_window_model_for(&bar(), HostOs::Unix);
         let mut state = MenuBarState::default();
         state.open(0);
@@ -842,7 +842,7 @@ mod tests {
     }
 
     #[test]
-    fn panah_ke_atas_dari_kosong_mulai_dari_bawah() {
+    fn up_arrow_from_nothing_starts_at_the_bottom() {
         let model = in_window_model_for(&bar(), HostOs::Unix);
         let mut state = MenuBarState::default();
         state.open(0);
@@ -851,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn kiri_kanan_pindah_menu_bukan_baris() {
+    fn left_and_right_change_menus_not_rows() {
         // What makes a menubar feel like one surface rather than five popups.
         let model = in_window_model_for(&bar(), HostOs::Unix);
         let mut state = MenuBarState::default();
@@ -868,7 +868,7 @@ mod tests {
     }
 
     #[test]
-    fn menutup_mengosongkan_keduanya() {
+    fn closing_empties_both() {
         let model = in_window_model_for(&bar(), HostOs::Unix);
         let mut state = MenuBarState::default();
         state.open(0);
@@ -879,7 +879,7 @@ mod tests {
     }
 
     #[test]
-    fn alt_huruf_membuka_menu_yang_cocok() {
+    fn alt_letter_opens_the_matching_menu() {
         let model = in_window_model_for(&bar(), HostOs::Unix);
         let mut state = MenuBarState::default();
         // Without Alt, a bare letter with nothing open is not ours.
@@ -889,7 +889,7 @@ mod tests {
     }
 
     #[test]
-    fn huruf_di_menu_terbuka_melompat_ke_barisnya() {
+    fn a_letter_in_an_open_menu_jumps_to_its_row() {
         let model = in_window_model_for(&bar(), HostOs::Unix);
         let mut state = MenuBarState::default();
         state.open(0);
@@ -900,19 +900,19 @@ mod tests {
     }
 
     #[test]
-    fn aktivasi_hanya_untuk_baris_yang_bisa_dipilih() {
+    fn activation_only_for_selectable_rows() {
         let model = in_window_model_for(&bar(), HostOs::Unix);
         let mut state = MenuBarState::default();
         state.open(0);
         state.next_row(&model);
         let row = state
             .activation(&model)
-            .expect("baris pertama bisa dipilih");
+            .expect("the first row is selectable");
         assert!(matches!(row.action(), RowAction::Item(id) if id.as_str() == "file.new"));
     }
 
     #[test]
-    fn model_kosong_tidak_membuat_panah_panik() {
+    fn an_empty_model_does_not_make_arrows_panic() {
         let model = MenuBarModel::default();
         let mut state = MenuBarState::default();
         state.next_menu(&model);

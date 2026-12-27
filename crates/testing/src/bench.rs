@@ -27,7 +27,7 @@
 //! use silka_testing::bench::{Bench, Budget};
 //! # use silka_testing::Simulator;
 //! # let mut sim: Simulator = unimplemented!();
-//! let samples = Bench::new("halaman-tabel").run_frames(&mut sim);
+//! let samples = Bench::new("table-page").run_frames(&mut sim);
 //! samples.assert_within(Budget::hz(120));
 //! ```
 
@@ -403,16 +403,16 @@ fn ms(d: Duration) -> f64 {
 mod tests {
     use super::*;
 
-    fn contoh(ms: &[u64]) -> Samples {
+    fn example(ms: &[u64]) -> Samples {
         Samples::new(
-            "contoh",
+            "sample",
             ms.iter().map(|m| Duration::from_millis(*m)).collect(),
         )
     }
 
     #[test]
-    fn persentil_memakai_peringkat_terdekat() {
-        let s = contoh(&[10, 1, 5, 3, 2, 9, 4, 8, 6, 7]);
+    fn percentile_uses_the_nearest_rank() {
+        let s = example(&[10, 1, 5, 3, 2, 9, 4, 8, 6, 7]);
         assert_eq!(s.min(), Duration::from_millis(1));
         assert_eq!(s.max(), Duration::from_millis(10));
         assert_eq!(s.p50(), Duration::from_millis(5));
@@ -421,20 +421,20 @@ mod tests {
     }
 
     #[test]
-    fn persentil_tidak_terganggu_urutan_masuk() {
-        assert_eq!(contoh(&[1, 2, 3]).p50(), contoh(&[3, 1, 2]).p50());
+    fn percentile_is_unaffected_by_insertion_order() {
+        assert_eq!(example(&[1, 2, 3]).p50(), example(&[3, 1, 2]).p50());
     }
 
     #[test]
-    fn kumpulan_kosong_tidak_panik() {
-        let s = Samples::new("kosong", Vec::new());
+    fn an_empty_set_does_not_panic() {
+        let s = Samples::new("empty", Vec::new());
         assert!(s.is_empty());
         assert_eq!(s.p95(), Duration::ZERO);
         assert_eq!(s.mean(), Duration::ZERO);
     }
 
     #[test]
-    fn anggaran_hz_jadi_durasi_frame() {
+    fn a_hz_budget_becomes_a_frame_duration() {
         assert_eq!(Budget::hz(120).frame, Duration::from_secs_f64(1.0 / 120.0));
         assert_eq!(Budget::hz(60).frame, Duration::from_secs_f64(1.0 / 60.0));
         // Guard against a division by zero smuggled in as a refresh rate.
@@ -442,8 +442,8 @@ mod tests {
     }
 
     #[test]
-    fn di_bawah_anggaran_lolos_di_atasnya_melapor() {
-        let s = contoh(&[1, 1, 1, 1, 20]);
+    fn below_budget_passes_and_above_it_reports() {
+        let s = example(&[1, 1, 1, 1, 20]);
         // p50 is 1 ms and fits; p95 is 20 ms and does not. The percentile is
         // the whole point of the gate.
         assert!(s.check(Budget::millis(5.0).percentile(0.5)).is_ok());
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn pengali_lingkungan_hanya_melonggarkan_yang_diminta() {
+    fn the_environment_multiplier_only_loosens_what_was_asked() {
         // Without the variable the budget is exactly as written; the test does
         // not set the variable itself, because it is process-wide.
         let b = Budget::millis(8.0);
@@ -462,30 +462,30 @@ mod tests {
     }
 
     #[test]
-    fn pemanasan_tidak_ikut_terukur() {
-        let mut dilihat = Vec::new();
-        let s = Bench::new("hitung")
+    fn warmup_is_not_measured() {
+        let mut seen = Vec::new();
+        let s = Bench::new("count")
             .warmup(3)
             .iterations(4)
-            .run(|i| dilihat.push(i));
-        assert_eq!(dilihat, vec![0, 1, 2, 3, 4, 5, 6], "7 pemanggilan total");
-        assert_eq!(s.len(), 4, "hanya 4 yang diukur");
+            .run(|i| seen.push(i));
+        assert_eq!(seen, vec![0, 1, 2, 3, 4, 5, 6], "7 calls in total");
+        assert_eq!(s.len(), 4, "only 4 are measured");
     }
 
     #[test]
-    fn laporan_menyebut_nama_dan_persentil() {
-        let s = contoh(&[2, 4, 6]);
+    fn the_report_names_the_benchmark_and_its_percentiles() {
+        let s = example(&[2, 4, 6]);
         let r = s.report();
-        assert!(r.starts_with("contoh: 3 frame"), "{r}");
+        assert!(r.starts_with("sample: 3 frame"), "{r}");
         assert!(r.contains("p95"), "{r}");
     }
 
     #[test]
-    fn gerbang_hanya_ditegakkan_di_build_rilis() {
+    fn the_gate_is_only_enforced_in_release_builds() {
         // The contract this crate promises out loud, asserted so it cannot be
         // changed by accident.
         if std::env::var(FORCE_ENV).is_ok() {
-            assert!(Budget::enforced(), "{FORCE_ENV} harus mengalahkan apa pun");
+            assert!(Budget::enforced(), "{FORCE_ENV} must beat everything else");
         } else {
             assert_eq!(Budget::enforced(), !cfg!(debug_assertions));
         }

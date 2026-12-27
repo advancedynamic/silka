@@ -138,24 +138,24 @@ mod tests {
     use silka_theme::Preset;
 
     #[test]
-    fn pemetaan_tema_winit_bolak_balik() {
+    fn winit_theme_mapping_round_trips() {
         for a in [Appearance::Light, Appearance::Dark] {
             assert_eq!(appearance_from_winit(winit_theme_from_appearance(a)), a);
         }
     }
 
     #[test]
-    fn mode_system_mengikuti_os() {
+    fn system_mode_follows_the_os() {
         let theme = Theme::cupertino(Appearance::Light);
-        let baru = apply_system_appearance(theme, AppearanceSource::System, Appearance::Dark)
-            .expect("harus berubah");
-        assert_eq!(baru.appearance, Appearance::Dark);
+        let new = apply_system_appearance(theme, AppearanceSource::System, Appearance::Dark)
+            .expect("must change");
+        assert_eq!(new.appearance, Appearance::Dark);
         // The preset must not change when the OS switches mode.
-        assert_eq!(baru.preset, Preset::Cupertino);
+        assert_eq!(new.preset, Preset::Cupertino);
     }
 
     #[test]
-    fn mode_locked_mengabaikan_os() {
+    fn locked_mode_ignores_the_os() {
         let theme = Theme::tailwind(Appearance::Dark);
         assert!(
             apply_system_appearance(theme, AppearanceSource::Locked, Appearance::Light).is_none()
@@ -163,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_perubahan_tidak_menandai_dirty() {
+    fn no_change_does_not_mark_dirty() {
         let theme = Theme::cupertino(Appearance::Dark);
         assert!(
             apply_system_appearance(theme, AppearanceSource::System, Appearance::Dark).is_none()

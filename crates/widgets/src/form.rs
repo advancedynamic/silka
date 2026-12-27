@@ -1,5 +1,6 @@
 //! `label()`, `field()` and `form()` — the Tier 2 form layout (`KOMPONEN.md`:
-//! "grid label-kanan/kontrol-kiri ala macOS Settings; validasi + pesan error").
+//! "a grid of right-aligned labels and controls like macOS Settings, with
+//! validation + error messages").
 //!
 //! ```
 //! # use silka_core::signals::Runtime;

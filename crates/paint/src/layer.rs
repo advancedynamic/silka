@@ -185,53 +185,53 @@ impl Layer {
 mod tests {
     use super::*;
 
-    fn kotak() -> Rect {
+    fn bounds() -> Rect {
         Rect::new(0.0, 0.0, 260.0, 720.0)
     }
 
     #[test]
-    fn layer_baru_adalah_pass_through() {
-        let l = Layer::new(kotak());
-        assert!(l.is_pass_through(), "membungkus tanpa alasan harus gratis");
+    fn a_new_layer_is_pass_through() {
+        let l = Layer::new(bounds());
+        assert!(l.is_pass_through(), "wrapping for no reason must be free");
         assert!(l.is_visible());
         assert_eq!(l.opacity, 1.0);
         assert_eq!(l.effect, LayerEffect::None);
     }
 
     #[test]
-    fn opacity_atau_blur_mematikan_pass_through() {
-        assert!(!Layer::new(kotak()).opacity(0.9).is_pass_through());
-        assert!(!Layer::new(kotak()).blur(10.0).is_pass_through());
+    fn opacity_or_blur_turns_pass_through_off() {
+        assert!(!Layer::new(bounds()).opacity(0.9).is_pass_through());
+        assert!(!Layer::new(bounds()).blur(10.0).is_pass_through());
         // A blur of zero is not a blur, so the fast path survives it.
-        assert!(Layer::new(kotak()).blur(0.0).is_pass_through());
+        assert!(Layer::new(bounds()).blur(0.0).is_pass_through());
     }
 
     #[test]
-    fn opacity_dijepit_dan_nan_diamankan() {
-        assert_eq!(Layer::new(kotak()).opacity(2.0).opacity, 1.0);
-        assert_eq!(Layer::new(kotak()).opacity(-1.0).opacity, 0.0);
-        assert_eq!(Layer::new(kotak()).opacity(f32::NAN).opacity, 1.0);
+    fn opacity_is_clamped_and_nan_is_made_safe() {
+        assert_eq!(Layer::new(bounds()).opacity(2.0).opacity, 1.0);
+        assert_eq!(Layer::new(bounds()).opacity(-1.0).opacity, 0.0);
+        assert_eq!(Layer::new(bounds()).opacity(f32::NAN).opacity, 1.0);
     }
 
     #[test]
-    fn radius_blur_ngawur_bukan_efek() {
-        for buruk in [0.0, -5.0, f32::NAN, f32::NEG_INFINITY] {
-            let l = Layer::new(kotak()).blur(buruk);
-            assert_eq!(l.blur_radius(), 0.0, "radius {buruk}");
-            assert!(l.is_pass_through(), "radius {buruk}");
+    fn a_nonsense_blur_radius_is_not_an_effect() {
+        for bad in [0.0, -5.0, f32::NAN, f32::NEG_INFINITY] {
+            let l = Layer::new(bounds()).blur(bad);
+            assert_eq!(l.blur_radius(), 0.0, "radius {bad}");
+            assert!(l.is_pass_through(), "radius {bad}");
         }
-        assert_eq!(Layer::new(kotak()).blur(f32::INFINITY).blur_radius(), 0.0);
+        assert_eq!(Layer::new(bounds()).blur(f32::INFINITY).blur_radius(), 0.0);
     }
 
     #[test]
-    fn tidak_terlihat_kalau_kosong_atau_transparan() {
+    fn invisible_when_empty_or_transparent() {
         assert!(!Layer::new(Rect::new(0.0, 0.0, 0.0, 10.0)).is_visible());
-        assert!(!Layer::new(kotak()).opacity(0.0).is_visible());
+        assert!(!Layer::new(bounds()).opacity(0.0).is_visible());
     }
 
     #[test]
-    fn effect_bisa_dipasang_langsung() {
-        let l = Layer::new(kotak()).effect(LayerEffect::Blur { radius: 8.0 });
+    fn effect_can_be_set_directly() {
+        let l = Layer::new(bounds()).effect(LayerEffect::Blur { radius: 8.0 });
         assert!(l.effect.is_active());
         assert_eq!(l.blur_radius(), 8.0);
     }

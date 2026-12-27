@@ -1,4 +1,4 @@
-//! `stepper()` — the Tier 2 numeric stepper (`KOMPONEN.md`: "angka +/- ala
+//! `stepper()` — the Tier 2 numeric stepper (`KOMPONEN.md`: "number_value +/- ala
 //! macOS").
 //!
 //! ```

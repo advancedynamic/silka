@@ -341,7 +341,7 @@ impl SidebarRowBox {
         }
     }
 
-    fn arahkan(&mut self) {
+    fn point_at(&mut self) {
         let target = self.target_tint();
         if self.driven {
             self.tint.set_target(target);
@@ -381,9 +381,9 @@ impl SidebarRowBox {
         if !self.tint.is_animating() {
             return false;
         }
-        let sebelum = self.tint.position();
+        let before = self.tint.position();
         tick.advance(&mut self.tint);
-        self.tint.position() != sebelum
+        self.tint.position() != before
     }
 
     /// Finish the transition instantly (tests and snapshots).
@@ -391,7 +391,7 @@ impl SidebarRowBox {
         self.tint.settle();
     }
 
-    fn jalankan(&mut self) {
+    fn run(&mut self) {
         if self.disabled {
             return;
         }
@@ -413,7 +413,7 @@ impl RenderNode for SidebarRowBox {
         // The floor is forced here rather than left to the padding: a row's
         // height would otherwise be whatever the font happened to measure, and
         // the HIG target would quietly depend on the type scale.
-        let dalam = BoxConstraints::new(
+        let inner = BoxConstraints::new(
             constraints.min_width,
             constraints.max_width,
             constraints.min_height.max(self.min_height),
@@ -421,16 +421,16 @@ impl RenderNode for SidebarRowBox {
         )
         .normalized();
         let child = ctx.child(0);
-        let size = ctx.layout_child(child, dalam);
+        let size = ctx.layout_child(child, inner);
         ctx.place_child(child, Point::ZERO);
         constraints.constrain(Size::new(size.width, size.height.max(self.min_height)))
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let b = ctx.local_bounds();
-        let sorot = self.tint.position();
-        if sorot.a > 0.0 {
-            ctx.quad(Quad::new(b).background(sorot).corners(self.corners));
+        let highlight = self.tint.position();
+        if highlight.a > 0.0 {
+            ctx.quad(Quad::new(b).background(highlight).corners(self.corners));
         }
         ctx.paint_children();
         if self.focused && self.focus_ring.is_visible() {
@@ -492,7 +492,7 @@ impl RenderNode for SidebarRowBox {
                     ) =>
             {
                 ctx.handled();
-                self.jalankan();
+                self.run();
             }
             Event::Pointer(p) => {
                 if self.disabled {
@@ -504,19 +504,19 @@ impl RenderNode for SidebarRowBox {
                 match p.phase {
                     PointerPhase::Enter if !self.hovered => {
                         self.hovered = true;
-                        self.arahkan();
+                        self.point_at();
                         ctx.request_paint();
                         ctx.request_animation();
                     }
                     PointerPhase::Leave if self.hovered || self.pressed => {
                         self.hovered = false;
-                        self.arahkan();
+                        self.point_at();
                         ctx.request_paint();
                         ctx.request_animation();
                     }
                     PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
                         self.pressed = true;
-                        self.arahkan();
+                        self.point_at();
                         ctx.capture_pointer();
                         ctx.request_focus();
                         ctx.handled();
@@ -524,21 +524,21 @@ impl RenderNode for SidebarRowBox {
                         ctx.request_animation();
                     }
                     PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                        let di_dalam = self.corners.contains(ctx.size(), ctx.local());
-                        let jadi = self.pressed && di_dalam;
+                        let inside = self.corners.contains(ctx.size(), ctx.local());
+                        let became = self.pressed && inside;
                         self.pressed = false;
-                        self.arahkan();
+                        self.point_at();
                         ctx.release_pointer();
                         ctx.handled();
                         ctx.request_paint();
                         ctx.request_animation();
-                        if jadi {
-                            self.jalankan();
+                        if became {
+                            self.run();
                         }
                     }
                     PointerPhase::Cancel if self.pressed => {
                         self.pressed = false;
-                        self.arahkan();
+                        self.point_at();
                         ctx.request_paint();
                         ctx.request_animation();
                     }
@@ -600,7 +600,7 @@ impl ViewNode for SidebarRowProps {
         };
         // A row that is already selected on its first frame is drawn selected,
         // not fading in from nothing.
-        n.arahkan();
+        n.point_at();
         Box::new(n)
     }
 
@@ -626,16 +626,16 @@ impl ViewNode for SidebarRowProps {
             n.focus_ring = self.focus_ring;
             dirty |= Dirty::PAINT;
         }
-        let warna_berubah = n.selected_color != self.selected_color
+        let color_changed = n.selected_color != self.selected_color
             || n.hover != self.hover
             || n.pressed_color != self.pressed;
-        if warna_berubah {
+        if color_changed {
             n.selected_color = self.selected_color;
             n.hover = self.hover;
             n.pressed_color = self.pressed;
         }
-        let keadaan_berubah = n.selected != self.selected || n.disabled != self.disabled;
-        if keadaan_berubah {
+        let state_changed = n.selected != self.selected || n.disabled != self.disabled;
+        if state_changed {
             n.selected = self.selected;
             n.disabled = self.disabled;
             if self.disabled {
@@ -643,8 +643,8 @@ impl ViewNode for SidebarRowProps {
                 n.hovered = false;
             }
         }
-        if warna_berubah || keadaan_berubah {
-            n.arahkan();
+        if color_changed || state_changed {
+            n.point_at();
             dirty |= Dirty::PAINT | Dirty::ANIMATION;
         }
         if n.tint.spring() != self.spring {
@@ -694,7 +694,7 @@ impl SidebarBox {
         }
     }
 
-    fn arahkan(&mut self) {
+    fn point_at(&mut self) {
         let target = self.target_width();
         if self.driven {
             self.current.set_target(target);
@@ -754,9 +754,9 @@ impl SidebarBox {
         if !self.current.is_animating() {
             return false;
         }
-        let sebelum = self.current.position();
+        let before = self.current.position();
         tick.advance(&mut self.current);
-        (self.current.position() - sebelum).abs() > f32::EPSILON
+        (self.current.position() - before).abs() > f32::EPSILON
     }
 
     /// Finish the collapse instantly (tests and snapshots).
@@ -772,24 +772,24 @@ impl RenderNode for SidebarBox {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.rtl = ctx.direction().is_rtl();
-        let lebar_penuh = self.width.max(0.0);
-        let lebar = self.current.position().clamp(0.0, lebar_penuh);
-        let tinggi = if constraints.max_height.is_finite() {
+        let full_width = self.width.max(0.0);
+        let width = self.current.position().clamp(0.0, full_width);
+        let height = if constraints.max_height.is_finite() {
             constraints.max_height
         } else {
             constraints.min_height
         };
-        let size = constraints.constrain(Size::new(lebar, tinggi));
+        let size = constraints.constrain(Size::new(width, height));
 
         // Content is laid out at the full width, always — see `content_offset`.
-        let geser = self.content_offset();
+        let drag = self.content_offset();
         for i in 0..ctx.child_count() {
-            let anak = ctx.child(i);
-            ctx.layout_child_boundary(anak, BoxConstraints::tight(Size::new(lebar_penuh, tinggi)));
+            let child = ctx.child(i);
+            ctx.layout_child_boundary(child, BoxConstraints::tight(Size::new(full_width, height)));
             // Sliding out towards the edge it lives on: leading in an LTR
             // document, trailing in an RTL one (§9.8).
-            let x = if self.rtl { -geser } else { geser };
-            ctx.place_child(anak, Point::new(x, 0.0));
+            let x = if self.rtl { -drag } else { drag };
+            ctx.place_child(child, Point::new(x, 0.0));
         }
         size
     }
@@ -875,7 +875,7 @@ pub struct SidebarProps {
 
 impl ViewNode for SidebarProps {
     fn build(&self) -> Box<dyn RenderNode> {
-        let awal = if self.collapsed {
+        let initial = if self.collapsed {
             self.collapsed_width.max(0.0)
         } else {
             self.width.max(0.0)
@@ -890,7 +890,7 @@ impl ViewNode for SidebarProps {
             has_backdrop: self.has_backdrop,
             // A sidebar that opens collapsed does not unfold on its first
             // frame: it starts where it belongs.
-            current: SpringValue::new(awal).with_spring(self.spring),
+            current: SpringValue::new(initial).with_spring(self.spring),
             rtl: false,
             driven: false,
         })
@@ -914,14 +914,14 @@ impl ViewNode for SidebarProps {
             dirty |= Dirty::PAINT;
         }
         n.has_backdrop = self.has_backdrop;
-        let pindah = n.width != self.width
+        let relocate = n.width != self.width
             || n.collapsed_width != self.collapsed_width
             || n.collapsed != self.collapsed;
-        if pindah {
+        if relocate {
             n.width = self.width;
             n.collapsed_width = self.collapsed_width;
             n.collapsed = self.collapsed;
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::LAYOUT | Dirty::PAINT | Dirty::ANIMATION;
         }
         if n.current.spring() != self.spring {
@@ -1064,7 +1064,7 @@ impl SidebarItem {
 impl From<SidebarItem> for View {
     fn from(it: SidebarItem) -> View {
         let style = it.resolved_style();
-        let warna = if it.disabled {
+        let color = if it.disabled {
             style.disabled_label
         } else if it.selected {
             style.selected_label
@@ -1072,12 +1072,12 @@ impl From<SidebarItem> for View {
             style.label
         };
 
-        let mut isi: Vec<View> = Vec::with_capacity(3);
+        let mut content: Vec<View> = Vec::with_capacity(3);
         if let Some(name) = it.icon {
-            isi.push(View::from(
+            content.push(View::from(
                 icon_in(&it.images, &it.theme, name)
                     .size_raw(style.label_size)
-                    .color_raw(warna)
+                    .color_raw(color)
                     // The row already carries the accessible name; a second one
                     // from the symbol would make a screen reader say it twice.
                     .decorative(),
@@ -1085,7 +1085,7 @@ impl From<SidebarItem> for View {
         }
         // The label takes the leftover width, which is what pushes the badge to
         // the trailing edge without a single hand-computed number.
-        isi.push(View::from(expanded(
+        content.push(View::from(expanded(
             text_in(&it.fonts, &it.label)
                 .size(style.label_size)
                 .weight(if it.selected {
@@ -1093,12 +1093,12 @@ impl From<SidebarItem> for View {
                 } else {
                     FontWeight::REGULAR
                 })
-                .color(warna)
+                .color(color)
                 .single_line()
                 .role(AccessRole::Container),
         )));
         if let Some(b) = &it.badge {
-            isi.push(View::from(
+            content.push(View::from(
                 text_in(&it.fonts, b.as_str())
                     .size(style.section_size)
                     .weight(FontWeight::MEDIUM)
@@ -1108,7 +1108,7 @@ impl From<SidebarItem> for View {
             ));
         }
 
-        let baris = row(isi)
+        let row_view = row(content)
             .main(MainAlign::Start)
             .cross(CrossAlign::Center)
             .spacing(style.row_gap)
@@ -1127,7 +1127,7 @@ impl From<SidebarItem> for View {
             on_press: it.on_press,
             spring: it.spring,
         })
-        .child(baris);
+        .child(row_view);
         if let Some(k) = it.key {
             v = v.key(k);
         }
@@ -1320,7 +1320,7 @@ impl Sidebar {
 impl From<Sidebar> for View {
     fn from(s: Sidebar) -> View {
         let style = s.resolved_style();
-        let punya_backdrop = s.backdrop.is_some();
+        let has_backdrop = s.backdrop.is_some();
         let mut b = Builder::new(SidebarProps {
             style,
             width: s.width,
@@ -1328,7 +1328,7 @@ impl From<Sidebar> for View {
             collapsed: s.collapsed,
             label: s.label,
             role: s.role,
-            has_backdrop: punya_backdrop,
+            has_backdrop,
             spring: s.spring,
         });
         if let Some(bd) = s.backdrop {
@@ -1355,7 +1355,7 @@ impl From<Sidebar> for View {
 
 /// Every sidebar-owned node in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if let Some(node) = tree.render(id) {
             if node.downcast_ref::<SidebarBox>().is_some()
                 || node.downcast_ref::<SidebarRowBox>().is_some()
@@ -1363,12 +1363,12 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
                 out.push(id);
             }
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -1380,28 +1380,28 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in nodes(tree) {
-        if let Some((pindah, bergerak)) = tree
+        if let Some((relocate, moving)) = tree
             .node_mut_ref::<SidebarBox>(id)
             .map(|s| (s.advance(tick), s.is_animating()))
         {
-            if pindah {
+            if relocate {
                 tree.mark_needs_layout(id);
                 dirty |= Dirty::LAYOUT | Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
         }
-        if let Some((berubah, bergerak)) = tree
+        if let Some((changed, moving)) = tree
             .node_mut_ref::<SidebarRowBox>(id)
             .map(|r| (r.advance(tick), r.is_animating()))
         {
-            if berubah {
+            if changed {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
         }
@@ -1487,11 +1487,11 @@ mod tests {
         nodes(tree)
             .into_iter()
             .find(|id| tree.node_ref::<SidebarBox>(*id).is_some())
-            .expect("sidebar ada di pohon")
+            .expect("the sidebar is in the tree")
     }
 
     #[test]
-    fn lebar_bawaan_mengikuti_konstanta() {
+    fn default_width_follows_the_constant() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(nav(&fonts, &t));
@@ -1499,7 +1499,7 @@ mod tests {
     }
 
     #[test]
-    fn lahir_menciut_tidak_membuka_sendiri() {
+    fn created_collapsed_does_not_open_itself() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(nav(&fonts, &t).collapsed(true));
@@ -1510,7 +1510,7 @@ mod tests {
     }
 
     #[test]
-    fn menciut_meluncur_lalu_menyelesaikan() {
+    fn collapsing_glides_then_finishes() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let mut tree = RenderTree::new();
@@ -1527,7 +1527,7 @@ mod tests {
             tree.node_ref::<SidebarBox>(id)
                 .expect("node")
                 .is_animating(),
-            "panel yang menutup harus meluncur, bukan melompat"
+            "a closing panel must glide, not jump"
         );
 
         settle(&mut tree);
@@ -1575,90 +1575,93 @@ mod tests {
     }
 
     #[test]
-    fn isi_tetap_ditata_pada_lebar_penuh_saat_menciut() {
+    fn content_is_still_laid_out_at_full_width_while_collapsing() {
         // The whole point of `content_offset`: labels must not re-wrap on every
         // frame of the animation.
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(nav(&fonts, &t).collapsed_width(64.0).collapsed(true));
         let id = panel_id(&tree);
-        let anak = tree.children(id)[0];
-        assert_eq!(tree.size(anak).width, SIDEBAR_WIDTH);
+        let child = tree.children(id)[0];
+        assert_eq!(tree.size(child).width, SIDEBAR_WIDTH);
         assert_eq!(tree.size(id).width, 64.0);
         let s = tree.node_ref::<SidebarBox>(id).expect("node");
         assert!((s.content_offset() - (64.0 - SIDEBAR_WIDTH)).abs() < 0.01);
     }
 
     #[test]
-    fn rail_ikon_tidak_dianggap_tersembunyi() {
+    fn icon_rail_does_not_count_as_hidden() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(nav(&fonts, &t).collapsed_width(64.0).collapsed(true));
         let s = tree.node_ref::<SidebarBox>(panel_id(&tree)).expect("node");
-        assert!(!s.is_hidden(), "rail selebar 64pt masih terlihat");
+        assert!(!s.is_hidden(), "a 64pt wide rail is still visible");
     }
 
     #[test]
-    fn panel_yang_hilang_membawa_serta_seluruh_isinya() {
+    fn vanished_panel_takes_all_its_content_with_it() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let tree = built(nav(&fonts, &t).collapsed(true).label("Kotak surat"));
+        let tree = built(nav(&fonts, &t).collapsed(true).label("Mailboxes"));
         let a11y = tree.access_tree(None);
         assert!(
             a11y.find_label("Inbox").is_none(),
-            "baris yang tidak terlihat tidak boleh bisa ditekan pembaca layar:\n{}",
+            "a screen reader must not be able to press a row that is not visible:\n{}",
             a11y.dump()
         );
     }
 
     #[test]
-    fn panel_terbuka_adalah_list_berisi_listitem() {
+    fn open_panel_is_a_list_of_listitems() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let tree = built(nav(&fonts, &t).label("Kotak surat"));
+        let tree = built(nav(&fonts, &t).label("Mailboxes"));
         let a11y = tree.access_tree(None);
 
-        let daftar = a11y
+        let list = a11y
             .find_role(AccessRole::List)
-            .expect("panel diumumkan sebagai daftar");
-        assert_eq!(daftar.node.label.as_deref(), Some("Kotak surat"));
-        assert_eq!(daftar.node.expanded, Some(true));
+            .expect("the panel is announced as a list");
+        assert_eq!(list.node.label.as_deref(), Some("Mailboxes"));
+        assert_eq!(list.node.expanded, Some(true));
 
-        let baris: Vec<_> = a11y
+        let row_view: Vec<_> = a11y
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::ListItem)
             .collect();
-        assert_eq!(baris.len(), 2);
-        assert_eq!(baris[0].node.selected, Some(true));
-        assert_eq!(baris[1].node.selected, Some(false));
-        assert!(baris[0].node.actions.contains(AccessActions::CLICK));
+        assert_eq!(row_view.len(), 2);
+        assert_eq!(row_view[0].node.selected, Some(true));
+        assert_eq!(row_view[1].node.selected, Some(false));
+        assert!(row_view[0].node.actions.contains(AccessActions::CLICK));
     }
 
     #[test]
-    fn caption_bagian_hanyalah_label() {
+    fn section_caption_is_only_a_label() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(nav(&fonts, &t));
         let a11y = tree.access_tree(None);
-        let e = a11y.find_label("Favourites").expect("caption diumumkan");
+        let e = a11y
+            .find_label("Favourites")
+            .expect("the caption is announced");
         assert_eq!(e.node.role, AccessRole::Label);
         assert!(!e.node.actions.contains(AccessActions::FOCUS));
     }
 
     #[test]
-    fn baris_dijalankan_lewat_papan_ketik() {
+    fn row_is_run_from_the_keyboard() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let ditekan = Rc::new(RefCell::new(0u32));
-        let rekam = ditekan.clone();
+        let pressed = Rc::new(RefCell::new(0u32));
+        let record = pressed.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             sidebar_in(
                 &t,
                 [View::from(
-                    sidebar_item_in(&fonts, &t, "Inbox").on_press(move || *rekam.borrow_mut() += 1),
+                    sidebar_item_in(&fonts, &t, "Inbox")
+                        .on_press(move || *record.borrow_mut() += 1),
                 )],
             ),
         );
@@ -1667,7 +1670,7 @@ mod tests {
         let id = nodes(&tree)
             .into_iter()
             .find(|i| tree.node_ref::<SidebarRowBox>(*i).is_some())
-            .expect("baris ada");
+            .expect("the row exists");
         let mut router = InputRouter::new();
         router.focus_node(&mut tree, Some(id));
         router.dispatch(
@@ -1677,11 +1680,11 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(*ditekan.borrow(), 1);
+        assert_eq!(*pressed.borrow(), 1);
     }
 
     #[test]
-    fn tinggi_baris_memenuhi_hit_target_hig() {
+    fn row_height_meets_the_hig_hit_target() {
         let fonts = Fonts::bundled_only();
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Light);
@@ -1692,7 +1695,7 @@ mod tests {
                 }
                 assert!(
                     tree.size(id).height >= MIN_HIT_TARGET,
-                    "{preset:?}: baris setinggi {} < {MIN_HIT_TARGET}",
+                    "{preset:?}: row height {} < {MIN_HIT_TARGET}",
                     tree.size(id).height
                 );
             }
@@ -1700,41 +1703,41 @@ mod tests {
     }
 
     #[test]
-    fn baris_tanpa_aksi_bukan_titik_fokus() {
+    fn row_without_an_action_is_not_a_focus_stop() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(sidebar_in(
             &t,
-            [View::from(sidebar_item_in(&fonts, &t, "Statik"))],
+            [View::from(sidebar_item_in(&fonts, &t, "Static"))],
         ));
         let id = nodes(&tree)
             .into_iter()
             .find(|i| tree.node_ref::<SidebarRowBox>(*i).is_some())
-            .expect("baris ada");
-        let r = tree.node_ref::<SidebarRowBox>(id).expect("node baris");
+            .expect("the row exists");
+        let r = tree.node_ref::<SidebarRowBox>(id).expect("row node");
         assert_eq!(r.focus_policy(), FocusPolicy::NONE);
     }
 
     #[test]
-    fn baris_terpilih_langsung_tergambar_terpilih() {
+    fn selected_row_is_drawn_selected_immediately() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(nav(&fonts, &t));
         let id = nodes(&tree)
             .into_iter()
             .find(|i| tree.node_ref::<SidebarRowBox>(*i).is_some())
-            .expect("baris ada");
-        let r = tree.node_ref::<SidebarRowBox>(id).expect("node baris");
+            .expect("the row exists");
+        let r = tree.node_ref::<SidebarRowBox>(id).expect("row node");
         assert!(r.selected);
         assert!(
             r.tint().a > 0.0,
-            "baris yang sudah terpilih tidak boleh memudar masuk di frame pertama"
+            "an already selected row must not fade in on the first frame"
         );
         assert!(!r.is_animating());
     }
 
     #[test]
-    fn material_buram_adalah_layer_pass_through() {
+    fn opaque_material_is_a_pass_through_layer() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(nav(&fonts, &t));
@@ -1742,12 +1745,12 @@ mod tests {
         let l = s.layer(Rect::new(0.0, 0.0, 260.0, 600.0));
         assert!(
             l.is_pass_through(),
-            "sidebar buram harus gratis: tanpa tekstur, tanpa pass tambahan"
+            "an opaque sidebar must be free: no texture, no extra pass"
         );
     }
 
     #[test]
-    fn material_tembus_pandang_membutuhkan_layer_sungguhan() {
+    fn translucent_material_needs_a_real_layer() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(nav(&fonts, &t).material(SidebarMaterial::translucent(24.0, 0.9)));
@@ -1761,7 +1764,7 @@ mod tests {
     }
 
     #[test]
-    fn blur_hanya_menyala_kalau_ada_backdrop() {
+    fn blur_is_on_only_when_there_is_a_backdrop() {
         use silka_core::view::fixed;
         let fonts = Fonts::bundled_only();
         let t = theme();
@@ -1776,7 +1779,7 @@ mod tests {
     }
 
     #[test]
-    fn rtl_menggeser_panel_ke_arah_tepinya_sendiri() {
+    fn rtl_slides_the_panel_toward_its_own_edge() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let mut tree = RenderTree::new();
@@ -1789,15 +1792,15 @@ mod tests {
         let id = panel_id(&tree);
         let s = tree.node_ref::<SidebarBox>(id).expect("node");
         assert!(s.is_rtl());
-        let anak = tree.children(id)[0];
+        let child = tree.children(id)[0];
         assert!(
-            tree.offset(anak).x > 0.0,
-            "di RTL isi meluncur ke arah berlawanan"
+            tree.offset(child).x > 0.0,
+            "in RTL the content glides the opposite way"
         );
     }
 
     #[test]
-    fn benar_di_kedua_preset() {
+    fn correct_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -1806,29 +1809,29 @@ mod tests {
                 assert_eq!(s.row_corners.style, t.radius.style);
                 assert!(s.background.a > 0.0);
                 assert!(s.separator.a > 0.0);
-                assert!(s.material.is_opaque(), "bawaan harus buram");
+                assert!(s.material.is_opaque(), "the default must be opaque");
                 assert!(
                     s.selected != s.hover,
-                    "baris terpilih harus terbaca beda dari baris yang cuma disorot"
+                    "a selected row must read differently from a merely highlighted row"
                 );
             }
         }
     }
 
     #[test]
-    fn material_menolak_angka_ngawur() {
-        for buruk in [f32::NAN, f32::INFINITY, -5.0] {
-            let m = SidebarMaterial::translucent(buruk, buruk);
+    fn material_rejects_nonsense_numbers() {
+        for bad in [f32::NAN, f32::INFINITY, -5.0] {
+            let m = SidebarMaterial::translucent(bad, bad);
             assert!(m.blur >= 0.0 && m.blur.is_finite());
             assert!((0.0..=1.0).contains(&m.opacity));
         }
     }
 
     #[test]
-    fn panel_kosong_tidak_panik() {
+    fn empty_panel_does_not_panic() {
         let t = theme();
-        let kosong: Vec<View> = Vec::new();
-        let tree = built(sidebar_in(&t, kosong));
+        let empty: Vec<View> = Vec::new();
+        let tree = built(sidebar_in(&t, empty));
         let s = tree.node_ref::<SidebarBox>(panel_id(&tree)).expect("node");
         assert_eq!(s.current_width(), SIDEBAR_WIDTH);
     }

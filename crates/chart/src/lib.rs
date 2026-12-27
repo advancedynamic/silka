@@ -26,13 +26,13 @@
 //!
 //! # let fonts = Fonts::bundled_only();
 //! # let theme = Theme::cupertino(Appearance::Dark);
-//! struct Bulan { nama: &'static str, masuk: f64, keluar: f64 }
-//! # let data = vec![Bulan { nama: "Jan", masuk: 1.2e6, keluar: 8.0e5 }];
+//! struct Month { name: &'static str, income: f64, expense: f64 }
+//! # let data = vec![Month { name: "Jan", income: 1.2e6, expense: 8.0e5 }];
 //!
 //! bar_chart_in(&fonts, &theme, data)
-//!     .x_label(|d: &Bulan| d.nama.to_string())
-//!     .y_named("Masuk", |d: &Bulan| d.masuk)
-//!     .y_named("Keluar", |d: &Bulan| d.keluar)
+//!     .x_label(|d: &Month| d.name.to_string())
+//!     .y_named("Income", |d: &Month| d.income)
+//!     .y_named("Expense", |d: &Month| d.expense)
 //!     .stacked()
 //!     .legend(true)
 //!     .animated(true)

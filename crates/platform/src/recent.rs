@@ -383,7 +383,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bookmark_membawa_href_mime_dan_waktunya() {
+    fn a_bookmark_carries_its_href_mime_and_time() {
         let entry = xbel_bookmark(
             "file:///home/ana/my%20notes.md",
             "text/markdown",
@@ -398,7 +398,7 @@ mod tests {
     }
 
     #[test]
-    fn atribut_xml_disandikan() {
+    fn xml_attributes_are_encoded() {
         // An application called `Notes & Drafts` would otherwise produce an
         // unparseable list and lose every earlier entry.
         let entry = xbel_bookmark(
@@ -412,7 +412,7 @@ mod tests {
     }
 
     #[test]
-    fn entri_baru_masuk_sebelum_penutup() {
+    fn a_new_entry_goes_in_before_the_closing_tag() {
         let out = insert_bookmark(
             EMPTY_XBEL,
             "file:///a",
@@ -425,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn membuka_berkas_yang_sama_dua_kali_tetap_satu_entri() {
+    fn opening_the_same_file_twice_is_still_one_entry() {
         let one = insert_bookmark(
             EMPTY_XBEL,
             "file:///a",
@@ -436,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn entri_lain_tidak_ikut_terhapus() {
+    fn other_entries_are_not_removed_along_with_it() {
         let mut list = insert_bookmark(
             EMPTY_XBEL,
             "file:///a",
@@ -449,7 +449,7 @@ mod tests {
     }
 
     #[test]
-    fn entri_dengan_isi_dihapus_sampai_penutupnya() {
+    fn an_entry_with_content_is_removed_up_to_its_closing_tag() {
         let existing = insert_bookmark(
             EMPTY_XBEL,
             "file:///a",
@@ -462,7 +462,7 @@ mod tests {
     }
 
     #[test]
-    fn berkas_yang_bukan_xbel_diganti_bukan_disunting() {
+    fn a_file_that_is_not_xbel_is_replaced_not_edited() {
         // Half-editing a stranger's XML is how a user loses their whole list.
         let junk = "this is not xml at all";
         let out = insert_bookmark(junk, "file:///a", "  <bookmark href=\"file:///a\"/>\n");
@@ -471,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn lintasan_daftar_terakhir_mengikuti_xdg_lalu_home() {
+    fn the_recent_list_path_follows_xdg_then_home() {
         assert_eq!(
             xdg_recent_path(|k| (k == "XDG_DATA_HOME").then(|| "/data".to_string())),
             Some(PathBuf::from("/data/recently-used.xbel"))
@@ -484,9 +484,9 @@ mod tests {
     }
 
     #[test]
-    fn dokumen_yang_tidak_ada_tidak_dicatat() {
+    fn a_document_that_does_not_exist_is_not_recorded() {
         // A dead entry in a menu the user will click.
-        let missing = std::env::temp_dir().join("silka-recent-tidak-ada-sama-sekali");
+        let missing = std::env::temp_dir().join("silka-recent-does-not-exist-at-all");
         let _ = std::fs::remove_file(&missing);
         assert!(matches!(
             note_recent(&missing),

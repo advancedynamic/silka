@@ -18,14 +18,14 @@
 //! ```
 //! use silka_text::edit::{Movement, TextEdit};
 //!
-//! let mut e = TextEdit::new("halo");
+//! let mut e = TextEdit::new("good");
 //! e.move_caret(Movement::LineEnd, false);
-//! e.insert(" dunia");
-//! assert_eq!(e.text(), "halo dunia");
+//! e.insert(" earth");
+//! assert_eq!(e.text(), "good earth");
 //!
 //! // One word typed in a run = one undo step.
 //! e.undo();
-//! assert_eq!(e.text(), "halo");
+//! assert_eq!(e.text(), "good");
 //! ```
 //!
 //! What is **not** here: coordinates, pixels, and colors. Caret and selection
@@ -49,14 +49,14 @@ pub fn snap_grapheme(text: &str, index: usize) -> usize {
     if index >= text.len() {
         return text.len();
     }
-    let mut batas = 0;
+    let mut limit = 0;
     for (i, _) in text.grapheme_indices(true) {
         if i > index {
             break;
         }
-        batas = i;
+        limit = i;
     }
-    batas
+    limit
 }
 
 /// The next grapheme boundary after `index` (UAX #29).
@@ -68,7 +68,7 @@ pub fn next_grapheme(text: &str, index: usize) -> usize {
     let index = snap_grapheme(text, index);
     text.grapheme_indices(true)
         .map(|(i, g)| i + g.len())
-        .find(|&akhir| akhir > index)
+        .find(|&end| end > index)
         .unwrap_or(text.len())
 }
 
@@ -77,22 +77,22 @@ pub fn prev_grapheme(text: &str, index: usize) -> usize {
     let index = snap_grapheme(text, index);
     text.grapheme_indices(true)
         .map(|(i, _)| i)
-        .rfind(|&awal| awal < index)
+        .rfind(|&initial| initial < index)
         .unwrap_or(0)
 }
 
 /// True when this segment counts as a "word" for jumping/selection purposes.
-fn kata(potong: &str) -> bool {
-    potong.chars().any(char::is_alphanumeric)
+fn word(cut: &str) -> bool {
+    cut.chars().any(char::is_alphanumeric)
 }
 
 /// The end of the next word to the right of `index` — macOS's ⌥→.
 pub fn next_word(text: &str, index: usize) -> usize {
     let index = snap_grapheme(text, index);
-    for (awal, potong) in text.split_word_bound_indices() {
-        let akhir = awal + potong.len();
-        if akhir > index && kata(potong) {
-            return akhir;
+    for (initial, cut) in text.split_word_bound_indices() {
+        let end = initial + cut.len();
+        if end > index && word(cut) {
+            return end;
         }
     }
     text.len()
@@ -101,16 +101,16 @@ pub fn next_word(text: &str, index: usize) -> usize {
 /// The start of the word before `index` — the ⌥← counterpart.
 pub fn prev_word(text: &str, index: usize) -> usize {
     let index = snap_grapheme(text, index);
-    let mut hasil = 0;
-    for (awal, potong) in text.split_word_bound_indices() {
-        if awal >= index {
+    let mut result = 0;
+    for (initial, cut) in text.split_word_bound_indices() {
+        if initial >= index {
             break;
         }
-        if kata(potong) {
-            hasil = awal;
+        if word(cut) {
+            result = initial;
         }
     }
-    hasil
+    result
 }
 
 /// The range of the word containing `index` — what a **double click** selects.
@@ -122,15 +122,15 @@ pub fn word_range(text: &str, index: usize) -> Range<usize> {
         return 0..0;
     }
     let index = snap_grapheme(text, index);
-    let mut terakhir = 0..0;
-    for (awal, potong) in text.split_word_bound_indices() {
-        let akhir = awal + potong.len();
-        terakhir = awal..akhir;
-        if index < akhir {
-            return terakhir;
+    let mut last = 0..0;
+    for (initial, cut) in text.split_word_bound_indices() {
+        let end = initial + cut.len();
+        last = initial..end;
+        if index < end {
+            return last;
         }
     }
-    terakhir
+    last
 }
 
 // ---------------------------------------------------------------------------
@@ -258,7 +258,7 @@ pub struct Preedit {
 /// ```
 /// use silka_text::{Movement, TextEdit};
 ///
-/// let mut field = TextEdit::new("halo dunia");
+/// let mut field = TextEdit::new("good earth");
 /// assert_eq!(field.selection().focus, 10); // the caret starts at the end
 ///
 /// // A step is one grapheme or one word, never one byte.
@@ -288,14 +288,14 @@ pub enum Movement {
 
 /// The kind of the last edit — the basis for coalescing undo steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Jenis {
-    Sisip,
-    Hapus,
-    Lain,
+enum Kind {
+    Insert,
+    Delete,
+    Other,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Rekaman {
+struct Recording {
     text: String,
     selection: Selection,
 }
@@ -305,7 +305,7 @@ struct Rekaman {
 // ---------------------------------------------------------------------------
 
 /// How many undo steps are kept before the oldest one is dropped.
-const KAPASITAS_UNDO: usize = 128;
+const UNDO_CAPACITY: usize = 128;
 
 /// The state of an editable text field.
 ///
@@ -319,18 +319,18 @@ const KAPASITAS_UNDO: usize = 128;
 /// ```
 /// use silka_text::{Movement, TextEdit};
 ///
-/// let mut field = TextEdit::new("halo");
+/// let mut field = TextEdit::new("good");
 ///
 /// // Typing coalesces into a single undo step…
-/// field.insert(" dunia");
-/// assert_eq!(field.text(), "halo dunia");
+/// field.insert(" earth");
+/// assert_eq!(field.text(), "good earth");
 ///
 /// // …so one ⌘Z takes back the whole run, not one letter.
 /// assert!(field.can_undo());
 /// field.undo();
-/// assert_eq!(field.text(), "halo");
+/// assert_eq!(field.text(), "good");
 /// field.redo();
-/// assert_eq!(field.text(), "halo dunia");
+/// assert_eq!(field.text(), "good earth");
 ///
 /// // Deleting works on graphemes, so a combining mark never gets orphaned.
 /// let mut accented = TextEdit::new("café");
@@ -348,9 +348,9 @@ pub struct TextEdit {
     selection: Selection,
     preedit: Option<Preedit>,
     multiline: bool,
-    undo: Vec<Rekaman>,
-    redo: Vec<Rekaman>,
-    terakhir: Jenis,
+    undo: Vec<Recording>,
+    redo: Vec<Recording>,
+    last: Kind,
 }
 
 impl Default for TextEdit {
@@ -363,15 +363,15 @@ impl TextEdit {
     /// A field holding `text`, with the caret at the end.
     pub fn new(text: impl Into<String>) -> Self {
         let text: String = text.into();
-        let akhir = text.len();
+        let end = text.len();
         Self {
             text,
-            selection: Selection::caret(akhir),
+            selection: Selection::caret(end),
             preedit: None,
             multiline: false,
             undo: Vec::new(),
             redo: Vec::new(),
-            terakhir: Jenis::Lain,
+            last: Kind::Other,
         }
     }
 
@@ -443,10 +443,9 @@ impl TextEdit {
             return self.selection;
         };
         match p.cursor {
-            Some((mulai, akhir)) => Selection::new(
-                p.at + mulai.min(p.text.len()),
-                p.at + akhir.min(p.text.len()),
-            ),
+            Some((start, end)) => {
+                Selection::new(p.at + start.min(p.text.len()), p.at + end.min(p.text.len()))
+            }
             None => Selection::caret(p.at + p.text.len()),
         }
     }
@@ -464,33 +463,33 @@ impl TextEdit {
         self.preedit = None;
         self.text = text;
         self.selection = Selection::caret(self.text.len());
-        self.terakhir = Jenis::Lain;
+        self.last = Kind::Other;
         true
     }
 
     /// Set the selection (snapped to grapheme boundaries).
     pub fn set_selection(&mut self, selection: Selection) -> bool {
-        let baru = Selection {
+        let new = Selection {
             anchor: snap_grapheme(&self.text, selection.anchor.min(self.text.len())),
             focus: snap_grapheme(&self.text, selection.focus.min(self.text.len())),
         };
-        self.terakhir = Jenis::Lain;
-        if baru == self.selection {
+        self.last = Kind::Other;
+        if new == self.selection {
             return false;
         }
-        self.selection = baru;
+        self.selection = new;
         true
     }
 
     /// Place the caret at `at`, or extend the selection to it when `extend`.
     pub fn place_caret(&mut self, at: usize, extend: bool) -> bool {
         let at = snap_grapheme(&self.text, at.min(self.text.len()));
-        let baru = if extend {
+        let new = if extend {
             Selection::new(self.selection.anchor, at)
         } else {
             Selection::caret(at)
         };
-        self.set_selection(baru)
+        self.set_selection(new)
     }
 
     /// Select the entire content (⌘A).
@@ -507,7 +506,7 @@ impl TextEdit {
     /// Move the caret; `extend` = Shift is held.
     pub fn move_caret(&mut self, movement: Movement, extend: bool) -> bool {
         let t = &self.text;
-        let fokus = self.selection.focus;
+        let focus = self.selection.focus;
         // Without Shift, an existing selection **collapses to its edge** first —
         // the AppKit habit: ← after selecting a word puts the caret at the start
         // of the word, not one letter before the caret.
@@ -522,15 +521,15 @@ impl TextEdit {
                 _ => {}
             }
         }
-        let tujuan = match movement {
-            Movement::Prev => prev_grapheme(t, fokus),
-            Movement::Next => next_grapheme(t, fokus),
-            Movement::PrevWord => prev_word(t, fokus),
-            Movement::NextWord => next_word(t, fokus),
-            Movement::LineStart => baris_awal(t, fokus),
-            Movement::LineEnd => baris_akhir(t, fokus),
+        let destination = match movement {
+            Movement::Prev => prev_grapheme(t, focus),
+            Movement::Next => next_grapheme(t, focus),
+            Movement::PrevWord => prev_word(t, focus),
+            Movement::NextWord => next_word(t, focus),
+            Movement::LineStart => first_row(t, focus),
+            Movement::LineEnd => last_row(t, focus),
         };
-        self.place_caret(tujuan, extend)
+        self.place_caret(destination, extend)
     }
 
     /// Insert text, replacing the selection if there is one.
@@ -538,69 +537,69 @@ impl TextEdit {
     /// Control characters are dropped (and newlines and tabs too, unless
     /// [`TextEdit::multiline`]): text pasted from anywhere must never be able to
     /// wreck a single-line layout.
-    pub fn insert(&mut self, teks: &str) -> bool {
-        let bersih = self.saring(teks);
-        if bersih.is_empty() && self.selection.is_collapsed() {
+    pub fn insert(&mut self, text: &str) -> bool {
+        let clean = self.keep_if(text);
+        if clean.is_empty() && self.selection.is_collapsed() {
             return false;
         }
         self.preedit = None;
-        self.rekam(Jenis::Sisip);
+        self.record(Kind::Insert);
         let r = self.selection.range();
-        self.text.replace_range(r.clone(), &bersih);
-        self.selection = Selection::caret(r.start + bersih.len());
+        self.text.replace_range(r.clone(), &clean);
+        self.selection = Selection::caret(r.start + clean.len());
         true
     }
 
     /// Delete backwards (Backspace) — one grapheme, or the selection if any.
     pub fn delete_backward(&mut self) -> bool {
         if !self.selection.is_collapsed() {
-            return self.hapus_seleksi();
+            return self.delete_selection();
         }
-        let fokus = self.selection.focus;
-        if fokus == 0 {
+        let focus = self.selection.focus;
+        if focus == 0 {
             return false;
         }
-        let awal = prev_grapheme(&self.text, fokus);
-        self.hapus_rentang(awal..fokus)
+        let initial = prev_grapheme(&self.text, focus);
+        self.delete_range(initial..focus)
     }
 
     /// Delete forwards (Delete/fn+Backspace).
     pub fn delete_forward(&mut self) -> bool {
         if !self.selection.is_collapsed() {
-            return self.hapus_seleksi();
+            return self.delete_selection();
         }
-        let fokus = self.selection.focus;
-        if fokus >= self.text.len() {
+        let focus = self.selection.focus;
+        if focus >= self.text.len() {
             return false;
         }
-        let akhir = next_grapheme(&self.text, fokus);
-        self.hapus_rentang(fokus..akhir)
+        let end = next_grapheme(&self.text, focus);
+        self.delete_range(focus..end)
     }
 
     /// Delete one word backwards (⌥Backspace).
     pub fn delete_word_backward(&mut self) -> bool {
         if !self.selection.is_collapsed() {
-            return self.hapus_seleksi();
+            return self.delete_selection();
         }
-        let fokus = self.selection.focus;
-        if fokus == 0 {
+        let focus = self.selection.focus;
+        if focus == 0 {
             return false;
         }
-        let awal = prev_word(&self.text, fokus);
-        self.hapus_rentang(awal..fokus)
+        let initial = prev_word(&self.text, focus);
+        self.delete_range(initial..focus)
     }
 
     /// Delete one word forwards (⌥Delete).
     pub fn delete_word_forward(&mut self) -> bool {
         if !self.selection.is_collapsed() {
-            return self.hapus_seleksi();
+            return self.delete_selection();
         }
-        let fokus = self.selection.focus;
-        if fokus >= self.text.len() {
+        let focus = self.selection.focus;
+        if focus >= self.text.len() {
             return false;
         }
-        let akhir = next_word(&self.text, fokus);
-        self.hapus_rentang(fokus..akhir)
+        let end = next_word(&self.text, focus);
+        self.delete_range(focus..end)
     }
 
     // -- IME ----------------------------------------------------------------
@@ -610,24 +609,24 @@ impl TextEdit {
     /// An empty preedit means the composition is cleared (that is how winit
     /// sends it). The first composition **replaces the selection**, exactly like
     /// typing does.
-    pub fn set_preedit(&mut self, teks: &str, cursor: Option<(usize, usize)>) -> bool {
-        if teks.is_empty() {
+    pub fn set_preedit(&mut self, text: &str, cursor: Option<(usize, usize)>) -> bool {
+        if text.is_empty() {
             return self.clear_preedit();
         }
         if self.preedit.is_none() && !self.selection.is_collapsed() {
-            self.hapus_seleksi();
+            self.delete_selection();
         }
         let at = self.selection.start();
-        let cursor = cursor.map(|(a, b)| (a.min(teks.len()), b.min(teks.len())));
-        let baru = Preedit {
-            text: teks.to_string(),
+        let cursor = cursor.map(|(a, b)| (a.min(text.len()), b.min(text.len())));
+        let new = Preedit {
+            text: text.to_string(),
             cursor,
             at,
         };
-        if self.preedit.as_ref() == Some(&baru) {
+        if self.preedit.as_ref() == Some(&new) {
             return false;
         }
-        self.preedit = Some(baru);
+        self.preedit = Some(new);
         self.selection = Selection::caret(at);
         true
     }
@@ -638,12 +637,12 @@ impl TextEdit {
     }
 
     /// Commit the final text from the IME.
-    pub fn commit(&mut self, teks: &str) -> bool {
-        let ada = self.preedit.take().is_some();
+    pub fn commit(&mut self, text: &str) -> bool {
+        let exists = self.preedit.take().is_some();
         // A commit is always its own undo step: one chosen CJK candidate is one
         // user decision.
-        self.terakhir = Jenis::Lain;
-        self.insert(teks) || ada
+        self.last = Kind::Other;
+        self.insert(text) || exists
     }
 
     // -- undo/redo ----------------------------------------------------------
@@ -664,7 +663,7 @@ impl TextEdit {
             return false;
         };
         self.redo.push(self.snapshot());
-        self.pulihkan(r);
+        self.restore(r);
         true
     }
 
@@ -674,26 +673,26 @@ impl TextEdit {
             return false;
         };
         self.undo.push(self.snapshot());
-        self.pulihkan(r);
+        self.restore(r);
         true
     }
 
     // -- internal -----------------------------------------------------------
 
-    fn snapshot(&self) -> Rekaman {
-        Rekaman {
+    fn snapshot(&self) -> Recording {
+        Recording {
             text: self.text.clone(),
             selection: self.selection,
         }
     }
 
-    fn pulihkan(&mut self, r: Rekaman) {
+    fn restore(&mut self, r: Recording) {
         self.preedit = None;
         self.text = r.text;
         self.selection = r.selection.snapped(&self.text);
         // The next step always starts a new group: typing after an undo must not
         // attach to the group that was just restored.
-        self.terakhir = Jenis::Lain;
+        self.last = Kind::Other;
     }
 
     /// Record the state before an edit.
@@ -701,29 +700,29 @@ impl TextEdit {
     /// Consecutive edits of the same kind are **coalesced**: typing a word and
     /// then pressing ⌘Z takes back the whole word, not one letter — the expected
     /// behaviour on macOS.
-    fn rekam(&mut self, jenis: Jenis) {
+    fn record(&mut self, kind: Kind) {
         self.redo.clear();
-        if self.terakhir == jenis && jenis != Jenis::Lain && !self.undo.is_empty() {
+        if self.last == kind && kind != Kind::Other && !self.undo.is_empty() {
             return;
         }
         self.undo.push(self.snapshot());
-        if self.undo.len() > KAPASITAS_UNDO {
+        if self.undo.len() > UNDO_CAPACITY {
             self.undo.remove(0);
         }
-        self.terakhir = jenis;
+        self.last = kind;
     }
 
-    fn hapus_seleksi(&mut self) -> bool {
+    fn delete_selection(&mut self) -> bool {
         let r = self.selection.range();
-        self.hapus_rentang(r)
+        self.delete_range(r)
     }
 
-    fn hapus_rentang(&mut self, r: Range<usize>) -> bool {
+    fn delete_range(&mut self, r: Range<usize>) -> bool {
         if r.is_empty() {
             return false;
         }
         self.preedit = None;
-        self.rekam(Jenis::Hapus);
+        self.record(Kind::Delete);
         self.text.replace_range(r.clone(), "");
         self.selection = Selection::caret(r.start);
         true
@@ -734,8 +733,8 @@ impl TextEdit {
     /// A multi-line field keeps newlines **and tabs**: both are structure there
     /// (a paragraph break, an indent), whereas in a one-line field they are
     /// nothing but a way to wreck the layout.
-    fn saring(&self, teks: &str) -> String {
-        teks.chars()
+    fn keep_if(&self, text: &str) -> String {
+        text.chars()
             .filter_map(|c| match c {
                 '\r' | '\n' if self.multiline => Some('\n'),
                 '\t' if self.multiline => Some('\t'),
@@ -747,16 +746,16 @@ impl TextEdit {
 }
 
 /// The start of the line containing `index`.
-fn baris_awal(text: &str, index: usize) -> usize {
+fn first_row(text: &str, index: usize) -> usize {
     text[..index.min(text.len())]
         .rfind('\n')
         .map_or(0, |i| i + 1)
 }
 
 /// The end of the line containing `index`.
-fn baris_akhir(text: &str, index: usize) -> usize {
-    let mulai = index.min(text.len());
-    text[mulai..].find('\n').map_or(text.len(), |i| mulai + i)
+fn last_row(text: &str, index: usize) -> usize {
+    let start = index.min(text.len());
+    text[start..].find('\n').map_or(text.len(), |i| start + i)
 }
 
 #[cfg(test)]
@@ -764,32 +763,32 @@ mod tests {
     use super::*;
 
     /// "é" as e + combining acute: two chars, **one** grapheme.
-    const AKSEN: &str = "cafe\u{301}";
+    const ACCENT: &str = "cafe\u{301}";
     /// A ZWJ family emoji: one grapheme, 25 bytes.
-    const KELUARGA: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    const FAMILY: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
 
     #[test]
-    fn gerakan_caret_per_grapheme_bukan_per_char() {
+    fn caret_moves_per_grapheme_not_per_char() {
         // From the end of "café", one step left crosses e+acute in one go.
-        assert_eq!(prev_grapheme(AKSEN, AKSEN.len()), 3);
-        assert_eq!(next_grapheme(AKSEN, 3), AKSEN.len());
+        assert_eq!(prev_grapheme(ACCENT, ACCENT.len()), 3);
+        assert_eq!(next_grapheme(ACCENT, 3), ACCENT.len());
 
         // A ZWJ emoji must never split into three.
-        assert_eq!(next_grapheme(KELUARGA, 0), KELUARGA.len());
-        assert_eq!(prev_grapheme(KELUARGA, KELUARGA.len()), 0);
+        assert_eq!(next_grapheme(FAMILY, 0), FAMILY.len());
+        assert_eq!(prev_grapheme(FAMILY, FAMILY.len()), 0);
     }
 
     #[test]
-    fn indeks_di_tengah_karakter_dijepit_ke_batas() {
+    fn index_inside_a_character_is_clamped_to_a_boundary() {
         // 1 byte into the emoji: not a valid boundary.
-        assert_eq!(snap_grapheme(KELUARGA, 2), 0);
-        assert_eq!(snap_grapheme(AKSEN, 5), 3);
+        assert_eq!(snap_grapheme(FAMILY, 2), 0);
+        assert_eq!(snap_grapheme(ACCENT, 5), 3);
         assert_eq!(snap_grapheme("abc", 99), 3);
     }
 
     #[test]
-    fn batas_kata_mengikuti_uax29() {
-        let t = "satu dua tiga";
+    fn word_boundaries_follow_uax29() {
+        let t = "four two five";
         assert_eq!(next_word(t, 0), 4);
         assert_eq!(next_word(t, 4), 8);
         assert_eq!(next_word(t, 13), 13);
@@ -801,71 +800,75 @@ mod tests {
     }
 
     #[test]
-    fn mengetik_menyisipkan_di_caret_dan_mengganti_seleksi() {
-        let mut e = TextEdit::new("halo");
+    fn typing_inserts_at_the_caret_and_replaces_the_selection() {
+        let mut e = TextEdit::new("good");
         e.move_caret(Movement::LineEnd, false);
-        assert!(e.insert(" dunia"));
-        assert_eq!(e.text(), "halo dunia");
+        assert!(e.insert(" earth"));
+        assert_eq!(e.text(), "good earth");
         assert_eq!(e.selection(), Selection::caret(10));
 
         e.set_selection(Selection::new(0, 4));
-        e.insert("hai");
-        assert_eq!(e.text(), "hai dunia");
+        e.insert("hey");
+        assert_eq!(e.text(), "hey earth");
         assert_eq!(e.selection(), Selection::caret(3));
     }
 
     #[test]
-    fn newline_dibuang_di_kolom_satu_baris() {
+    fn newline_is_dropped_in_a_single_line_field() {
         let mut e = TextEdit::new("");
-        e.insert("dua\nbaris\ttab");
-        assert_eq!(e.text(), "duabaristab");
+        e.insert("two\nlines\ttab");
+        assert_eq!(e.text(), "twolinestab");
 
         let mut m = TextEdit::new("").multiline(true);
-        m.insert("dua\r\nbaris");
-        assert_eq!(m.text(), "dua\n\nbaris");
+        m.insert("two\r\nlines");
+        assert_eq!(m.text(), "two\n\nlines");
     }
 
     #[test]
-    fn tab_hanya_masuk_di_kolom_multiline() {
-        let mut satu = TextEdit::new("");
-        satu.insert("a\tb");
-        assert_eq!(satu.text(), "ab", "tab bukan isi kolom satu baris");
+    fn tab_is_only_inserted_in_a_multiline_field() {
+        let mut one = TextEdit::new("");
+        one.insert("a\tb");
+        assert_eq!(
+            one.text(),
+            "ab",
+            "a tab is not content in a single-line field"
+        );
 
-        let mut banyak = TextEdit::new("").multiline(true);
-        banyak.insert("a\tb");
-        assert_eq!(banyak.text(), "a\tb", "indentasi adalah isi di text_area");
+        let mut many = TextEdit::new("").multiline(true);
+        many.insert("a\tb");
+        assert_eq!(many.text(), "a\tb", "indentation is content in text_area");
         // Other control characters stay out of both.
-        banyak.insert("\u{7}");
-        assert_eq!(banyak.text(), "a\tb");
+        many.insert("\u{7}");
+        assert_eq!(many.text(), "a\tb");
     }
 
     #[test]
-    fn backspace_menghapus_satu_grapheme_utuh() {
-        let mut e = TextEdit::new(KELUARGA);
+    fn backspace_deletes_one_whole_grapheme() {
+        let mut e = TextEdit::new(FAMILY);
         assert!(e.delete_backward());
         assert_eq!(e.text(), "");
 
-        let mut a = TextEdit::new(AKSEN);
+        let mut a = TextEdit::new(ACCENT);
         a.delete_backward();
         assert_eq!(a.text(), "caf");
     }
 
     #[test]
-    fn hapus_kata_dan_hapus_maju() {
-        let mut e = TextEdit::new("satu dua tiga");
+    fn delete_word_and_delete_forward() {
+        let mut e = TextEdit::new("four two five");
         e.delete_word_backward();
-        assert_eq!(e.text(), "satu dua ");
+        assert_eq!(e.text(), "four two ");
 
         e.set_selection(Selection::caret(0));
         e.delete_forward();
-        assert_eq!(e.text(), "atu dua ");
+        assert_eq!(e.text(), "our two ");
         e.delete_word_forward();
-        assert_eq!(e.text(), " dua ");
+        assert_eq!(e.text(), " two ");
     }
 
     #[test]
-    fn panah_tanpa_shift_meruntuhkan_seleksi_ke_ujungnya() {
-        let mut e = TextEdit::new("satu dua");
+    fn arrow_without_shift_collapses_the_selection_to_its_edge() {
+        let mut e = TextEdit::new("four two");
         e.set_selection(Selection::new(0, 4));
         e.move_caret(Movement::Prev, false);
         assert_eq!(e.selection(), Selection::caret(0));
@@ -876,8 +879,8 @@ mod tests {
     }
 
     #[test]
-    fn shift_memperluas_dari_anchor_yang_diam() {
-        let mut e = TextEdit::new("satu dua");
+    fn shift_extends_from_a_stationary_anchor() {
+        let mut e = TextEdit::new("four two");
         e.set_selection(Selection::caret(4));
         e.move_caret(Movement::PrevWord, true);
         assert_eq!(e.selection(), Selection::new(4, 0));
@@ -888,38 +891,38 @@ mod tests {
     }
 
     #[test]
-    fn undo_menggabungkan_ketikan_beruntun_jadi_satu_langkah() {
+    fn undo_merges_consecutive_typing_into_one_step() {
         let mut e = TextEdit::new("");
         for c in ["a", "b", "c"] {
             e.insert(c);
         }
         assert_eq!(e.text(), "abc");
         assert!(e.undo());
-        assert_eq!(e.text(), "", "satu kata yang diketik = satu langkah undo");
+        assert_eq!(e.text(), "", "one typed word = one undo step");
         assert!(e.redo());
         assert_eq!(e.text(), "abc");
         assert!(!e.redo());
     }
 
     #[test]
-    fn memindahkan_caret_memulai_kelompok_undo_baru() {
+    fn moving_the_caret_starts_a_new_undo_group() {
         let mut e = TextEdit::new("");
-        e.insert("satu");
+        e.insert("one");
         e.move_caret(Movement::LineStart, false);
         e.insert("X");
-        assert_eq!(e.text(), "Xsatu");
+        assert_eq!(e.text(), "Xone");
         e.undo();
         assert_eq!(
             e.text(),
-            "satu",
-            "sisipan setelah pindah caret = langkah lain"
+            "one",
+            "an insertion after moving the caret = a separate step"
         );
         e.undo();
         assert_eq!(e.text(), "");
     }
 
     #[test]
-    fn hapus_dan_sisip_tidak_pernah_digabung() {
+    fn delete_and_insert_are_never_merged() {
         let mut e = TextEdit::new("abc");
         e.delete_backward();
         e.insert("z");
@@ -931,7 +934,7 @@ mod tests {
     }
 
     #[test]
-    fn suntingan_baru_membuang_tumpukan_redo() {
+    fn a_new_edit_discards_the_redo_stack() {
         let mut e = TextEdit::new("");
         e.insert("a");
         e.undo();
@@ -941,12 +944,12 @@ mod tests {
     }
 
     #[test]
-    fn preedit_terlihat_tapi_belum_tersimpan() {
+    fn preedit_is_visible_but_not_yet_stored() {
         let mut e = TextEdit::new("ha");
         e.move_caret(Movement::LineEnd, false);
         e.set_preedit("に", Some((3, 3)));
         assert!(e.is_composing());
-        assert_eq!(e.text(), "ha", "isi kolom belum berubah");
+        assert_eq!(e.text(), "ha", "the field content has not changed yet");
         assert_eq!(e.display_text(), "haに");
         assert_eq!(e.preedit_range(), Some(2..5));
         assert_eq!(e.display_selection(), Selection::caret(5));
@@ -959,8 +962,8 @@ mod tests {
     }
 
     #[test]
-    fn preedit_pertama_mengganti_seleksi() {
-        let mut e = TextEdit::new("halo");
+    fn first_preedit_replaces_the_selection() {
+        let mut e = TextEdit::new("good");
         e.select_all();
         e.set_preedit("か", None);
         assert_eq!(e.text(), "");
@@ -968,7 +971,7 @@ mod tests {
     }
 
     #[test]
-    fn preedit_kosong_membatalkan_komposisi() {
+    fn empty_preedit_cancels_the_composition() {
         let mut e = TextEdit::new("x");
         e.set_preedit("か", None);
         assert!(e.set_preedit("", None));
@@ -977,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn kursor_ime_di_tengah_preedit_dihormati() {
+    fn ime_cursor_inside_the_preedit_is_respected() {
         let mut e = TextEdit::new("");
         e.set_preedit("にほん", Some((3, 6)));
         assert_eq!(e.display_selection(), Selection::new(3, 6));
@@ -985,8 +988,8 @@ mod tests {
     }
 
     #[test]
-    fn seleksi_kata_lewat_klik_ganda() {
-        let mut e = TextEdit::new("satu dua tiga");
+    fn double_click_selects_a_word() {
+        let mut e = TextEdit::new("four two five");
         e.select_word_at(6);
         assert_eq!(e.selection().range(), 5..8);
         e.select_all();
@@ -994,8 +997,8 @@ mod tests {
     }
 
     #[test]
-    fn seleksi_selalu_jatuh_di_batas_grapheme() {
-        let mut e = TextEdit::new(KELUARGA);
+    fn selection_always_lands_on_a_grapheme_boundary() {
+        let mut e = TextEdit::new(FAMILY);
         e.set_selection(Selection::new(2, 7));
         assert_eq!(e.selection(), Selection::caret(0));
         // …and deleting it never panics.
@@ -1003,8 +1006,8 @@ mod tests {
     }
 
     #[test]
-    fn set_text_menjepit_seleksi_dan_membuang_komposisi() {
-        let mut e = TextEdit::new("panjang sekali");
+    fn set_text_clamps_the_selection_and_drops_the_composition() {
+        let mut e = TextEdit::new("very long");
         e.select_all();
         e.set_preedit("か", None);
         assert!(e.set_text("x"));

@@ -350,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn bawaan_tidak_mengubah_theme_sama_sekali() {
+    fn defaults_do_not_change_the_theme_at_all() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -364,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn aksen_os_masuk_ke_token_accent() {
+    fn the_os_accent_goes_into_the_accent_token() {
         let s = SystemSettings {
             accent: Some(Color::hex(0xBF5AF2)),
             ..SystemSettings::DEFAULT
@@ -374,25 +374,25 @@ mod tests {
     }
 
     #[test]
-    fn aplikasi_bermerek_menolak_aksen_os() {
+    fn a_branded_application_refuses_the_os_accent() {
         let s = SystemSettings {
             accent: Some(Color::hex(0x30D158)),
             selection: Some(Color::hex(0x30D158)),
             ..SystemSettings::DEFAULT
         };
-        let asal = Theme::tailwind(Appearance::Light);
-        assert_eq!(s.apply(asal, AccentSource::Preset), asal);
+        let origin = Theme::tailwind(Appearance::Light);
+        assert_eq!(s.apply(origin, AccentSource::Preset), origin);
 
         // …and an application with its own accent beats the OS.
-        let ungu = Color::hex(0x7C3AED);
-        let t = s.apply(asal, AccentSource::Custom(ungu));
-        assert_eq!(t.color.accent, ungu);
+        let purple = Color::hex(0x7C3AED);
+        let t = s.apply(origin, AccentSource::Custom(purple));
+        assert_eq!(t.color.accent, purple);
         // The OS selection color only travels with the OS accent.
         assert_ne!(t.color.selection.with_alpha(1.0), Color::hex(0x30D158));
     }
 
     #[test]
-    fn warna_seleksi_os_diterapkan_terpisah_dari_aksen() {
+    fn the_os_selection_color_applies_separately_from_the_accent() {
         let s = SystemSettings {
             accent: Some(Color::hex(0x007AFF)),
             selection: Some(Color::hex(0xB3E5C7)),
@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn reduce_transparency_ikut_dalam_satu_pintu_yang_sama() {
+    fn reduce_transparency_goes_through_the_same_single_door() {
         let s = SystemSettings {
             transparency: Transparency::Reduced,
             ..SystemSettings::DEFAULT
@@ -414,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn aksen_diterapkan_sebelum_diburamkan() {
+    fn accent_is_applied_before_translucency_is_removed() {
         // If the order were the other way round, the *new* accent would still
         // be translucent while the *old* one had been flattened.
         let s = SystemSettings {
@@ -428,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn diff_hanya_menandai_yang_benar_benar_berubah() {
+    fn diff_flags_only_what_really_changed() {
         let a = SystemSettings::DEFAULT;
         assert_eq!(a.diff(&a), Dirty::NONE);
 
@@ -455,12 +455,12 @@ mod tests {
     }
 
     #[test]
-    fn env_menimpa_apa_yang_dibaca_dari_os() {
-        let dari_os = SystemSettings {
+    fn env_overrides_what_was_read_from_the_os() {
+        let from_os = SystemSettings {
             accent: Some(Color::hex(0x007AFF)),
             ..SystemSettings::DEFAULT
         };
-        let s = dari_os.with_env(env(&[
+        let s = from_os.with_env(env(&[
             (ENV_ACCENT, "#FF2D55"),
             (ENV_REDUCE_MOTION, "1"),
             (ENV_REDUCE_TRANSPARENCY, "true"),
@@ -471,43 +471,43 @@ mod tests {
     }
 
     #[test]
-    fn env_bisa_memaksa_kembali_ke_aksen_preset() {
-        let dari_os = SystemSettings {
+    fn env_can_force_the_preset_accent_back() {
+        let from_os = SystemSettings {
             accent: Some(Color::hex(0x007AFF)),
             selection: Some(Color::hex(0x007AFF)),
             ..SystemSettings::DEFAULT
         };
-        let s = dari_os.with_env(env(&[(ENV_ACCENT, "none"), (ENV_SELECTION, "NONE")]));
+        let s = from_os.with_env(env(&[(ENV_ACCENT, "none"), (ENV_SELECTION, "NONE")]));
         assert_eq!(s.accent, None);
         assert_eq!(s.selection, None);
     }
 
     #[test]
-    fn env_yang_tidak_masuk_akal_diabaikan_bukan_panik() {
-        let dari_os = SystemSettings {
+    fn a_nonsensical_env_is_ignored_not_a_panic() {
+        let from_os = SystemSettings {
             accent: Some(Color::hex(0x007AFF)),
             ..SystemSettings::DEFAULT
         };
-        let s = dari_os.with_env(env(&[
-            (ENV_ACCENT, "ungu tua"),
-            (ENV_REDUCE_MOTION, "mungkin"),
+        let s = from_os.with_env(env(&[
+            (ENV_ACCENT, "dark purple"),
+            (ENV_REDUCE_MOTION, "maybe"),
         ]));
         assert_eq!(s.accent, Some(Color::hex(0x007AFF)));
         assert_eq!(s.motion, Motion::Full);
     }
 
     #[test]
-    fn env_kosong_membiarkan_setelan_os_apa_adanya() {
-        let dari_os = SystemSettings {
+    fn an_empty_env_leaves_the_os_settings_as_they_are() {
+        let from_os = SystemSettings {
             accent: Some(Color::hex(0x007AFF)),
             motion: Motion::Reduced,
             ..SystemSettings::DEFAULT
         };
-        assert_eq!(dari_os.with_env(|_| None), dari_os);
+        assert_eq!(from_os.with_env(|_| None), from_os);
     }
 
     #[test]
-    fn parse_hex_menerima_bentuk_yang_lazim() {
+    fn parse_hex_accepts_the_common_forms() {
         assert_eq!(parse_hex_color("#FF2D55"), Some(Color::hex(0xFF2D55)));
         assert_eq!(parse_hex_color("ff2d55"), Some(Color::hex(0xFF2D55)));
         assert_eq!(parse_hex_color("  #ff2d55  "), Some(Color::hex(0xFF2D55)));
@@ -518,18 +518,18 @@ mod tests {
     }
 
     #[test]
-    fn parse_bool_menerima_ejaan_yang_lazim() {
-        for benar in ["1", "true", "TRUE", "yes", "on", " on "] {
-            assert_eq!(parse_bool(benar), Some(true), "{benar}");
+    fn parse_bool_accepts_the_common_spellings() {
+        for correct in ["1", "true", "TRUE", "yes", "on", " on "] {
+            assert_eq!(parse_bool(correct), Some(true), "{correct}");
         }
-        for salah in ["0", "false", "no", "off"] {
-            assert_eq!(parse_bool(salah), Some(false), "{salah}");
+        for wrong in ["0", "false", "no", "off"] {
+            assert_eq!(parse_bool(wrong), Some(false), "{wrong}");
         }
-        assert_eq!(parse_bool("kadang"), None);
+        assert_eq!(parse_bool("sometimes"), None);
     }
 
     #[test]
-    fn sumber_aksen_memilih_pemenang() {
+    fn the_accent_source_picks_the_winner() {
         let os = Some(Color::hex(0x007AFF));
         assert_eq!(AccentSource::System.color(os), os);
         assert_eq!(AccentSource::System.color(None), None);
@@ -543,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn label_ringkas_untuk_banner_debug() {
+    fn a_compact_label_for_the_debug_banner() {
         assert!(SystemSettings::DEFAULT.label().contains("preset"));
         let s = SystemSettings {
             accent: Some(Color::hex(0xFF2D55)),
@@ -555,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn membaca_setelan_os_tidak_pernah_gagal() {
+    fn reading_os_settings_never_fails() {
         // Whatever the machine running the tests has configured, reading it
         // must produce a usable value rather than an error path.
         for appearance in [Appearance::Light, Appearance::Dark] {
