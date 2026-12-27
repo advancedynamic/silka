@@ -337,24 +337,28 @@ mod tests {
     const MILLION_A: &str = "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
 
     #[test]
-    fn vektor_kosong() {
+    fn empty_vector() {
         assert_eq!(sha256(b"").to_string(), EMPTY);
     }
 
     #[test]
-    fn vektor_abc() {
+    fn abc_vector() {
         assert_eq!(sha256(b"abc").to_string(), ABC);
     }
 
     #[test]
-    fn vektor_dua_blok() {
+    fn two_block_vector() {
         let message = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
-        assert_eq!(message.len(), 56, "vektor ini justru menguji batas padding");
+        assert_eq!(
+            message.len(),
+            56,
+            "this vector is what tests the padding boundary"
+        );
         assert_eq!(sha256(message).to_string(), TWO_BLOCK);
     }
 
     #[test]
-    fn vektor_sejuta_a() {
+    fn million_a_vector() {
         let mut hasher = Sha256::new();
         let chunk = [b'a'; 1000];
         for _ in 0..1000 {
@@ -364,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn potongan_tak_rata_sama_dengan_sekali_jalan() {
+    fn uneven_chunks_equal_a_single_pass() {
         let message: Vec<u8> = (0u8..=255).cycle().take(1000).collect();
         let once = sha256(&message);
 
@@ -380,7 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn panjang_tepat_di_batas_padding() {
+    fn lengths_exactly_at_the_padding_boundary() {
         // 55, 56, 63, 64 and 119/120 are every place the padding branch changes.
         for length in [54usize, 55, 56, 57, 63, 64, 65, 119, 120, 121] {
             let message = vec![b'x'; length];
@@ -389,13 +393,13 @@ mod tests {
             assert_eq!(
                 streamed.finish(),
                 sha256(&message),
-                "panjang {length} berbeda antara sekali jalan dan streaming"
+                "length {length} differs between a single pass and streaming"
             );
         }
     }
 
     #[test]
-    fn digest_bolak_balik() {
+    fn digest_round_trip() {
         let digest = sha256(b"abc");
         assert_eq!(Digest::parse(ABC).unwrap(), digest);
         assert_eq!(Digest::parse(&format!("sha256:{ABC}")).unwrap(), digest);
@@ -404,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn digest_yang_ditolak() {
+    fn rejected_digests() {
         assert_eq!(Digest::parse("abcd"), Err(DigestError::WrongLength));
         assert_eq!(Digest::parse(&"z".repeat(64)), Err(DigestError::NotHex));
         assert_eq!(
@@ -414,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn from_bytes_bolak_balik() {
+    fn from_bytes_round_trips() {
         let digest = sha256(b"abc");
         assert_eq!(Digest::from_bytes(*digest.as_bytes()), digest);
     }

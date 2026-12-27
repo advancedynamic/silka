@@ -381,7 +381,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nama_halaman_bolak_balik_tanpa_kehilangan_apa_pun() {
+    fn page_names_round_trip_without_losing_anything() {
         for page in Page::ALL {
             assert_eq!(Page::from_name(page.slug()), Some(page));
             assert_eq!(Page::ALL[page.index()], page);

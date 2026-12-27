@@ -208,15 +208,15 @@ pub fn chevron_path(box_rect: Rect, progress: f32, rtl: bool) -> Vec<Point> {
     if box_rect.size.is_empty() {
         return Vec::new();
     }
-    let sisi = box_rect.size.min_side();
-    let pusat = box_rect.center();
-    let sudut = progress.clamp(0.0, 1.0) * core::f32::consts::FRAC_PI_2;
-    let (sin, cos) = sudut.sin_cos();
+    let side = box_rect.size.min_side();
+    let middle = box_rect.center();
+    let corner = progress.clamp(0.0, 1.0) * core::f32::consts::FRAC_PI_2;
+    let (sin, cos) = corner.sin_cos();
 
     CHEVRON_PATH
         .iter()
         .map(|(x, y)| {
-            let (x, y) = (x * sisi, y * sisi);
+            let (x, y) = (x * side, y * side);
             // Clockwise in screen coordinates (y grows downwards), so a
             // trailing-pointing chevron becomes a downward one.
             let (rx, ry) = (x * cos - y * sin, x * sin + y * cos);
@@ -224,7 +224,7 @@ pub fn chevron_path(box_rect: Rect, progress: f32, rtl: bool) -> Vec<Point> {
             // way; mirroring the whole path also mirrors the rotation, which is
             // exactly what is wanted (§9.8).
             let rx = if rtl { -rx } else { rx };
-            Point::new(pusat.x + rx, pusat.y + ry)
+            Point::new(middle.x + rx, middle.y + ry)
         })
         .collect()
 }
@@ -256,8 +256,8 @@ pub struct TreeBody {
     gap_shape: Option<(usize, usize, f32)>,
     /// How much room has been made for it, 0…1 — the height animation itself.
     gap_progress: SpringValue<f32>,
-    sel_y: SpringValue<f32>,
-    sel_alpha: SpringValue<f32>,
+    cell_y: SpringValue<f32>,
+    cell_alpha: SpringValue<f32>,
     hover_y: SpringValue<f32>,
     hover_alpha: SpringValue<f32>,
     press_alpha: SpringValue<f32>,
@@ -270,8 +270,8 @@ pub struct TreeBody {
     /// A row waiting to be scrolled into view (served by [`super::sync`]).
     reveal: Option<usize>,
     /// The type-to-jump buffer and when its last letter arrived.
-    ketikan: String,
-    ketikan_pada: Duration,
+    typed: String,
+    typed_at: Duration,
 }
 
 /// The row highlight spring.
@@ -279,7 +279,7 @@ pub struct TreeBody {
 /// **Decorative** on purpose: what carries the information is *which* row is
 /// selected, not the highlight's journey there. Under reduced motion the
 /// highlight is simply where it belongs (§3.5).
-fn sorotan_spring(spring: Spring) -> SpringValue<f32> {
+fn highlight_spring(spring: Spring) -> SpringValue<f32> {
     SpringValue::new(0.0).with_spring(spring).decorative()
 }
 
@@ -306,24 +306,24 @@ impl TreeBody {
             // it is what tells the user where the new rows came from, so
             // reduced motion drops its bounce and keeps the movement (§3.5).
             gap_progress: SpringValue::new(1.0).with_spring(props.gap_spring),
-            sel_y: sorotan_spring(props.spring),
-            sel_alpha: sorotan_spring(props.spring),
-            hover_y: sorotan_spring(props.spring),
-            hover_alpha: sorotan_spring(props.spring),
-            press_alpha: sorotan_spring(props.spring),
+            cell_y: highlight_spring(props.spring),
+            cell_alpha: highlight_spring(props.spring),
+            hover_y: highlight_spring(props.spring),
+            hover_alpha: highlight_spring(props.spring),
+            press_alpha: highlight_spring(props.spring),
             hovered: None,
             pressed: None,
             focused: false,
             rtl: false,
             width: 0.0,
             reveal: None,
-            ketikan: String::new(),
-            ketikan_pada: Duration::ZERO,
+            typed: String::new(),
+            typed_at: Duration::ZERO,
         };
         node.adopt_gap(props.gap);
         // A tree born with a selection (restored state) does **not** animate
         // its highlight in: that is not motion, that is the initial state.
-        node.pasang_seleksi(false);
+        node.install_selection(false);
         node
     }
 
@@ -414,8 +414,8 @@ impl TreeBody {
     /// True while any highlight or the disclosure animation is still moving.
     pub fn is_animating(&self) -> bool {
         self.gap_progress.is_animating()
-            || self.sel_y.is_animating()
-            || self.sel_alpha.is_animating()
+            || self.cell_y.is_animating()
+            || self.cell_alpha.is_animating()
             || self.hover_y.is_animating()
             || self.hover_alpha.is_animating()
             || self.press_alpha.is_animating()
@@ -433,19 +433,19 @@ impl TreeBody {
     /// a collapse settles, the rows it was holding on stage are released back
     /// to the flattening (`TreeState::clear_collapsing`).
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let sebelum = self.posisi();
+        let before = self.position();
         tick.advance(&mut self.gap_progress);
-        tick.advance(&mut self.sel_y);
-        tick.advance(&mut self.sel_alpha);
+        tick.advance(&mut self.cell_y);
+        tick.advance(&mut self.cell_alpha);
         tick.advance(&mut self.hover_y);
         tick.advance(&mut self.hover_alpha);
         tick.advance(&mut self.press_alpha);
 
         if self.gap_shape.is_some() && !self.gap_progress.is_animating() {
-            let menutup = self.gap_shape.is_some_and(|(_, _, t)| t <= 0.0);
+            let closing = self.gap_shape.is_some_and(|(_, _, t)| t <= 0.0);
             self.gap_shape = None;
             if let Some(state) = self.state {
-                if menutup {
+                if closing {
                     state.clear_collapsing();
                 }
                 state.publish_gap(None);
@@ -453,14 +453,14 @@ impl TreeBody {
         } else if let (Some(state), Some(gap)) = (self.state, self.gap()) {
             state.publish_gap(Some(gap));
         }
-        sebelum != self.posisi()
+        before != self.position()
     }
 
-    pub(super) fn posisi(&self) -> [f32; 6] {
+    pub(super) fn position(&self) -> [f32; 6] {
         [
             self.gap_progress.position(),
-            self.sel_y.position(),
-            self.sel_alpha.position(),
+            self.cell_y.position(),
+            self.cell_alpha.position(),
             self.hover_y.position(),
             self.hover_alpha.position(),
             self.press_alpha.position(),
@@ -470,8 +470,8 @@ impl TreeBody {
     /// Finish all motion instantly (tests, snapshots).
     pub fn settle(&mut self) {
         self.gap_progress.settle();
-        self.sel_y.settle();
-        self.sel_alpha.settle();
+        self.cell_y.settle();
+        self.cell_alpha.settle();
         self.hover_y.settle();
         self.hover_alpha.settle();
         self.press_alpha.settle();
@@ -485,8 +485,8 @@ impl TreeBody {
 
     /// Swap the highlight spring without disturbing motion in flight.
     pub fn set_spring(&mut self, spring: Spring) {
-        self.sel_y.set_spring(spring);
-        self.sel_alpha.set_spring(spring);
+        self.cell_y.set_spring(spring);
+        self.cell_alpha.set_spring(spring);
         self.hover_y.set_spring(spring);
         self.hover_alpha.set_spring(spring);
         self.press_alpha.set_spring(spring);
@@ -494,7 +494,7 @@ impl TreeBody {
 
     /// The spring driving the highlights.
     pub fn spring(&self) -> Spring {
-        self.sel_y.spring()
+        self.cell_y.spring()
     }
 
     /// Take on the disclosure animation the view has resolved.
@@ -509,26 +509,26 @@ impl TreeBody {
                     self.gap_progress.jump_to(1.0);
                 }
             }
-            (Some((first, len, target)), Some(baru)) if first == baru.first && len == baru.len => {
-                if target != baru.target {
-                    self.gap_shape = Some((baru.first, baru.len, baru.target));
-                    self.gap_progress.set_target(baru.target);
+            (Some((first, len, target)), Some(new)) if first == new.first && len == new.len => {
+                if target != new.target {
+                    self.gap_shape = Some((new.first, new.len, new.target));
+                    self.gap_progress.set_target(new.target);
                 }
             }
-            (_, Some(baru)) => {
-                self.gap_shape = Some((baru.first, baru.len, baru.target));
-                self.gap_progress.jump_to(baru.progress);
-                self.gap_progress.set_target(baru.target);
+            (_, Some(new)) => {
+                self.gap_shape = Some((new.first, new.len, new.target));
+                self.gap_progress.jump_to(new.progress);
+                self.gap_progress.set_target(new.target);
             }
         }
     }
 
     /// Aim the selection highlight at the active row.
-    fn pasang_seleksi(&mut self, animasi: bool) {
+    fn install_selection(&mut self, animation: bool) {
         let Some(i) = self.selection.lead().filter(|_| self.mode.is_selectable()) else {
-            self.sel_alpha.set_target(0.0);
-            if !animasi {
-                self.sel_alpha.settle();
+            self.cell_alpha.set_target(0.0);
+            if !animation {
+                self.cell_alpha.settle();
             }
             return;
         };
@@ -536,19 +536,19 @@ impl TreeBody {
         // A highlight that is only appearing does **not** glide in from the
         // last row: it fades in where it belongs. Only moves between rows
         // glide, and only while the highlight is already visible.
-        if self.sel_alpha.position() <= 0.0 || !animasi || !self.style.glide {
-            self.sel_y.jump_to(y);
+        if self.cell_alpha.position() <= 0.0 || !animation || !self.style.glide {
+            self.cell_y.jump_to(y);
         } else {
-            self.sel_y.set_target(y);
+            self.cell_y.set_target(y);
         }
-        self.sel_alpha.set_target(1.0);
-        if !animasi {
-            self.sel_y.jump_to(y);
-            self.sel_alpha.settle();
+        self.cell_alpha.set_target(1.0);
+        if !animation {
+            self.cell_y.jump_to(y);
+            self.cell_alpha.settle();
         }
     }
 
-    fn pasang_hover(&mut self, index: Option<usize>) {
+    fn set_hover(&mut self, index: Option<usize>) {
         let Some(i) = index else {
             self.hover_alpha.set_target(0.0);
             return;
@@ -563,12 +563,12 @@ impl TreeBody {
     }
 
     /// Set the selection on the node **and** publish it to [`TreeState`].
-    pub(super) fn set_selection(&mut self, selection: Selection, animasi: bool) -> bool {
+    pub(super) fn set_selection(&mut self, selection: Selection, animation: bool) -> bool {
         if self.selection == selection {
             return false;
         }
         self.selection = selection;
-        self.pasang_seleksi(animasi);
+        self.install_selection(animation);
         if let Some(state) = self.state {
             state.set_selection(self.selection.clone());
         }
@@ -594,20 +594,20 @@ impl TreeBody {
         if !row.expandable {
             return false;
         }
-        let (key, buka) = (row.key, !row.expanded);
+        let (key, open) = (row.key, !row.expanded);
         let Some(state) = self.state else {
             return false;
         };
-        if !state.set_open(key, buka) {
+        if !state.set_open(key, open) {
             return false;
         }
-        let aksi = if buka {
+        let action = if open {
             self.on_expand.clone()
         } else {
             self.on_collapse.clone()
         };
-        if let Some(aksi) = aksi {
-            aksi.call(key);
+        if let Some(action) = action {
+            action.call(key);
         }
         true
     }
@@ -624,12 +624,12 @@ impl TreeBody {
     }
 
     /// The row at local point `p` (content coordinates).
-    fn baris_di(&self, p: Point) -> Option<usize> {
+    fn row_at(&self, p: Point) -> Option<usize> {
         self.metrics().index_at(p.y)
     }
 
     /// True when the point falls on the chevron band of `index`.
-    fn di_chevron(&self, index: usize, p: Point) -> bool {
+    fn at_chevron(&self, index: usize, p: Point) -> bool {
         let Some(row) = self.flat.get(index) else {
             return false;
         };
@@ -637,15 +637,15 @@ impl TreeBody {
             return false;
         }
         let x = self.reading_x(p.x);
-        let mulai = self.style.padding + row.depth as f32 * self.style.indent;
-        x >= mulai - self.style.chevron_gap && x < mulai + self.style.toggle_band()
+        let start = self.style.padding + row.depth as f32 * self.style.indent;
+        x >= start - self.style.chevron_gap && x < start + self.style.toggle_band()
     }
 
     /// True when the point lands on the scrollbar track floating over the tree.
     ///
     /// On the **trailing** edge, wherever the scroll container drew the bar:
     /// right in an LTR document, left in an RTL one (§9.8).
-    fn di_jalur_scrollbar(&self, p: Point) -> bool {
+    fn on_scrollbar_track(&self, p: Point) -> bool {
         if self.bar_inset <= 0.0 || self.metrics().max_scroll() <= 0.0 {
             return false;
         }
@@ -658,50 +658,50 @@ impl TreeBody {
 
     // -- input ------------------------------------------------------------
 
-    fn penunjuk(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
+    fn pointer(&mut self, ctx: &mut EventCtx<'_>, p: &PointerEvent) {
         match p.phase {
             PointerPhase::Enter | PointerPhase::Move => {
-                let baris = self.baris_di(ctx.local());
-                if self.hovered != baris {
-                    self.hovered = baris;
-                    self.pasang_hover(baris);
+                let row_view = self.row_at(ctx.local());
+                if self.hovered != row_view {
+                    self.hovered = row_view;
+                    self.set_hover(row_view);
                     ctx.request_animation();
                     ctx.request_paint();
                 }
             }
             PointerPhase::Leave => {
                 if self.hovered.take().is_some() {
-                    self.pasang_hover(None);
+                    self.set_hover(None);
                     self.press_alpha.set_target(0.0);
                     ctx.request_animation();
                     ctx.request_paint();
                 }
             }
             PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
-                if self.di_jalur_scrollbar(ctx.local()) {
+                if self.on_scrollbar_track(ctx.local()) {
                     return;
                 }
-                let Some(baris) = self.baris_di(ctx.local()) else {
+                let Some(row_view) = self.row_at(ctx.local()) else {
                     return;
                 };
                 // The chevron is a control of its own: clicking it opens the
                 // node **without** disturbing the selection, exactly as
                 // NSOutlineView does.
-                if self.di_chevron(baris, ctx.local()) {
-                    self.toggle_row(baris);
+                if self.at_chevron(row_view, ctx.local()) {
+                    self.toggle_row(row_view);
                     ctx.request_animation();
                     ctx.request_paint();
                     ctx.handled();
                     return;
                 }
-                self.pressed = Some(baris);
+                self.pressed = Some(row_view);
                 self.press_alpha.set_target(1.0);
                 ctx.capture_pointer();
                 if self.mode.is_selectable() {
                     ctx.request_focus();
-                    let mut seleksi = self.selection.clone();
-                    if seleksi.apply_click(baris, p.modifiers, self.mode) {
-                        self.set_selection(seleksi, true);
+                    let mut selection = self.selection.clone();
+                    if selection.apply_click(row_view, p.modifiers, self.mode) {
+                        self.set_selection(selection, true);
                     }
                 }
                 ctx.request_animation();
@@ -709,9 +709,9 @@ impl TreeBody {
                 ctx.handled();
             }
             PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                let baris = self.baris_di(ctx.local());
-                let ditekan = self.pressed.take();
-                if ditekan.is_none() {
+                let row_view = self.row_at(ctx.local());
+                let pressed = self.pressed.take();
+                if pressed.is_none() {
                     return;
                 }
                 self.press_alpha.set_target(0.0);
@@ -719,15 +719,15 @@ impl TreeBody {
                 // A double tap opens a branch and activates a leaf — the habit
                 // of Finder's list view. `== 2` rather than `>= 2`: a third and
                 // fourth tap must not toggle it back and forth.
-                if ditekan == baris && p.click_count == 2 {
-                    if let Some(i) = baris {
-                        let cabang = self.flat.get(i).is_some_and(|r| r.expandable);
-                        if cabang {
+                if pressed == row_view && p.click_count == 2 {
+                    if let Some(i) = row_view {
+                        let branch = self.flat.get(i).is_some_and(|r| r.expandable);
+                        if branch {
                             self.toggle_row(i);
-                        } else if let (Some(aksi), Some(row)) =
+                        } else if let (Some(action), Some(row)) =
                             (self.on_activate.clone(), self.flat.get(i))
                         {
-                            aksi.call(row.key);
+                            action.call(row.key);
                         }
                     }
                 }
@@ -745,33 +745,33 @@ impl TreeBody {
     }
 
     /// How many rows fit in one screenful (Page Up/Down).
-    fn sehalaman(&self) -> usize {
+    fn one_page(&self) -> usize {
         if self.metrics.extent <= 0.0 {
             return 1;
         }
-        let muat = (self.metrics.viewport / self.metrics.extent).floor();
-        if muat >= 1.0 {
-            muat as usize
+        let load = (self.metrics.viewport / self.metrics.extent).floor();
+        if load >= 1.0 {
+            load as usize
         } else {
             1
         }
     }
 
     /// The target row after moving `delta` steps from the active row.
-    fn langkah(&self, delta: isize) -> usize {
-        let terakhir = (self.flat.len().max(1) - 1) as isize;
+    fn step(&self, delta: isize) -> usize {
+        let last = (self.flat.len().max(1) - 1) as isize;
         match self.selection.lead() {
             None if delta > 0 => 0,
-            None => terakhir as usize,
-            Some(i) => (i as isize + delta).clamp(0, terakhir) as usize,
+            None => last as usize,
+            Some(i) => (i as isize + delta).clamp(0, last) as usize,
         }
     }
 
     /// Move the active row to `index` (extending the selection with ⇧).
-    fn pindah(&mut self, ctx: &mut EventCtx<'_>, index: usize, extend: bool) {
-        let mut seleksi = self.selection.clone();
-        seleksi.apply_move(index, extend, self.mode);
-        self.set_selection(seleksi, true);
+    fn relocate(&mut self, ctx: &mut EventCtx<'_>, index: usize, extend: bool) {
+        let mut selection = self.selection.clone();
+        selection.apply_move(index, extend, self.mode);
+        self.set_selection(selection, true);
         // Scrolling to the active row is `sync`'s job — it is the one holding
         // the tree.
         self.reveal = Some(index);
@@ -781,7 +781,7 @@ impl TreeBody {
     }
 
     /// The arrow that opens: → in a left-to-right layout, ← in a mirrored one.
-    fn kunci_buka(&self) -> NamedKey {
+    fn open_key(&self) -> NamedKey {
         if self.rtl {
             NamedKey::ArrowLeft
         } else {
@@ -790,7 +790,7 @@ impl TreeBody {
     }
 
     /// The arrow that closes.
-    fn kunci_tutup(&self) -> NamedKey {
+    fn close_key(&self) -> NamedKey {
         if self.rtl {
             NamedKey::ArrowRight
         } else {
@@ -799,32 +799,32 @@ impl TreeBody {
     }
 
     /// → : open a closed branch, or step **into** an open one.
-    fn buka_atau_masuk(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
+    fn open_or_enter(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
         let Some(row) = self.flat.get(index) else {
             return;
         };
-        let (expandable, expanded, punya_anak) =
+        let (expandable, expanded, has_children) =
             (row.expandable, row.expanded, row.descendants > 0);
         if expandable && !expanded {
             self.toggle_row(index);
             ctx.request_animation();
             ctx.request_paint();
-        } else if expanded && punya_anak && index + 1 < self.flat.len() {
-            self.pindah(ctx, index + 1, false);
+        } else if expanded && has_children && index + 1 < self.flat.len() {
+            self.relocate(ctx, index + 1, false);
             return;
         }
         ctx.handled();
     }
 
     /// ← : close an open branch, or step **out** to the parent.
-    fn tutup_atau_naik(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
+    fn close_or_go_up(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
         let expanded = self.flat.get(index).is_some_and(|r| r.expanded);
         if expanded {
             self.toggle_row(index);
             ctx.request_animation();
             ctx.request_paint();
-        } else if let Some(induk) = self.flat.parent_of(index) {
-            self.pindah(ctx, induk, false);
+        } else if let Some(parent) = self.flat.parent_of(index) {
+            self.relocate(ctx, parent, false);
             return;
         }
         ctx.handled();
@@ -837,50 +837,50 @@ impl TreeBody {
     /// starts **after** the active row so the same letter walks through every
     /// match, and a prefix that matches nothing falls back to the last letter
     /// alone rather than sitting there doing nothing.
-    fn typeahead(&mut self, c: char, waktu: Duration) -> Option<usize> {
+    fn typeahead(&mut self, c: char, time: Duration) -> Option<usize> {
         if c.is_control() || self.flat.is_empty() {
             return None;
         }
-        let baru = waktu.saturating_sub(self.ketikan_pada) > TYPEAHEAD_PAUSE;
-        if baru {
-            self.ketikan.clear();
+        let new = time.saturating_sub(self.typed_at) > TYPEAHEAD_PAUSE;
+        if new {
+            self.typed.clear();
         }
-        self.ketikan_pada = waktu;
-        self.ketikan.extend(c.to_lowercase());
+        self.typed_at = time;
+        self.typed.extend(c.to_lowercase());
         // Extending a prefix searches from the active row itself (the row that
         // already matches it); a fresh prefix searches from the next one, so
         // pressing the same letter twice does not stand still.
-        let mulai = match self.selection.lead() {
-            Some(i) if self.ketikan.chars().count() > 1 => i,
+        let start = match self.selection.lead() {
+            Some(i) if self.typed.chars().count() > 1 => i,
             Some(i) => i + 1,
             None => 0,
         };
-        if let Some(i) = find_prefix(self.flat.rows(), mulai, &self.ketikan) {
+        if let Some(i) = find_prefix(self.flat.rows(), start, &self.typed) {
             return Some(i);
         }
-        if self.ketikan.chars().count() > 1 {
-            self.ketikan.clear();
-            self.ketikan.extend(c.to_lowercase());
-            return find_prefix(self.flat.rows(), mulai, &self.ketikan);
+        if self.typed.chars().count() > 1 {
+            self.typed.clear();
+            self.typed.extend(c.to_lowercase());
+            return find_prefix(self.flat.rows(), start, &self.typed);
         }
         None
     }
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         if self.flat.is_empty() || !self.mode.is_selectable() {
             return;
         }
         let m = k.modifiers;
-        let aktif = self.selection.lead();
+        let active = self.selection.lead();
 
         // ⌘A takes every visible row — a single range, however many there are.
         if self.mode == SelectionMode::Multiple
             && m.is_exactly(Modifiers::COMMAND)
             && matches!(&k.code, KeyCode::Character(c) if c.eq_ignore_ascii_case(&'a'))
         {
-            let mut seleksi = self.selection.clone();
-            seleksi.select_all(self.flat.len());
-            if self.set_selection(seleksi, true) {
+            let mut selection = self.selection.clone();
+            selection.select_all(self.flat.len());
+            if self.set_selection(selection, true) {
                 ctx.request_animation();
                 ctx.request_paint();
             }
@@ -900,14 +900,14 @@ impl TreeBody {
 
         // ←/→ : the two keys that make an outline an outline.
         if m.is_empty() {
-            if k.code.is(self.kunci_buka()) {
-                let i = aktif.unwrap_or(0);
-                self.buka_atau_masuk(ctx, i);
+            if k.code.is(self.open_key()) {
+                let i = active.unwrap_or(0);
+                self.open_or_enter(ctx, i);
                 return;
             }
-            if k.code.is(self.kunci_tutup()) {
-                let i = aktif.unwrap_or(0);
-                self.tutup_atau_naik(ctx, i);
+            if k.code.is(self.close_key()) {
+                let i = active.unwrap_or(0);
+                self.close_or_go_up(ctx, i);
                 return;
             }
         }
@@ -919,7 +919,7 @@ impl TreeBody {
             if let KeyCode::Character(c) = k.code {
                 if !c.is_control() {
                     if let Some(i) = self.typeahead(c, k.time) {
-                        self.pindah(ctx, i, false);
+                        self.relocate(ctx, i, false);
                         return;
                     }
                     ctx.handled();
@@ -931,57 +931,58 @@ impl TreeBody {
             return;
         }
 
-        let sehalaman = self.sehalaman() as isize;
-        let terakhir = self.flat.len() - 1;
-        let tujuan = match &k.code {
-            c if c.is(NamedKey::ArrowDown) => Some(self.langkah(1)),
-            c if c.is(NamedKey::ArrowUp) => Some(self.langkah(-1)),
-            c if c.is(NamedKey::PageDown) => Some(self.langkah(sehalaman)),
-            c if c.is(NamedKey::PageUp) => Some(self.langkah(-sehalaman)),
+        let one_page = self.one_page() as isize;
+        let last = self.flat.len() - 1;
+        let destination = match &k.code {
+            c if c.is(NamedKey::ArrowDown) => Some(self.step(1)),
+            c if c.is(NamedKey::ArrowUp) => Some(self.step(-1)),
+            c if c.is(NamedKey::PageDown) => Some(self.step(one_page)),
+            c if c.is(NamedKey::PageUp) => Some(self.step(-one_page)),
             c if c.is(NamedKey::Home) => Some(0),
-            c if c.is(NamedKey::End) => Some(terakhir),
+            c if c.is(NamedKey::End) => Some(last),
             c if (c.is(NamedKey::Enter) || c.is(NamedKey::Space)) && m.is_empty() => {
-                let Some(i) = aktif else { return };
-                let cabang = self.flat.get(i).is_some_and(|r| r.expandable);
-                if cabang {
+                let Some(i) = active else { return };
+                let branch = self.flat.get(i).is_some_and(|r| r.expandable);
+                if branch {
                     self.toggle_row(i);
                     ctx.request_animation();
                     ctx.request_paint();
-                } else if let (Some(aksi), Some(row)) = (self.on_activate.clone(), self.flat.get(i))
+                } else if let (Some(action), Some(row)) =
+                    (self.on_activate.clone(), self.flat.get(i))
                 {
-                    aksi.call(row.key);
+                    action.call(row.key);
                 }
                 ctx.handled();
                 return;
             }
             _ => None,
         };
-        let Some(index) = tujuan else { return };
-        self.pindah(ctx, index, extend);
+        let Some(index) = destination else { return };
+        self.relocate(ctx, index, extend);
     }
 
     // -- painting ---------------------------------------------------------
 
-    fn sorot(&self, ctx: &mut PaintCtx<'_>, y: f32, warna: Color, alpha: f32) {
-        if alpha <= 0.0 || warna.a <= 0.0 {
+    fn highlight(&self, ctx: &mut PaintCtx<'_>, y: f32, color: Color, alpha: f32) {
+        if alpha <= 0.0 || color.a <= 0.0 {
             return;
         }
         ctx.quad(
             Quad::new(Rect::new(0.0, y, self.width, self.metrics.extent))
-                .background(warna.with_alpha(warna.a * alpha.clamp(0.0, 1.0)))
+                .background(color.with_alpha(color.a * alpha.clamp(0.0, 1.0)))
                 .corners(self.style.row_corners),
         );
     }
 
     /// True when a highlight at content `y` would land in the part of the block
     /// that has no room yet — where it would paint over the rows below.
-    fn tertutup_celah(&self, y: f32) -> bool {
+    fn hidden_by_gap(&self, y: f32) -> bool {
         let m = self.metrics();
         let Some(g) = m.gap.filter(|g| g.len > 0) else {
             return false;
         };
-        let atas = m.block_top();
-        y >= atas + m.block_height() && y < atas + g.len as f32 * self.metrics.extent
+        let top = m.block_top();
+        y >= top + m.block_height() && y < top + g.len as f32 * self.metrics.extent
     }
 }
 
@@ -1009,72 +1010,72 @@ impl RenderNode for TreeBody {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.rtl = ctx.direction().is_rtl();
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
             constraints.min_width
         };
-        self.width = lebar;
+        self.width = width;
         let m = self.metrics();
         let extent = self.metrics.extent;
 
-        let jumlah_anak = ctx.child_count();
-        let baris_c = BoxConstraints::new(lebar, lebar, extent, extent);
-        let mut anak = 0;
+        let child_count = ctx.child_count();
+        let row_c = BoxConstraints::new(width, width, extent, extent);
+        let mut child = 0;
         for i in self.window.before.indices() {
-            if anak >= jumlah_anak {
+            if child >= child_count {
                 break;
             }
-            let id = ctx.child(anak);
-            ctx.layout_child_boundary(id, baris_c);
+            let id = ctx.child(child);
+            ctx.layout_child_boundary(id, row_c);
             ctx.place_child(id, Point::new(0.0, m.row_top(i)));
-            anak += 1;
+            child += 1;
         }
         // The block being opened or closed lives inside its own clipping node,
         // and that node is exactly as tall as the room made so far. Everything
         // that makes a height animation an animation is in these five lines.
-        if !self.window.inside.is_empty() && anak < jumlah_anak {
-            let id = ctx.child(anak);
-            let tinggi = m.block_height().max(0.0);
-            ctx.layout_child_boundary(id, BoxConstraints::new(lebar, lebar, tinggi, tinggi));
+        if !self.window.inside.is_empty() && child < child_count {
+            let id = ctx.child(child);
+            let height = m.block_height().max(0.0);
+            ctx.layout_child_boundary(id, BoxConstraints::new(width, width, height, height));
             ctx.place_child(id, Point::new(0.0, m.block_top()));
-            anak += 1;
+            child += 1;
         }
         for i in self.window.after.indices() {
-            if anak >= jumlah_anak {
+            if child >= child_count {
                 break;
             }
-            let id = ctx.child(anak);
-            ctx.layout_child_boundary(id, baris_c);
+            let id = ctx.child(child);
+            ctx.layout_child_boundary(id, row_c);
             ctx.place_child(id, Point::new(0.0, m.row_top(i)));
-            anak += 1;
+            child += 1;
         }
 
-        let mut tinggi = m.content();
-        if self.has_empty && anak < jumlah_anak {
-            let id = ctx.child(anak);
+        let mut height = m.content();
+        if self.has_empty && child < child_count {
+            let id = ctx.child(child);
             // The empty state fills the viewport once its height is known, so
             // an application can centre its own content inside it.
-            let ruang = m.base.viewport.max(0.0);
-            let c = if ruang > 0.0 {
-                BoxConstraints::new(lebar, lebar, ruang, ruang)
+            let space = m.base.viewport.max(0.0);
+            let c = if space > 0.0 {
+                BoxConstraints::new(width, width, space, space)
             } else {
-                BoxConstraints::new(lebar, lebar, 0.0, f32::INFINITY)
+                BoxConstraints::new(width, width, 0.0, f32::INFINITY)
             };
-            let ukuran = ctx.layout_child_boundary(id, c);
+            let dims = ctx.layout_child_boundary(id, c);
             ctx.place_child(id, Point::ZERO);
-            tinggi = tinggi.max(ukuran.height);
+            height = height.max(dims.height);
         }
 
         // This node is as tall as the **whole** content even though only a
         // fraction of it is materialized — that is what keeps the scrollbar and
         // `max_scroll` up there correct without knowing anything about
         // virtualization.
-        let size = Size::new(lebar, constraints.constrain_height(tinggi));
+        let size = Size::new(width, constraints.constrain_height(height));
         if let Some(state) = self.state {
             state
                 .scroll_state()
-                .publish_content(tinggi, self.metrics.extent, 0.0);
+                .publish_content(height, self.metrics.extent, 0.0);
         }
         size
     }
@@ -1084,10 +1085,10 @@ impl RenderNode for TreeBody {
 
         if self.mode.is_selectable() {
             let hover_y = self.hover_y.position();
-            if self.hovered != self.selection.lead() && !self.tertutup_celah(hover_y) {
-                self.sorot(ctx, hover_y, self.style.hover, self.hover_alpha.position());
+            if self.hovered != self.selection.lead() && !self.hidden_by_gap(hover_y) {
+                self.highlight(ctx, hover_y, self.style.hover, self.hover_alpha.position());
             }
-            let warna = if self.focused {
+            let color = if self.focused {
                 self.style.selection
             } else {
                 self.style.selection_idle
@@ -1095,26 +1096,26 @@ impl RenderNode for TreeBody {
             // Only the ranges inside the window need a highlight: a selection
             // covering fifty thousand rows is still a handful of quads.
             let m = self.metrics();
-            for indeks in self.window.indices() {
-                if !self.selection.contains(indeks) {
+            for index in self.window.indices() {
+                if !self.selection.contains(index) {
                     continue;
                 }
-                let y = m.row_top(indeks);
+                let y = m.row_top(index);
                 // The active row is drawn by the gliding highlight below, so it
                 // must not be painted twice at two different places.
-                if Some(indeks) == self.selection.lead() {
+                if Some(index) == self.selection.lead() {
                     continue;
                 }
-                self.sorot(ctx, y, warna, self.sel_alpha.position());
+                self.highlight(ctx, y, color, self.cell_alpha.position());
             }
-            let sel_y = self.sel_y.position();
-            if !self.tertutup_celah(sel_y) {
-                self.sorot(ctx, sel_y, warna, self.sel_alpha.position());
+            let cell_y = self.cell_y.position();
+            if !self.hidden_by_gap(cell_y) {
+                self.highlight(ctx, cell_y, color, self.cell_alpha.position());
             }
             if let Some(i) = self.pressed {
                 let y = m.row_top(i);
-                if !self.tertutup_celah(y) {
-                    self.sorot(ctx, y, self.style.pressed, self.press_alpha.position());
+                if !self.hidden_by_gap(y) {
+                    self.highlight(ctx, y, self.style.pressed, self.press_alpha.position());
                 }
             }
         }
@@ -1124,15 +1125,15 @@ impl RenderNode for TreeBody {
         // The focus ring goes **above** the row content and inside the row's
         // rect: a focused tree has to stay readable even when the whole row
         // already sits on the selection color.
-        if self.focused && self.sel_alpha.position() > 0.0 {
+        if self.focused && self.cell_alpha.position() > 0.0 {
             if let Some(ring) = self
                 .style
                 .focus_ring
                 .filter(|r| r.width > 0.0 && r.color.a > 0.0)
             {
-                let y = self.sel_y.position();
-                if !self.tertutup_celah(y) {
-                    let kotak = Rect::new(0.0, y, self.width, self.metrics.extent)
+                let y = self.cell_y.position();
+                if !self.hidden_by_gap(y) {
+                    let bounds = Rect::new(0.0, y, self.width, self.metrics.extent)
                         .deflate(Insets::all(ring.width / 2.0));
                     let corners = Corners::new(
                         CornerRadii::all(
@@ -1141,7 +1142,7 @@ impl RenderNode for TreeBody {
                         self.style.row_corners.style,
                     );
                     ctx.quad(
-                        Quad::new(kotak)
+                        Quad::new(bounds)
                             .corners(corners)
                             .border(ring.width, ring.color),
                     );
@@ -1160,8 +1161,8 @@ impl RenderNode for TreeBody {
 
     fn event(&mut self, ctx: &mut EventCtx<'_>, event: &Event) {
         match event {
-            Event::Pointer(p) => self.penunjuk(ctx, p),
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Pointer(p) => self.pointer(ctx, p),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
                 // A tree that has just taken focus with nothing selected has
@@ -1173,11 +1174,11 @@ impl RenderNode for TreeBody {
                     && !self.flat.is_empty()
                     && self.selection.lead().is_none()
                 {
-                    let pertama = self.metrics().index_at(self.offset).unwrap_or(0);
-                    let mut seleksi = self.selection.clone();
-                    seleksi.apply_move(pertama, false, self.mode);
-                    self.set_selection(seleksi, false);
-                    self.reveal = Some(pertama);
+                    let first = self.metrics().index_at(self.offset).unwrap_or(0);
+                    let mut selection = self.selection.clone();
+                    selection.apply_move(first, false, self.mode);
+                    self.set_selection(selection, false);
+                    self.reveal = Some(first);
                 }
                 ctx.request_animation();
                 ctx.request_paint();
@@ -1237,7 +1238,7 @@ impl RenderNode for TreeGapBox {
     }
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
             constraints.min_width
@@ -1246,12 +1247,12 @@ impl RenderNode for TreeGapBox {
             let id = ctx.child(k);
             ctx.layout_child_boundary(
                 id,
-                BoxConstraints::new(lebar, lebar, self.extent, self.extent),
+                BoxConstraints::new(width, width, self.extent, self.extent),
             );
-            let baris = (self.first + k).saturating_sub(self.block_first) as f32;
-            ctx.place_child(id, Point::new(0.0, baris * self.extent));
+            let row_view = (self.first + k).saturating_sub(self.block_first) as f32;
+            ctx.place_child(id, Point::new(0.0, row_view * self.extent));
         }
-        Size::new(lebar, constraints.constrain_height(constraints.min_height))
+        Size::new(width, constraints.constrain_height(constraints.min_height))
     }
 
     fn access(&self, node: &mut AccessNode) {
@@ -1372,28 +1373,28 @@ impl RenderNode for TreeRowBox {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.rtl = ctx.direction().is_rtl();
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
             constraints.min_width
         };
-        let tinggi = constraints.constrain_height(constraints.min_height);
-        self.size = Size::new(lebar, tinggi);
+        let height = constraints.constrain_height(constraints.min_height);
+        self.size = Size::new(width, height);
         if ctx.child_count() == 0 {
             return self.size;
         }
         // Indentation is the row's own doing, not the application's: a page
         // that had to add padding per level would get it wrong the first time
         // a node moved.
-        let mulai = self.style.content_x(self.depth);
-        let sisa = (lebar - mulai - self.style.padding).max(0.0);
+        let start = self.style.content_x(self.depth);
+        let remaining = (width - start - self.style.padding).max(0.0);
         let child = ctx.child(0);
-        let ukuran = ctx.layout_child(child, BoxConstraints::new(0.0, sisa, 0.0, tinggi));
+        let dims = ctx.layout_child(child, BoxConstraints::new(0.0, remaining, 0.0, height));
         ctx.place_child(
             child,
             Point::new(
-                self.leading(mulai, ukuran.width.min(sisa)),
-                (tinggi - ukuran.height).max(0.0) / 2.0,
+                self.leading(start, dims.width.min(remaining)),
+                (height - dims.height).max(0.0) / 2.0,
             ),
         );
         self.size
@@ -1403,14 +1404,14 @@ impl RenderNode for TreeRowBox {
         let s = &self.style;
         let h = self.size.height;
         if s.guide_width > 0.0 && s.guide.a > 0.0 && self.depth > 0 {
-            let tebal = s.guide_width;
-            let mut garis = |x: f32, y: f32, tinggi: f32| {
+            let thickness = s.guide_width;
+            let mut line = |x: f32, y: f32, height: f32| {
                 ctx.quad(
                     Quad::new(Rect::new(
-                        self.leading(x - tebal / 2.0, tebal),
+                        self.leading(x - thickness / 2.0, thickness),
                         y,
-                        tebal,
-                        tinggi,
+                        thickness,
+                        height,
                     ))
                     .background(s.guide),
                 );
@@ -1419,38 +1420,38 @@ impl RenderNode for TreeRowBox {
             // whole height of this row.
             for c in 0..self.depth.saturating_sub(1) {
                 if self.guides & (1 << c) != 0 {
-                    garis(s.column_x(c), 0.0, h);
+                    line(s.column_x(c), 0.0, h);
                 }
             }
             // This row's own connector: ├ when more siblings follow, └ when it
             // is the last one.
             let x = s.column_x(self.depth - 1);
-            garis(x, 0.0, if self.last_sibling { h / 2.0 } else { h });
-            let ke = s.column_x(self.depth) - s.chevron_size / 2.0;
-            let panjang = (ke - x).max(0.0);
+            line(x, 0.0, if self.last_sibling { h / 2.0 } else { h });
+            let to = s.column_x(self.depth) - s.chevron_size / 2.0;
+            let length = (to - x).max(0.0);
             ctx.quad(
                 Quad::new(Rect::new(
-                    self.leading(x, panjang),
-                    (h - tebal) / 2.0,
-                    panjang,
-                    tebal,
+                    self.leading(x, length),
+                    (h - thickness) / 2.0,
+                    length,
+                    thickness,
                 ))
                 .background(s.guide),
             );
         }
 
         if self.expandable && s.chevron.a > 0.0 && s.chevron_stroke > 0.0 {
-            let kotak = self.chevron_rect();
-            let jalur = chevron_path(kotak, self.rotate.position(), self.rtl);
-            if jalur.len() >= 2 {
+            let bounds = self.chevron_rect();
+            let path = chevron_path(bounds, self.rotate.position(), self.rtl);
+            if path.len() >= 2 {
                 // ONE stroke for the whole chevron, round-capped and
                 // round-jointed: the shape a pen stamped a couple of dozen times
                 // was only ever approximating.
-                let mut goresan = Stroke::with_capacity(s.chevron, s.chevron_stroke, jalur.len())
+                let mut strokes = Stroke::with_capacity(s.chevron, s.chevron_stroke, path.len())
                     .cap(LineCap::Round)
                     .join(LineJoin::Round);
-                goresan.extend(jalur);
-                ctx.stroke(goresan);
+                strokes.extend(path);
+                ctx.stroke(strokes);
             }
         }
         ctx.paint_children();
@@ -1483,10 +1484,10 @@ impl RenderNode for TreeRowBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> silka_core::scheduler::Dirty {
-        let sebelum = self.rotate.position();
+        let before = self.rotate.position();
         tick.advance(&mut self.rotate);
         let mut dirty = silka_core::scheduler::Dirty::NONE;
-        if sebelum != self.rotate.position() {
+        if before != self.rotate.position() {
             dirty |= silka_core::scheduler::Dirty::PAINT;
         }
         if self.rotate.is_animating() {

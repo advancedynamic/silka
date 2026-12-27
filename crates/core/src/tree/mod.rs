@@ -44,9 +44,9 @@
 //!     &mut tree,
 //!     column([fixed(80.0, 20.0), fixed(120.0, 30.0)]).spacing(8.0),
 //! );
-//! let ukuran = tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
+//! let size = tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
 //! // 20 + 8 + 30 tall, as wide as the widest child.
-//! assert_eq!(ukuran, Size::new(120.0, 58.0));
+//! assert_eq!(size, Size::new(120.0, 58.0));
 //! ```
 
 mod arena;

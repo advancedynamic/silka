@@ -22,13 +22,13 @@ use silka_widgets::{
     button, button_variant, overlay_layer, sheet, switch, text_field, ButtonVariant,
 };
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Sheet";
+pub const TITLE: &str = "Sheet";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "A macOS-style modal: it comes down from the title \
+pub const CAPTION: &str = "A macOS-style modal: it comes down from the title \
     bar rather than appearing in the middle of the screen. Placement, backdrop, \
     focus trap and springs belong to the overlay system; the button order and \
     \"Return runs the default button\" belong to dialog. The only thing that \
@@ -36,117 +36,117 @@ pub const KETERANGAN: &str = "A macOS-style modal: it comes down from the title 
     attached to that edge.";
 
 /// The button that opens the plain sheet.
-pub const BUKA_EKSPOR: &str = "Export…";
+pub const OPEN_EXPORT: &str = "Export…";
 /// The button that opens the sheet carrying a form.
-pub const BUKA_BAGIKAN: &str = "Share…";
+pub const OPEN_SHARE: &str = "Share…";
 
 /// The plain sheet's title.
-pub const JUDUL_EKSPOR: &str = "Export invoice";
+pub const EXPORT_TITLE: &str = "Export invoice";
 /// The form sheet's title.
-pub const JUDUL_BAGIKAN: &str = "Share a link";
+pub const SHARE_TITLE: &str = "Share a link";
 
 /// The name of the field inside the form sheet.
-pub const KOLOM_EMAIL: &str = "Send to";
+pub const EMAIL_COLUMN: &str = "Send to";
 /// The name of the switch inside the form sheet.
-pub const SAKELAR_SALINAN: &str = "Send me a copy";
+pub const COPY_TOGGLE: &str = "Send me a copy";
 
 /// The answer shown before any button has been pressed.
-pub const BELUM_DIJAWAB: &str = "none yet";
+pub const NOT_ANSWERED: &str = "none yet";
 /// The summary line's prefix, so a test can find it without matching the value.
-pub const AWALAN_JAWABAN: &str = "Last answer: ";
+pub const ANSWER_PREFIX: &str = "Last answer: ";
 
 /// Which sheet is out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Buka {
+enum Open {
     /// None.
     #[default]
-    Tidak,
+    No,
     /// The plain one.
-    Ekspor,
+    Export,
     /// The one carrying a form.
-    Bagikan,
+    Share,
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
 
-    let buka = use_signal(|| Buka::Tidak);
-    let jawaban = use_signal(|| String::from(BELUM_DIJAWAB));
+    let open = use_signal(|| Open::No);
+    let answer = use_signal(|| String::from(NOT_ANSWERED));
     let email = use_signal(String::new);
-    let salinan = use_signal(|| false);
+    let copy_of = use_signal(|| false);
 
     // Written from inside the sheet and read on the page: proof that the
     // button pressed really runs its action rather than merely closing the
     // panel.
-    let jawab = move |apa: &'static str| {
+    let answer_with = move |what: &'static str| {
         move || {
-            jawaban.set(apa.to_string());
-            buka.set(Buka::Tidak);
+            answer.set(what.to_string());
+            open.set(Open::No);
         }
     };
 
-    let isi = kepala::halaman(
+    let content = header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
-        [kepala::spesimen(
+        TITLE,
+        CAPTION,
+        [header::specimen(
             &t,
             "Two sheets, one keyboard contract",
             [
                 View::from(
                     row([
-                        View::from(button(BUKA_EKSPOR).on_press(move || buka.set(Buka::Ekspor))),
+                        View::from(button(OPEN_EXPORT).on_press(move || open.set(Open::Export))),
                         View::from(
-                            button_variant(BUKA_BAGIKAN, ButtonVariant::Secondary)
-                                .on_press(move || buka.set(Buka::Bagikan)),
+                            button_variant(OPEN_SHARE, ButtonVariant::Secondary)
+                                .on_press(move || open.set(Open::Share)),
                         ),
                     ])
                     .spacing(t.space(3.0))
                     .cross(CrossAlign::Center),
                 ),
-                kepala::catatan(&t, format!("{AWALAN_JAWABAN}{}", jawaban.get())),
+                header::notes(&t, format!("{ANSWER_PREFIX}{}", answer.get())),
             ],
         )],
     );
 
-    overlay_layer(isi)
+    overlay_layer(content)
         .overlay(
-            sheet(JUDUL_EKSPOR)
+            sheet(EXPORT_TITLE)
                 .message(
                     "Pick a date range in the next window. The file is \
                      saved as CSV.",
                 )
-                .open(buka.get() == Buka::Ekspor)
-                .cancel("Cancel", jawab("Cancel"))
-                .confirm("Export", jawab("Export")),
+                .open(open.get() == Open::Export)
+                .cancel("Cancel", answer_with("Cancel"))
+                .confirm("Export", answer_with("Export")),
         )
         .overlay(
-            sheet(JUDUL_BAGIKAN)
+            sheet(SHARE_TITLE)
                 .message("Anyone with the link can read this invoice.")
-                .content(formulir(&t, email, salinan))
-                .open(buka.get() == Buka::Bagikan)
-                .cancel("Cancel", jawab("Cancel"))
-                .confirm("Send", jawab("Send")),
+                .content(form(&t, email, copy_of))
+                .open(open.get() == Open::Share)
+                .cancel("Cancel", answer_with("Cancel"))
+                .confirm("Send", answer_with("Send")),
         )
         .into()
 }
 
 /// The form inside the second sheet — the reason a sheet is wider than a
 /// dialog.
-fn formulir(t: &Theme, email: Signal<String>, salinan: Signal<bool>) -> View {
+fn form(t: &Theme, email: Signal<String>, copy_of: Signal<bool>) -> View {
     column([
         View::from(
             text_field(email.get())
-                .label(KOLOM_EMAIL)
+                .label(EMAIL_COLUMN)
                 .placeholder("name@example.com")
                 .on_change(move |v: &str| email.set(v.to_string())),
         ),
         View::from(
-            switch(SAKELAR_SALINAN)
-                .on(salinan.get())
-                .on_change(move |v| salinan.set(v)),
+            switch(COPY_TOGGLE)
+                .on(copy_of.get())
+                .on_change(move |v| copy_of.set(v)),
         ),
     ])
     .spacing(t.space(3.0))
@@ -170,66 +170,65 @@ mod tests {
     const VIEWPORT: Size = Size::new(960.0, 720.0);
     const FRAME: Duration = Duration::from_millis(16);
 
-    struct Uji {
+    struct Test {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Uji {
-        fn baru(theme: Theme) -> Self {
-            let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
-            let mut uji = Self {
+    impl Test {
+        fn new(theme: Theme) -> Self {
+            let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
+            let mut test = Self {
                 ui,
-                jam: Instant::now(),
+                clock: Instant::now(),
             };
-            uji.diam();
-            uji
+            test.idle();
+            test
         }
 
         fn frame(&mut self) {
-            self.jam += FRAME;
-            self.ui.animate_at(self.jam, crate::shell::maju);
+            self.clock += FRAME;
+            self.ui.animate_at(self.clock, crate::shell::forward);
             self.ui.frame();
         }
 
-        fn diam(&mut self) -> u32 {
+        fn idle(&mut self) -> u32 {
             let mut n = 0;
             while !self.ui.is_idle() {
                 self.frame();
                 n += 1;
-                assert!(n < 600, "halaman tidak pernah diam");
+                assert!(n < 600, "the page never goes idle");
             }
             n
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.ui.access_tree();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.ui.access_tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
-        fn ada(&self, label: &str) -> bool {
+        fn exists(&self, label: &str) -> bool {
             self.ui.access_tree().find_label(label).is_some()
         }
 
-        fn klik(&mut self, titik: Point) {
+        fn click(&mut self, point: Point) {
             for e in [
-                PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-                PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+                PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+                PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                     .button(PointerButton::Primary),
-                PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+                PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                     .button(PointerButton::Primary),
             ] {
                 self.ui.dispatch(&Event::Pointer(e));
             }
-            self.diam();
+            self.idle();
         }
 
-        fn tombol(&mut self, label: &str) {
-            let p = self.kotak(label).center();
-            self.klik(p);
+        fn button(&mut self, label: &str) {
+            let p = self.bounds(label).center();
+            self.click(p);
         }
 
         fn key(&mut self, named: NamedKey) {
@@ -237,100 +236,99 @@ mod tests {
                 KeyCode::Named(named),
                 Duration::ZERO,
             )));
-            self.diam();
+            self.idle();
         }
 
-        fn jawaban(&self) -> String {
-            let pohon = self.ui.access_tree();
-            pohon
-                .entries()
+        fn answer(&self) -> String {
+            let tree = self.ui.access_tree();
+            tree.entries()
                 .iter()
                 .filter_map(|e| e.node.label.clone())
-                .find(|l| l.starts_with(AWALAN_JAWABAN))
-                .unwrap_or_else(|| panic!("baris jawaban hilang:\n{}", pohon.dump()))
+                .find(|l| l.starts_with(ANSWER_PREFIX))
+                .unwrap_or_else(|| panic!("the answer row is missing:\n{}", tree.dump()))
         }
     }
 
     #[test]
-    fn halaman_dimulai_tanpa_sheet() {
-        let uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        assert!(!uji.ada(JUDUL_EKSPOR));
-        assert!(uji.ada(BUKA_EKSPOR));
-        assert!(uji.jawaban().ends_with(BELUM_DIJAWAB));
+    fn the_page_starts_without_a_sheet() {
+        let test = Test::new(Theme::cupertino(Appearance::Dark));
+        assert!(!test.exists(EXPORT_TITLE));
+        assert!(test.exists(OPEN_EXPORT));
+        assert!(test.answer().ends_with(NOT_ANSWERED));
     }
 
     #[test]
-    fn sheet_turun_dari_tepi_atas_dan_membungkam_halaman() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        uji.tombol(BUKA_EKSPOR);
+    fn the_sheet_drops_from_the_top_edge_and_silences_the_page() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        test.button(OPEN_EXPORT);
 
-        let pohon = uji.ui.access_tree();
-        let panel = pohon
-            .find_label(JUDUL_EKSPOR)
-            .unwrap_or_else(|| panic!("{}", pohon.dump()));
+        let tree = test.ui.access_tree();
+        let panel = tree
+            .find_label(EXPORT_TITLE)
+            .unwrap_or_else(|| panic!("{}", tree.dump()));
         assert_eq!(panel.node.role, AccessRole::Dialog);
         assert!(
-            pohon.find_label(BUKA_EKSPOR).is_none(),
-            "halaman di belakang modal masih dibacakan:\n{}",
-            pohon.dump()
+            tree.find_label(OPEN_EXPORT).is_none(),
+            "the page behind the modal is still announced:\n{}",
+            tree.dump()
         );
 
         // Hinged to the top edge: the panel touches it, rather than sitting in
         // the middle of the window the way a dialog does.
-        let dalam = *panel.children.first().expect("panel kosong");
-        let kotak = pohon.get(dalam).expect("panel tergambar").bounds;
+        let inner = *panel.children.first().expect("the panel is empty");
+        let bounds = tree.get(inner).expect("the panel is drawn").bounds;
         assert!(
-            kotak.min_y() <= 0.5,
-            "panel {kotak:?} tidak menempel di tepi atas"
+            bounds.min_y() <= 0.5,
+            "panel {bounds:?} does not touch the top edge"
         );
     }
 
     #[test]
-    fn tombol_sheet_menjawab_lalu_menutup() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        uji.tombol(BUKA_EKSPOR);
-        uji.tombol("Export");
-        assert!(uji.jawaban().ends_with("Export"));
-        assert!(!uji.ada(JUDUL_EKSPOR));
+    fn a_sheet_button_answers_and_then_closes() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        test.button(OPEN_EXPORT);
+        test.button("Export");
+        assert!(test.answer().ends_with("Export"));
+        assert!(!test.exists(EXPORT_TITLE));
         // …and the page behind it comes back to life.
-        assert!(uji.ada(BUKA_EKSPOR));
+        assert!(test.exists(OPEN_EXPORT));
     }
 
     #[test]
-    fn esc_membatalkan_seperti_pada_dialog() {
-        let mut uji = Uji::baru(Theme::tailwind(Appearance::Dark));
-        uji.tombol(BUKA_EKSPOR);
+    fn esc_cancels_just_like_in_a_dialog() {
+        let mut test = Test::new(Theme::tailwind(Appearance::Dark));
+        test.button(OPEN_EXPORT);
 
         // Tab enters the trap, Esc runs cancel — the exact contract a dialog
         // has, because it is literally the same code.
-        uji.key(NamedKey::Tab);
-        uji.key(NamedKey::Escape);
-        assert!(uji.jawaban().ends_with("Cancel"));
-        assert!(!uji.ada(JUDUL_EKSPOR));
+        test.key(NamedKey::Tab);
+        test.key(NamedKey::Escape);
+        assert!(test.answer().ends_with("Cancel"));
+        assert!(!test.exists(EXPORT_TITLE));
     }
 
     #[test]
-    fn formulir_di_dalam_sheet_benar_benar_kontrol() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        uji.tombol(BUKA_BAGIKAN);
+    fn the_form_inside_the_sheet_has_real_controls() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        test.button(OPEN_SHARE);
 
-        for nama in [KOLOM_EMAIL, SAKELAR_SALINAN] {
-            assert!(uji.ada(nama), "{nama} hilang dari sheet");
+        for name in [EMAIL_COLUMN, COPY_TOGGLE] {
+            assert!(test.exists(name), "{name} is missing from the sheet");
         }
-        uji.tombol("Send");
-        assert!(uji.jawaban().ends_with("Send"));
+        test.button("Send");
+        assert!(test.answer().ends_with("Send"));
     }
 
     #[test]
-    fn halaman_terbangun_di_kedua_preset() {
+    fn the_page_builds_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let uji = Uji::baru(t);
-                assert_eq!(uji.ui.scene().clear_color(), t.color.background);
+                let test = Test::new(t);
+                assert_eq!(test.ui.scene().clear_color(), t.color.background);
                 assert!(
-                    !uji.ui.scene().is_empty(),
-                    "{preset:?}/{appearance:?}: kosong"
+                    !test.ui.scene().is_empty(),
+                    "{preset:?}/{appearance:?}: empty"
                 );
             }
         }

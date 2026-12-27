@@ -1,0 +1,3 @@
+# Lets `cargo generate --git <this repository>` offer the project templates.
+[template]
+sub_templates = ["templates/blank", "templates/sidebar", "templates/dashboard"]

@@ -275,10 +275,10 @@ impl PopoverPanel {
     /// Called only by [`sync`], which is the single place allowed to know both
     /// the overlay's placement result and this node.
     pub fn set_placement(&mut self, side: PhysicalSide, arrow_offset: f32) -> bool {
-        let berubah = self.side != side || self.arrow_offset != arrow_offset;
+        let changed = self.side != side || self.arrow_offset != arrow_offset;
         self.side = side;
         self.arrow_offset = arrow_offset;
-        berubah
+        changed
     }
 
     /// The bars this panel's arrow is drawn from, at `size`.
@@ -312,13 +312,13 @@ impl RenderNode for PopoverPanel {
         if let Some(w) = self.width {
             // A fixed width is tight on the content, so a menu-like popover
             // does not change width as its rows change.
-            let isi = (w - insets.horizontal()).max(0.0);
-            inner = BoxConstraints::new(isi, isi, inner.min_height, inner.max_height);
+            let content = (w - insets.horizontal()).max(0.0);
+            inner = BoxConstraints::new(content, content, inner.min_height, inner.max_height);
         }
-        let ukuran = ctx.layout_child(child, inner);
+        let dims = ctx.layout_child(child, inner);
         let size = constraints.constrain(Size::new(
-            ukuran.width + insets.horizontal(),
-            ukuran.height + insets.vertical(),
+            dims.width + insets.horizontal(),
+            dims.height + insets.vertical(),
         ));
         ctx.place_child(child, Point::new(insets.left, insets.top));
         size
@@ -332,8 +332,8 @@ impl RenderNode for PopoverPanel {
         // The arrow's outline first, one border-width larger all round, so the
         // hairline continues around the tip instead of stopping at the panel
         // edge.
-        let ada_border = s.border_width > 0.0 && s.border_color.a > 0.0;
-        if ada_border && !bars.is_empty() {
+        let has_border = s.border_width > 0.0 && s.border_color.a > 0.0;
+        if has_border && !bars.is_empty() {
             for r in arrow_bars(
                 bounds.size,
                 self.side,
@@ -352,7 +352,7 @@ impl RenderNode for PopoverPanel {
             .border(s.border_width, s.border_color);
         if s.shadows.is_visible() {
             ctx.shadowed(quad, s.shadows);
-        } else if quad.background.a > 0.0 || ada_border {
+        } else if quad.background.a > 0.0 || has_border {
             ctx.quad(quad);
         }
 
@@ -478,8 +478,8 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
 /// inside* another popover is its own entry's business, and stealing its panel
 /// here would give it the outer overlay's arrow.
 fn panel_in(tree: &RenderTree, entry: NodeId) -> Option<NodeId> {
-    fn cari(tree: &RenderTree, id: NodeId, akar: bool) -> Option<NodeId> {
-        if !akar && tree.node_ref::<OverlayEntry>(id).is_some() {
+    fn find(tree: &RenderTree, id: NodeId, root: bool) -> Option<NodeId> {
+        if !root && tree.node_ref::<OverlayEntry>(id).is_some() {
             return None;
         }
         if tree.node_ref::<PopoverPanel>(id).is_some() {
@@ -487,9 +487,9 @@ fn panel_in(tree: &RenderTree, entry: NodeId) -> Option<NodeId> {
         }
         tree.children(id)
             .iter()
-            .find_map(|anak| cari(tree, *anak, false))
+            .find_map(|child| find(tree, *child, false))
     }
-    cari(tree, entry, true)
+    find(tree, entry, true)
 }
 
 // ---------------------------------------------------------------------------
@@ -859,10 +859,10 @@ mod tests {
         let p = panel(&t);
         let entry = crate::overlay::entries(&t)[0];
         let rect = t.node_ref::<OverlayEntry>(entry).unwrap().panel_rect();
-        let absolut = rect.min_x() + p.arrow_offset();
+        let absolute = rect.min_x() + p.arrow_offset();
         assert!(
-            (absolut - 580.0).abs() < 1.0,
-            "arrow at {absolut}, trigger centre at 580"
+            (absolute - 580.0).abs() < 1.0,
+            "arrow at {absolute}, trigger centre at 580"
         );
     }
 

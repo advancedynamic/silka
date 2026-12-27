@@ -29,80 +29,80 @@ use silka_widgets::{
     ToastState, ToastTone,
 };
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Toast";
+pub const TITLE: &str = "Toast";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "A fleeting message that stacks up in one corner, \
+pub const CAPTION: &str = "A fleeting message that stacks up in one corner, \
     counts itself down, and can be flicked away. The list belongs to the \
     application: this component never removes one by itself — it asks, and this \
     page decides.";
 
 /// The name of the whole stack, as a screen reader announces it.
-pub const NAMA_TUMPUKAN: &str = "Notifications";
+pub const STACK_LABEL: &str = "Notifications";
 
 /// The button that pushes an informational toast.
-pub const TOMBOL_INFO: &str = "Info";
+pub const INFO_BUTTON: &str = "Info";
 /// The button that pushes a success toast with an action.
-pub const TOMBOL_SUKSES: &str = "Success + Undo";
+pub const SUCCESS_BUTTON: &str = "Success + Undo";
 /// The button that pushes the sticky error.
-pub const TOMBOL_GALAT: &str = "Error (sticky)";
+pub const ERROR_BUTTON: &str = "Error (sticky)";
 /// The button that empties the stack.
-pub const TOMBOL_BERSIH: &str = "Clear";
+pub const CLEAR_BUTTON: &str = "Clear";
 
 /// What the informational toast says.
-pub const TEKS_INFO: &str = "Sync running";
+pub const INFO_TEXT: &str = "Sync running";
 /// What the success toast says.
-pub const TEKS_SUKSES: &str = "Invoice sent";
+pub const SUCCESS_TEXT: &str = "Invoice sent";
 /// The success toast's action button.
-pub const TOMBOL_URUNG: &str = "Undo";
+pub const UNDO_BUTTON: &str = "Undo";
 /// What the sticky error says.
-pub const TEKS_GALAT: &str = "Upload failed";
+pub const ERROR_TEXT: &str = "Upload failed";
 /// The second line of the sticky error.
-pub const RINCI_GALAT: &str = "The file is larger than 25 MB.";
+pub const ERROR_DETAIL: &str = "The file is larger than 25 MB.";
 
 /// What a screen reader announces for the sticky error — title and detail as
 /// one sentence, which is also what a test looks for.
-pub fn ringkas_galat() -> String {
-    format!("{TEKS_GALAT}. {RINCI_GALAT}")
+pub fn summarize_error() -> String {
+    format!("{ERROR_TEXT}. {ERROR_DETAIL}")
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
     // The list lives in a signal, like all state; `ToastState` is a thin
     // convenience over exactly that, not a privileged store.
-    let daftar = use_toast_state();
-    let diurungkan = use_signal(|| 0u32);
+    let list = use_toast_state();
+    let undone = use_signal(|| 0u32);
 
-    let isi = kepala::halaman(
+    let content = header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
+        TITLE,
+        CAPTION,
         [
-            kepala::spesimen(
+            header::specimen(
                 &t,
                 "Three tones, one stack",
                 [
-                    tombol(&t, daftar, diurungkan),
-                    kepala::catatan(
+                    toast_button(&t, list, undone),
+                    header::notes(
                         &t,
                         format!(
                             "Queued: {} · at most {TOAST_STACK_MAX} shown · \
                              undone {} times",
-                            daftar.len(),
-                            diurungkan.get()
+                            list.len(),
+                            undone.get()
                         ),
                     ),
                 ],
             ),
-            kepala::spesimen(
+            header::specimen(
                 &t,
                 "What it does on its own",
-                [kepala::catatan(
+                [header::notes(
                     &t,
                     "It counts down, stops counting while the pointer is over \
                      it, takes a swipe at the finger's velocity, and animates \
@@ -112,45 +112,45 @@ pub fn halaman(cx: &BuildCtx) -> View {
         ],
     );
 
-    overlay_layer(isi)
+    overlay_layer(content)
         .overlay(
-            toasts(daftar.items())
-                .label(NAMA_TUMPUKAN)
+            toasts(list.items())
+                .label(STACK_LABEL)
                 .max(TOAST_STACK_MAX)
                 .on_dismiss(move |id| {
-                    daftar.dismiss(id);
+                    list.dismiss(id);
                 }),
         )
         .into()
 }
 
 /// The four buttons that drive the stack.
-fn tombol(t: &Theme, daftar: ToastState, diurungkan: silka_core::signals::Signal<u32>) -> View {
+fn toast_button(t: &Theme, list: ToastState, undone: silka_core::signals::Signal<u32>) -> View {
     row([
-        View::from(button(TOMBOL_INFO).on_press(move || {
-            daftar.push(toast(TEKS_INFO).tone(ToastTone::Info));
+        View::from(button(INFO_BUTTON).on_press(move || {
+            list.push(toast(INFO_TEXT).tone(ToastTone::Info));
         })),
         View::from(
-            button_variant(TOMBOL_SUKSES, ButtonVariant::Secondary).on_press(move || {
-                daftar.push(
-                    toast(TEKS_SUKSES)
+            button_variant(SUCCESS_BUTTON, ButtonVariant::Secondary).on_press(move || {
+                list.push(
+                    toast(SUCCESS_TEXT)
                         .tone(ToastTone::Success)
-                        .action(TOMBOL_URUNG, move || diurungkan.update(|n| *n += 1)),
+                        .action(UNDO_BUTTON, move || undone.update(|n| *n += 1)),
                 );
             }),
         ),
         View::from(
-            button_variant(TOMBOL_GALAT, ButtonVariant::Destructive).on_press(move || {
-                daftar.push(
-                    toast(TEKS_GALAT)
-                        .description(RINCI_GALAT)
+            button_variant(ERROR_BUTTON, ButtonVariant::Destructive).on_press(move || {
+                list.push(
+                    toast(ERROR_TEXT)
+                        .description(ERROR_DETAIL)
                         .tone(ToastTone::Error)
                         .sticky(),
                 );
             }),
         ),
         View::from(
-            button_variant(TOMBOL_BERSIH, ButtonVariant::Ghost).on_press(move || daftar.clear()),
+            button_variant(CLEAR_BUTTON, ButtonVariant::Ghost).on_press(move || list.clear()),
         ),
     ])
     .spacing(t.space(3.0))
@@ -173,25 +173,25 @@ mod tests {
     const VIEWPORT: Size = Size::new(1000.0, 720.0);
     const FRAME: Duration = Duration::from_millis(16);
 
-    struct Uji {
+    struct Test {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Uji {
-        fn baru(theme: Theme) -> Self {
-            let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
-            let mut uji = Self {
+    impl Test {
+        fn new(theme: Theme) -> Self {
+            let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
+            let mut test = Self {
                 ui,
-                jam: Instant::now(),
+                clock: Instant::now(),
             };
-            uji.frame();
-            uji
+            test.frame();
+            test
         }
 
         fn frame(&mut self) {
-            self.jam += FRAME;
-            self.ui.animate_at(self.jam, crate::shell::maju);
+            self.clock += FRAME;
+            self.ui.animate_at(self.clock, crate::shell::forward);
             self.ui.frame();
         }
 
@@ -201,40 +201,34 @@ mod tests {
             }
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.ui.access_tree();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.ui.access_tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
-        fn ada(&self, label: &str) -> bool {
+        fn exists(&self, label: &str) -> bool {
             self.ui.access_tree().find_label(label).is_some()
         }
 
         /// How many nodes mention this text — how a stack of identical toasts
         /// is counted.
-        fn berapa(&self, potongan: &str) -> usize {
+        fn how_many(&self, piece: &str) -> usize {
             self.ui
                 .access_tree()
                 .entries()
                 .iter()
-                .filter(|e| {
-                    e.node
-                        .label
-                        .as_deref()
-                        .is_some_and(|l| l.contains(potongan))
-                })
+                .filter(|e| e.node.label.as_deref().is_some_and(|l| l.contains(piece)))
                 .count()
         }
 
-        fn klik(&mut self, titik: Point) {
+        fn click(&mut self, point: Point) {
             for e in [
-                PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-                PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+                PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+                PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                     .button(PointerButton::Primary),
-                PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+                PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                     .button(PointerButton::Primary),
             ] {
                 self.ui.dispatch(&Event::Pointer(e));
@@ -242,14 +236,14 @@ mod tests {
             self.frames(2);
         }
 
-        fn tombol(&mut self, label: &str) {
-            let p = self.kotak(label).center();
-            self.klik(p);
+        fn toast_button(&mut self, label: &str) {
+            let p = self.bounds(label).center();
+            self.click(p);
         }
 
         /// Move the pointer somewhere harmless, so a toast's countdown is not
         /// paused by a cursor left over the corner it stacks in.
-        fn menjauh(&mut self) {
+        fn moving_away(&mut self) {
             self.ui.dispatch(&Event::Pointer(PointerEvent::new(
                 PointerPhase::Move,
                 Point::new(4.0, 4.0),
@@ -260,98 +254,95 @@ mod tests {
     }
 
     #[test]
-    fn halaman_dimulai_tanpa_pesan() {
-        let uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        assert!(!uji.ada(TEKS_INFO));
-        for label in [TOMBOL_INFO, TOMBOL_SUKSES, TOMBOL_GALAT, TOMBOL_BERSIH] {
-            assert!(uji.ada(label), "{label} hilang");
+    fn the_page_starts_without_a_message() {
+        let test = Test::new(Theme::cupertino(Appearance::Dark));
+        assert!(!test.exists(INFO_TEXT));
+        for label in [INFO_BUTTON, SUCCESS_BUTTON, ERROR_BUTTON, CLEAR_BUTTON] {
+            assert!(test.exists(label), "{label} is missing");
         }
     }
 
     #[test]
-    fn pesan_muncul_lalu_menghapus_dirinya_sendiri() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        uji.tombol(TOMBOL_INFO);
-        uji.menjauh();
-        assert!(uji.ada(TEKS_INFO), "pesan tidak muncul");
+    fn a_message_appears_and_then_removes_itself() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        test.toast_button(INFO_BUTTON);
+        test.moving_away();
+        assert!(test.exists(INFO_TEXT), "the message did not appear");
 
         // Four seconds of countdown plus the exit transition, on a made-up
         // clock: a test must never wait on real time (§9.5).
-        uji.frames(360);
-        assert!(
-            !uji.ada(TEKS_INFO),
-            "pesan tidak pernah menghapus dirinya sendiri"
-        );
+        test.frames(360);
+        assert!(!test.exists(INFO_TEXT), "the message never removes itself");
     }
 
     #[test]
-    fn yang_menetap_tidak_pergi_sendiri() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        uji.tombol(TOMBOL_GALAT);
-        uji.menjauh();
-        uji.frames(400);
+    fn a_persistent_message_does_not_leave_by_itself() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        test.toast_button(ERROR_BUTTON);
+        test.moving_away();
+        test.frames(400);
         assert!(
-            uji.ada(&ringkas_galat()),
-            "pesan menetap ikut kedaluwarsa — padahal itu satu-satunya \
-             pembedanya"
+            test.exists(&summarize_error()),
+            "the persistent message expired too — although that is the only \
+             thing that sets it apart"
         );
 
-        uji.tombol(TOMBOL_BERSIH);
-        uji.frames(60);
-        assert!(!uji.ada(&ringkas_galat()));
+        test.toast_button(CLEAR_BUTTON);
+        test.frames(60);
+        assert!(!test.exists(&summarize_error()));
     }
 
     #[test]
-    fn tumpukan_punya_langit_langit() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
+    fn the_stack_has_a_ceiling() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
         for _ in 0..5 {
-            uji.tombol(TOMBOL_INFO);
+            test.toast_button(INFO_BUTTON);
         }
-        uji.menjauh();
-        uji.frames(4);
+        test.moving_away();
+        test.frames(4);
 
         assert!(
-            uji.berapa(TEKS_INFO) <= TOAST_STACK_MAX,
-            "{} pesan tampil sekaligus, batasnya {TOAST_STACK_MAX}",
-            uji.berapa(TEKS_INFO)
+            test.how_many(INFO_TEXT) <= TOAST_STACK_MAX,
+            "{} messages are shown at once, the limit is {TOAST_STACK_MAX}",
+            test.how_many(INFO_TEXT)
         );
         // …and the ones waiting are still in the application's list, which is
         // why the summary line counts five.
         assert!(
-            uji.ada("Queued: 5 · at most 3 shown · undone 0 times"),
-            "antrean tidak terhitung:\n{}",
-            uji.ui.access_tree().dump()
+            test.exists("Queued: 5 · at most 3 shown · undone 0 times"),
+            "the queue is not counted:\n{}",
+            test.ui.access_tree().dump()
         );
     }
 
     #[test]
-    fn tombol_aksi_di_dalam_pesan_benar_benar_jalan() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        uji.tombol(TOMBOL_SUKSES);
-        uji.menjauh();
+    fn the_action_button_inside_a_message_really_works() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        test.toast_button(SUCCESS_BUTTON);
+        test.moving_away();
         // The entrance comes from off-screen, so the action button is not
         // inside the window yet: clicking where it *will* be would miss.
-        uji.frames(40);
-        uji.tombol(TOMBOL_URUNG);
-        uji.frames(4);
+        test.frames(40);
+        test.toast_button(UNDO_BUTTON);
+        test.frames(4);
 
         assert!(
-            uji.ada("Queued: 1 · at most 3 shown · undone 1 times"),
-            "aksi di dalam pesan cuma gambar:\n{}",
-            uji.ui.access_tree().dump()
+            test.exists("Queued: 1 · at most 3 shown · undone 1 times"),
+            "the action inside the message is only a picture:\n{}",
+            test.ui.access_tree().dump()
         );
     }
 
     #[test]
-    fn halaman_terbangun_di_kedua_preset() {
+    fn the_page_builds_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let uji = Uji::baru(t);
-                assert_eq!(uji.ui.scene().clear_color(), t.color.background);
+                let test = Test::new(t);
+                assert_eq!(test.ui.scene().clear_color(), t.color.background);
                 assert!(
-                    !uji.ui.scene().is_empty(),
-                    "{preset:?}/{appearance:?}: kosong"
+                    !test.ui.scene().is_empty(),
+                    "{preset:?}/{appearance:?}: empty"
                 );
             }
         }

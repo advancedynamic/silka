@@ -67,7 +67,7 @@ type IconKey = (String, u32);
 
 /// The parts of the handle that are not the atlas itself.
 #[derive(Debug, Default)]
-struct Sisi {
+struct Side {
     /// The display scale factor icons are rasterised at.
     scale_factor: Cell<f32>,
     /// Icons already in the atlas, so a toolbar redrawn every frame rasterises
@@ -100,7 +100,7 @@ pub struct Images {
     /// The atlas itself — handed straight to the window, so what the widgets
     /// filled is what the backend uploads.
     atlas: Rc<RefCell<ImageAtlas>>,
-    sisi: Rc<Sisi>,
+    side: Rc<Side>,
 }
 
 impl Images {
@@ -109,7 +109,7 @@ impl Images {
     pub fn new() -> Self {
         Self {
             atlas: Rc::new(RefCell::new(ImageAtlas::new())),
-            sisi: Rc::new(Sisi {
+            side: Rc::new(Side {
                 scale_factor: Cell::new(1.0),
                 icons: RefCell::new(HashMap::new()),
             }),
@@ -137,14 +137,14 @@ impl Images {
     /// sharper bitmap. The shell sets this from the window alongside
     /// [`crate::Fonts::set_scale_factor`].
     pub fn scale_factor(&self) -> f32 {
-        self.sisi.scale_factor.get()
+        self.side.scale_factor.get()
     }
 
     /// Set the display scale factor. Values that are not finite and positive
     /// are refused rather than producing a zero-pixel icon.
     pub fn set_scale_factor(&self, scale_factor: f32) {
         if scale_factor.is_finite() && scale_factor > 0.0 {
-            self.sisi.scale_factor.set(scale_factor);
+            self.side.scale_factor.set(scale_factor);
         }
     }
 
@@ -196,12 +196,12 @@ impl Images {
         if size == 0 {
             return None;
         }
-        let kunci: IconKey = (key.to_string(), size);
-        if let Some(id) = self.sisi.icons.borrow().get(&kunci) {
+        let key_name: IconKey = (key.to_string(), size);
+        if let Some(id) = self.side.icons.borrow().get(&key_name) {
             return Some(*id);
         }
         let id = self.insert_svg_path_in(d, view_box, size)?;
-        self.sisi.icons.borrow_mut().insert(kunci, id);
+        self.side.icons.borrow_mut().insert(key_name, id);
         Some(id)
     }
 

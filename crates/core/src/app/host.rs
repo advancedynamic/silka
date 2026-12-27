@@ -23,7 +23,7 @@ use crate::scheduler::{Dirty, FrameScheduler, FrameTiming, Wake};
 use crate::signals::{current_scope, Runtime, ScopeId, Signal};
 use crate::task::{Cancel, TaskHandle, Tasks};
 use crate::tree::{BoxConstraints, NodeId, RenderTree, TextDirection};
-use crate::view::{reconcile_children, with_theme, DiffStats, View};
+use crate::view::{reconcile_children, with_theme_signal, DiffStats, View};
 
 use super::component::ComponentBox;
 
@@ -467,15 +467,15 @@ impl FrameReport {
 ///
 /// let mut ui = app(|_cx| {
 ///     let count = use_signal(|| 0i32);
-///     column([component("angka", move |_| {
+///     column([component("number", move |_| {
 ///         fixed(40.0, 20.0 + count.get() as f32).background(Color::WHITE).into()
 ///     })])
 ///     .into()
 /// })
 /// .sized(200.0, 200.0);
 ///
-/// let laporan = ui.frame();
-/// assert_eq!(laporan.rebuilt, 1);
+/// let report = ui.frame();
+/// assert_eq!(report.rebuilt, 1);
 /// assert_eq!(ui.scene().len(), 1);
 /// // Without a signal change there is no next frame.
 /// assert!(ui.is_idle());
@@ -550,9 +550,9 @@ impl AppRuntime {
 
         // **The signals → scheduler wiring** (§3.5). `Weak` so that the runtime
         // holding this closure does not keep its host alive forever.
-        let lemah: Weak<HostShared> = Rc::downgrade(&host);
+        let weak: Weak<HostShared> = Rc::downgrade(&host);
         runtime.on_wake(move |dirty| {
-            let Some(host) = lemah.upgrade() else { return };
+            let Some(host) = weak.upgrade() else { return };
             let wake = host.scheduler.borrow_mut().request(dirty);
             // The borrow is released before the platform callback runs: it is
             // allowed to call back into here (e.g. to start the display link).
@@ -617,8 +617,8 @@ impl AppRuntime {
     /// # use silka_core::app::app;
     /// # use silka_core::view::fixed;
     /// let ui = app(|cx| {
-    ///     let judul: silka_core::signals::Signal<&'static str> = cx.expect_env();
-    ///     fixed(10.0, 10.0).label(judul.get()).into()
+    ///     let title: silka_core::signals::Signal<&'static str> = cx.expect_env();
+    ///     fixed(10.0, 10.0).label(title.get()).into()
     /// })
     /// .with_env(|rt| rt.signal("Home"));
     /// ```
@@ -844,11 +844,11 @@ impl AppRuntime {
 
     /// Resize the drawing area; true when it really changed.
     pub fn resize(&mut self, size: Size) -> bool {
-        let baru = BoxConstraints::tight(size);
-        if self.constraints == baru {
+        let new = BoxConstraints::tight(size);
+        if self.constraints == new {
             return false;
         }
-        self.constraints = baru;
+        self.constraints = new;
         self.request(Dirty::SURFACE | Dirty::LAYOUT);
         true
     }
@@ -879,13 +879,13 @@ impl AppRuntime {
     /// inside the handler: its `dirty` is merged with whatever is pending in
     /// the scheduler, so the shell never has to tell the difference.
     pub fn dispatch(&mut self, event: &Event) -> Response {
-        let mut hasil = self.router.dispatch(&mut self.tree, event);
-        hasil.dirty |= self.tree.take_dirty();
-        if !hasil.dirty.is_empty() {
-            self.request(hasil.dirty);
+        let mut result = self.router.dispatch(&mut self.tree, event);
+        result.dirty |= self.tree.take_dirty();
+        if !result.dirty.is_empty() {
+            self.request(result.dirty);
         }
-        hasil.dirty |= self.pending();
-        hasil
+        result.dirty |= self.pending();
+        result
     }
 
     // -- focus from the application -------------------------------------------
@@ -921,28 +921,28 @@ impl AppRuntime {
     /// .sized(320.0, 240.0);
     /// ui.frame();
     ///
-    /// let kolom = ui.tree().children(ui.tree().root())[0];
-    /// let simpan = ui.tree().children(kolom)[0];
-    /// ui.focus_node(Some(simpan));
-    /// assert_eq!(ui.focused(), Some(simpan));
+    /// let column = ui.tree().children(ui.tree().root())[0];
+    /// let save = ui.tree().children(column)[0];
+    /// ui.focus_node(Some(save));
+    /// assert_eq!(ui.focused(), Some(save));
     ///
     /// // Focus survives a rebuild that keeps the node…
     /// ui.frame();
-    /// assert_eq!(ui.focused(), Some(simpan));
+    /// assert_eq!(ui.focused(), Some(save));
     /// // …and dropping it is just as explicit.
     /// ui.focus_node(None);
     /// assert_eq!(ui.focused(), None);
     /// ```
     pub fn focus_node(&mut self, node: Option<NodeId>) -> Response {
-        let hasil = self.router.focus_node(&mut self.tree, node);
-        self.selesaikan_fokus(hasil)
+        let result = self.router.focus_node(&mut self.tree, node);
+        self.settle_focus(result)
     }
 
     /// Move focus one step — a Tab / Shift+Tab the application triggered
     /// itself.
     pub fn move_focus(&mut self, direction: FocusDirection) -> Response {
-        let hasil = self.router.move_focus(&mut self.tree, direction);
-        self.selesaikan_fokus(hasil)
+        let result = self.router.move_focus(&mut self.tree, direction);
+        self.settle_focus(result)
     }
 
     /// Put the keyboard on the first focusable element inside `scope`.
@@ -951,21 +951,21 @@ impl AppRuntime {
     /// the container — usually [`AppRuntime::anchor`] of the component it just
     /// opened — and the tab order picks the element.
     pub fn focus_first(&mut self, scope: NodeId) -> Response {
-        let hasil = self.router.focus_first(&mut self.tree, scope);
-        self.selesaikan_fokus(hasil)
+        let result = self.router.focus_first(&mut self.tree, scope);
+        self.settle_focus(result)
     }
 
     /// Shared tail of the three focus methods: exactly what
     /// [`AppRuntime::dispatch`] does with a routing result, so a focus move
     /// made from the application schedules its frame the same way one made by a
     /// Tab key does.
-    fn selesaikan_fokus(&mut self, mut hasil: Response) -> Response {
-        hasil.dirty |= self.tree.take_dirty();
-        if !hasil.dirty.is_empty() {
-            self.request(hasil.dirty);
+    fn settle_focus(&mut self, mut result: Response) -> Response {
+        result.dirty |= self.tree.take_dirty();
+        if !result.dirty.is_empty() {
+            self.request(result.dirty);
         }
-        hasil.dirty |= self.pending();
-        hasil
+        result.dirty |= self.pending();
+        result
     }
 
     // -- one frame ------------------------------------------------------------
@@ -994,7 +994,7 @@ impl AppRuntime {
         // The first frame builds the root; after that the list comes from
         // signals — already ordered root→leaf and **pruned** (descendants of a
         // scope that is also dirty are dropped), so no subtree is worked twice.
-        let antrean: Vec<ScopeId> = if self.mounted {
+        let queue: Vec<ScopeId> = if self.mounted {
             self.host.runtime.drain_dirty()
         } else {
             self.mounted = true;
@@ -1011,27 +1011,22 @@ impl AppRuntime {
         // rebuild, including the per-component ones a signal triggers halfway
         // down the tree — those never pass through the shell's root closure.
         let (diff, rebuilt) = match self.env::<Signal<Theme>>() {
-            // `peek`, not `get`: the theme is read outside any scope here, and
-            // subscribing the frame loop to it would mark work dirty that is
-            // already being done. The components that read the theme subscribe
-            // themselves.
-            Some(theme) => {
-                let tema = theme.peek();
-                with_theme(tema, || self.bangun_ulang(antrean))
-            }
+            // The frame loop itself does not subscribe: it runs outside any
+            // scope. The components that resolve a token do, one by one.
+            Some(theme) => with_theme_signal(theme, || self.rebuild(queue)),
             // No theme injected (a bare `app(…)` in a unit test): utilities
             // fall back to `Theme::default`, they never panic.
-            None => self.bangun_ulang(antrean),
+            None => self.rebuild(queue),
         };
         if diff.removed > 0 {
-            self.kumpulkan_sampah();
+            self.collect_garbage();
         }
 
         // 2b. Reconcile the input state with the tree that just came out of the
         //     diff.
         //
         // Here and nowhere else: the graves have been dug (the diff removed the
-        // nodes and `kumpulkan_sampah` dropped their scopes) and no event can
+        // nodes and `collect_garbage` dropped their scopes) and no event can
         // arrive before the frame returns, so this is the last moment at which
         // focus, pointer capture, hover and the IME session can still be
         // corrected **before** the next event is routed. Closing a panel whose
@@ -1040,13 +1035,13 @@ impl AppRuntime {
         //
         // Before layout and paint on purpose: a node told `Focus::Lost` drops
         // its focus ring in this frame's scene rather than the next one's.
-        let fokus = self.router.sync(&mut self.tree);
+        let focus = self.router.sync(&mut self.tree);
         // Which of those reasons still need a frame after this one?
         //
         // A node that is **still alive** — one that merely stopped being
         // focusable, a button that just got disabled — received `Focus::Lost`
         // and re-aimed its springs on the way out (the focus ring drawing
-        // itself off, `Interactive::berubah`). One requested frame is what
+        // itself off, `Interactive::changed`). One requested frame is what
         // starts that chain, so everything it asked for is passed on as is.
         //
         // A node that is **dead** handled nothing: the only reason present is
@@ -1054,20 +1049,20 @@ impl AppRuntime {
         // lines below has already served it. Forwarding that would schedule a
         // second, empty frame after every prune and quietly break "idle = zero
         // work" — so it is dropped, and any genuinely unserved reason is not.
-        if fokus.focus.lost.is_some_and(|n| self.tree.contains(n)) {
-            if !fokus.dirty.is_empty() {
-                self.request(fokus.dirty);
+        if focus.focus.lost.is_some_and(|n| self.tree.contains(n)) {
+            if !focus.dirty.is_empty() {
+                self.request(focus.dirty);
             }
         } else {
-            for alasan in [
+            for reason in [
                 Dirty::LAYOUT,
                 Dirty::THEME,
                 Dirty::SURFACE,
                 Dirty::ANIMATION,
                 Dirty::EXTERNAL,
             ] {
-                if fokus.dirty.contains(alasan) {
-                    self.request(alasan);
+                if focus.dirty.contains(reason) {
+                    self.request(reason);
                 }
             }
         }
@@ -1090,8 +1085,8 @@ impl AppRuntime {
         // has not moved at all yet — it will only move in the next frame's
         // `animate`. Dropping it here freezes the animation until the next
         // input event arrives, and that has happened before.
-        let sisa = self.tree.take_dirty();
-        if sisa.contains(Dirty::ANIMATION) || self.anim.is_animating() {
+        let remaining = self.tree.take_dirty();
+        if remaining.contains(Dirty::ANIMATION) || self.anim.is_animating() {
             self.request(Dirty::ANIMATION);
         }
 
@@ -1110,8 +1105,8 @@ impl AppRuntime {
             relayouts,
             size,
             timing,
-            focus: fokus.focus,
-            ime: fokus.ime,
+            focus: focus.focus,
+            ime: focus.ime,
         }
     }
 
@@ -1169,10 +1164,10 @@ impl AppRuntime {
     /// Split out of [`AppRuntime::frame`] only so that the pass can be wrapped
     /// in one `with_theme` call without the frame body growing an indented
     /// arm.
-    fn bangun_ulang(&mut self, antrean: Vec<ScopeId>) -> (DiffStats, usize) {
+    fn rebuild(&mut self, queue: Vec<ScopeId>) -> (DiffStats, usize) {
         let mut diff = DiffStats::default();
         let mut rebuilt = 0usize;
-        for scope in antrean {
+        for scope in queue {
             if let Some(stat) = self.rebuild_scope(scope) {
                 diff.merge(stat);
                 rebuilt += 1;
@@ -1213,21 +1208,21 @@ impl AppRuntime {
         let stats = reconcile_children(&mut self.tree, anchor, std::slice::from_ref(&view));
         // Component anchor nodes inside this subtree may have just been created
         // or replaced; the map is refreshed from the real tree, never guessed.
-        self.segarkan_jangkar(anchor);
+        self.refresh_anchors(anchor);
         Some(stats)
     }
 
     /// Re-record `scope → NodeId` for every component inside the subtree.
-    fn segarkan_jangkar(&self, from: NodeId) {
-        let mut tumpukan = vec![from];
+    fn refresh_anchors(&self, from: NodeId) {
+        let mut stacked = vec![from];
         let mut reg = self.host.reg.borrow_mut();
-        while let Some(id) = tumpukan.pop() {
+        while let Some(id) = stacked.pop() {
             if let Some(node) = self.tree.render(id) {
                 if let Some(k) = node.downcast_ref::<ComponentBox>() {
                     reg.anchors.insert(k.scope, id);
                 }
             }
-            tumpukan.extend_from_slice(self.tree.children(id));
+            stacked.extend_from_slice(self.tree.children(id));
         }
     }
 
@@ -1235,7 +1230,7 @@ impl AppRuntime {
     ///
     /// Only run on frames that actually removed nodes, so a stable list pays
     /// nothing.
-    fn kumpulkan_sampah(&self) {
+    fn collect_garbage(&self) {
         let rt = &self.host.runtime;
         let mut reg = self.host.reg.borrow_mut();
         reg.builders.retain(|s, _| rt.is_scope_alive(*s));
@@ -1249,7 +1244,7 @@ impl core::fmt::Debug for AppRuntime {
         f.debug_struct("AppRuntime")
             .field("runtime", &self.host.runtime)
             .field("nodes", &self.tree.len())
-            .field("komponen", &self.host.reg.borrow().builders.len())
+            .field("components", &self.host.reg.borrow().builders.len())
             .field("idle", &self.is_idle())
             .finish()
     }

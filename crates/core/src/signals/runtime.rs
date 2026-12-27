@@ -811,7 +811,7 @@ impl Runtime {
         if st.signal(id).is_none() {
             return;
         }
-        let baru = match st.scope_mut(scope) {
+        let new = match st.scope_mut(scope) {
             Some(slot) => {
                 if slot.deps.contains(&id) {
                     false
@@ -822,7 +822,7 @@ impl Runtime {
             }
             None => false,
         };
-        if baru {
+        if new {
             if let Some(sig) = st.signal_mut(id) {
                 if !sig.subscribers.contains(&scope) {
                     sig.subscribers.push(scope);
@@ -843,14 +843,14 @@ impl Runtime {
             let subs = sig.subscribers.clone();
             let mut marked = false;
             for s in subs {
-                let perlu = match st.scope_mut(s) {
+                let needed = match st.scope_mut(s) {
                     Some(slot) if !slot.dirty => {
                         slot.dirty = true;
                         true
                     }
                     _ => false,
                 };
-                if perlu {
+                if needed {
                     st.dirty.push(s);
                     marked = true;
                 }
@@ -926,29 +926,29 @@ impl Runtime {
     /// that never settles — not as a silent hang.
     pub fn drain_dirty(&self) -> Vec<ScopeId> {
         let mut st = self.inner.state.borrow_mut();
-        let mut kandidat = std::mem::take(&mut st.dirty);
-        kandidat.retain(|id| match st.scope_mut(*id) {
+        let mut candidate = std::mem::take(&mut st.dirty);
+        candidate.retain(|id| match st.scope_mut(*id) {
             Some(slot) => {
                 slot.dirty = false;
                 true
             }
             None => false,
         });
-        let set: HashSet<ScopeId> = kandidat.iter().copied().collect();
-        kandidat.sort_by_key(|id| (st.scope(*id).map(|s| s.depth).unwrap_or(0), id.index));
+        let set: HashSet<ScopeId> = candidate.iter().copied().collect();
+        candidate.sort_by_key(|id| (st.scope(*id).map(|s| s.depth).unwrap_or(0), id.index));
 
-        let mut keluar = Vec::with_capacity(kandidat.len());
-        'kandidat: for id in kandidat {
-            let mut naik = st.scope(id).and_then(|s| s.parent);
-            while let Some(a) = naik {
+        let mut leaving = Vec::with_capacity(candidate.len());
+        'candidate: for id in candidate {
+            let mut up = st.scope(id).and_then(|s| s.parent);
+            while let Some(a) = up {
                 if set.contains(&a) {
-                    continue 'kandidat;
+                    continue 'candidate;
                 }
-                naik = st.scope(a).and_then(|s| s.parent);
+                up = st.scope(a).and_then(|s| s.parent);
             }
-            keluar.push(id);
+            leaving.push(id);
         }
-        keluar
+        leaving
     }
 
     // -- introspection (used by the view layer, devtools, and tests) --------

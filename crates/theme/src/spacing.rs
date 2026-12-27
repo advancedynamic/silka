@@ -203,7 +203,7 @@ mod tests {
     use crate::{Appearance, Preset, Theme};
 
     #[test]
-    fn unit_4pt_di_kedua_preset() {
+    fn unit_is_4pt_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let s = Theme::new(preset, Appearance::Light).spacing;
             assert_eq!(s.unit, 4.0, "{preset:?}");
@@ -214,15 +214,15 @@ mod tests {
     }
 
     #[test]
-    fn skala_naik_monoton_dan_tidak_ada_yang_negatif() {
+    fn scale_rises_monotonically_and_nothing_is_negative() {
         let s = Theme::default().spacing;
-        let nilai: Vec<f32> = SpaceToken::ALL.iter().map(|t| s.get(*t)).collect();
-        assert!(nilai.windows(2).all(|w| w[0] < w[1]), "{nilai:?}");
-        assert!(nilai.iter().all(|v| *v >= 0.0));
+        let value: Vec<f32> = SpaceToken::ALL.iter().map(|t| s.get(*t)).collect();
+        assert!(value.windows(2).all(|w| w[0] < w[1]), "{value:?}");
+        assert!(value.iter().all(|v| *v >= 0.0));
     }
 
     #[test]
-    fn px_adalah_garis_rambut_bukan_kelipatan_unit() {
+    fn px_is_a_hairline_not_a_multiple_of_the_unit() {
         let s = SpacingTokens { unit: 4.0 };
         assert_eq!(s.get(SpaceToken::Px), 1.0);
         // Including when a custom brand preset changes the unit: the hairline
@@ -233,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn token_dan_space_manual_sepakat() {
+    fn token_and_manual_space_agree() {
         let s = Theme::default().spacing;
         for token in SpaceToken::ALL {
             if token == SpaceToken::Px {
@@ -244,11 +244,11 @@ mod tests {
     }
 
     #[test]
-    fn nama_token_unik() {
-        let mut nama: Vec<&str> = SpaceToken::ALL.iter().map(|t| t.name()).collect();
-        nama.sort_unstable();
-        let sebelum = nama.len();
-        nama.dedup();
-        assert_eq!(nama.len(), sebelum);
+    fn token_names_are_unique() {
+        let mut name: Vec<&str> = SpaceToken::ALL.iter().map(|t| t.name()).collect();
+        name.sort_unstable();
+        let before = name.len();
+        name.dedup();
+        assert_eq!(name.len(), before);
     }
 }

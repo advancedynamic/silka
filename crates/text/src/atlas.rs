@@ -300,26 +300,26 @@ impl GlyphAtlas {
 
         // Pick a shelf whose height fits well (no more than 25% too tall), so
         // tall shelves are not used up by short glyphs.
-        let mut terpilih = None;
-        let mut sisa_terbaik = u32::MAX;
+        let mut selected = None;
+        let mut best_leftover = u32::MAX;
         for (i, shelf) in self.shelves.iter().enumerate() {
             if shelf.height < height {
                 continue;
             }
-            let sisa = shelf.height - height;
-            if sisa > shelf.height / 4 {
+            let remaining = shelf.height - height;
+            if remaining > shelf.height / 4 {
                 continue;
             }
             let Some(spot) = shelf.spot(width, self.size) else {
                 continue;
             };
-            if sisa < sisa_terbaik {
-                sisa_terbaik = sisa;
-                terpilih = Some((i, spot));
+            if remaining < best_leftover {
+                best_leftover = remaining;
+                selected = Some((i, spot));
             }
         }
 
-        if let Some((i, spot)) = terpilih {
+        if let Some((i, spot)) = selected {
             let shelf = &mut self.shelves[i];
             let rect = match spot {
                 Spot::Cursor => {
@@ -520,11 +520,11 @@ impl GlyphAtlas {
         debug_assert!(rect.max_x() <= self.size && rect.max_y() <= self.size);
 
         let row_bytes = rect.width as usize * bpp;
-        for baris in 0..rect.height as usize {
-            let src_awal = baris * row_bytes;
-            let dst_awal = ((rect.y as usize + baris) * self.size as usize + rect.x as usize) * bpp;
-            self.data[dst_awal..dst_awal + row_bytes]
-                .copy_from_slice(&src[src_awal..src_awal + row_bytes]);
+        for row in 0..rect.height as usize {
+            let src_start = row * row_bytes;
+            let dst_start = ((rect.y as usize + row) * self.size as usize + rect.x as usize) * bpp;
+            self.data[dst_start..dst_start + row_bytes]
+                .copy_from_slice(&src[src_start..src_start + row_bytes]);
         }
 
         self.dirty = Some(match self.dirty {
@@ -559,58 +559,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn format_menentukan_besar_buffer() {
+    fn format_determines_buffer_size() {
         assert_eq!(GlyphAtlas::new(AtlasFormat::Mask, 8).data().len(), 64);
         assert_eq!(GlyphAtlas::new(AtlasFormat::Color, 8).data().len(), 256);
     }
 
     #[test]
-    fn alokasi_tidak_pernah_tumpang_tindih() {
+    fn allocations_never_overlap() {
         let mut atlas = GlyphAtlas::new(AtlasFormat::Mask, 64);
-        let mut kotak = Vec::new();
+        let mut bounds = Vec::new();
         for i in 0..40u32 {
             let w = 5 + i % 7;
             let h = 6 + i % 5;
             if let Some(r) = atlas.allocate(w, h) {
-                for lain in &kotak {
-                    assert!(!r.intersects(*lain), "{r:?} bertabrakan dengan {lain:?}");
+                for other in &bounds {
+                    assert!(!r.intersects(*other), "{r:?} collides with {other:?}");
                 }
                 assert!(r.max_x() <= 64 && r.max_y() <= 64);
-                kotak.push(r);
+                bounds.push(r);
             }
         }
-        assert!(kotak.len() > 20, "packer terlalu boros: {}", kotak.len());
+        assert!(
+            bounds.len() > 20,
+            "the packer is too wasteful: {}",
+            bounds.len()
+        );
     }
 
     #[test]
-    fn glyph_lebih_besar_dari_atlas_ditolak() {
+    fn glyph_larger_than_the_atlas_is_rejected() {
         let mut atlas = GlyphAtlas::new(AtlasFormat::Mask, 16);
         assert!(atlas.allocate(17, 4).is_none());
         assert!(atlas.allocate(4, 17).is_none());
     }
 
     #[test]
-    fn atlas_penuh_mengembalikan_none() {
+    fn full_atlas_returns_none() {
         let mut atlas = GlyphAtlas::new(AtlasFormat::Mask, 32);
         let mut n = 0;
         while atlas.allocate(8, 8).is_some() {
             n += 1;
-            assert!(n < 100, "alokasi tidak pernah berhenti");
+            assert!(n < 100, "allocation never stops");
         }
         // 3 shelves × 3 columns in a 32² atlas with 1 px padding.
         assert_eq!(n, 9);
     }
 
     #[test]
-    fn glyph_kosong_tidak_memakan_ruang() {
+    fn empty_glyph_takes_no_space() {
         let mut atlas = GlyphAtlas::new(AtlasFormat::Mask, 16);
-        let r = atlas.allocate(0, 0).expect("kotak nol selalu boleh");
+        let r = atlas.allocate(0, 0).expect("a zero box is always allowed");
         assert_eq!(r.area(), 0);
         assert_eq!(atlas.utilization(), 0.0);
     }
 
     #[test]
-    fn write_menaruh_piksel_di_baris_yang_benar() {
+    fn write_puts_pixels_in_the_right_row() {
         let mut atlas = GlyphAtlas::new(AtlasFormat::Mask, 4);
         let rect = AtlasRect::new(1, 2, 2, 2);
         atlas.write(rect, &[1, 2, 3, 4]);
@@ -624,17 +628,17 @@ mod tests {
     }
 
     #[test]
-    fn dirty_region_menggabungkan_semua_tulisan() {
+    fn dirty_region_merges_all_writes() {
         let mut atlas = GlyphAtlas::new(AtlasFormat::Mask, 16);
         assert!(atlas.dirty_region().is_none());
         atlas.write(AtlasRect::new(0, 0, 2, 2), &[0; 4]);
         atlas.write(AtlasRect::new(10, 8, 2, 2), &[0; 4]);
         assert_eq!(atlas.take_dirty(), Some(AtlasRect::new(0, 0, 12, 10)));
-        assert!(atlas.dirty_region().is_none(), "take harus membersihkan");
+        assert!(atlas.dirty_region().is_none(), "take must clear it");
     }
 
     #[test]
-    fn reset_mengosongkan_dan_menandai_seluruh_tekstur_dirty() {
+    fn reset_empties_and_marks_the_whole_texture_dirty() {
         let mut atlas = GlyphAtlas::new(AtlasFormat::Mask, 8);
         atlas.allocate(4, 4);
         atlas.write(AtlasRect::new(0, 0, 2, 2), &[9; 4]);
@@ -647,13 +651,13 @@ mod tests {
     }
 
     #[test]
-    fn uv_ternormalisasi_terhadap_ukuran() {
+    fn uv_is_normalized_to_the_size() {
         let uv = AtlasRect::new(0, 32, 64, 64).uv(128);
         assert_eq!(uv, [0.0, 0.25, 0.5, 0.75]);
     }
 
     #[test]
-    fn union_memuat_keduanya() {
+    fn union_contains_both() {
         let a = AtlasRect::new(4, 4, 2, 2);
         let b = AtlasRect::new(0, 8, 1, 1);
         let u = a.union(b);

@@ -214,29 +214,27 @@ pub fn time_ticks(min_days: f64, max_days: f64, target: usize) -> (TimeUnit, Vec
             }
         }
         TimeUnit::Month | TimeUnit::Quarter | TimeUnit::Year => {
-            let langkah = match unit {
+            let step = match unit {
                 TimeUnit::Month => 1,
                 TimeUnit::Quarter => 3,
                 _ => 12,
             };
-            let awal = match unit {
+            let initial = match unit {
                 TimeUnit::Month => Date::from_days(lo).start_of_month(),
                 TimeUnit::Quarter => Date::from_days(lo).start_of_quarter(),
                 _ => Date::from_days(lo).start_of_year(),
             };
             // How many units per tick, so a five-year span does not draw sixty
             // month marks.
-            let total = ((hi - lo) as f64 / (langkah as f64 * 30.44))
-                .ceil()
-                .max(1.0);
-            let stride = (total / target.max(2) as f64).ceil().max(1.0) as i32 * langkah;
-            let mut tanggal = awal;
-            if tanggal.to_days() < lo {
-                tanggal = tanggal.add_months(stride);
+            let total = ((hi - lo) as f64 / (step as f64 * 30.44)).ceil().max(1.0);
+            let stride = (total / target.max(2) as f64).ceil().max(1.0) as i32 * step;
+            let mut date = initial;
+            if date.to_days() < lo {
+                date = date.add_months(stride);
             }
-            while tanggal.to_days() <= hi {
-                out.push(tanggal.to_days() as f64);
-                tanggal = tanggal.add_months(stride);
+            while date.to_days() <= hi {
+                out.push(date.to_days() as f64);
+                date = date.add_months(stride);
             }
         }
     }
@@ -273,7 +271,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn langkah_dijepret_ke_keluarga_bulat() {
+    fn steps_snap_to_the_round_family() {
         assert_eq!(nice_step(0.9), 1.0);
         assert_eq!(nice_step(1.1), 2.0);
         assert_eq!(nice_step(2.3), 2.5);
@@ -285,14 +283,14 @@ mod tests {
     }
 
     #[test]
-    fn langkah_tidak_masuk_akal_tidak_panik() {
+    fn a_nonsensical_step_does_not_panic() {
         assert_eq!(nice_step(0.0), 1.0);
         assert_eq!(nice_step(-5.0), 1.0);
         assert_eq!(nice_step(f64::NAN), 1.0);
     }
 
     #[test]
-    fn tick_adalah_angka_yang_bisa_dibaca_manusia() {
+    fn ticks_are_numbers_a_human_can_read() {
         // The whole reason this module exists: a naive generator would answer
         // 0, 24.075, 48.15… here.
         assert_eq!(nice_ticks(0.0, 96.3, 5), vec![0.0, 25.0, 50.0, 75.0, 100.0]);
@@ -303,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn tick_melingkupi_domain_bukan_memotongnya() {
+    fn ticks_enclose_the_domain_instead_of_cutting_it() {
         let t = nice_ticks(3.0, 87.0, 5);
         assert!(t[0] <= 3.0, "{t:?}");
         assert!(*t.last().unwrap() >= 87.0, "{t:?}");
@@ -311,7 +309,7 @@ mod tests {
     }
 
     #[test]
-    fn tick_naik_dengan_jarak_seragam() {
+    fn ticks_rise_at_an_even_spacing() {
         for (lo, hi) in [
             (0.0, 1.0),
             (-50.0, 50.0),
@@ -320,10 +318,10 @@ mod tests {
         ] {
             let t = nice_ticks(lo, hi, 5);
             assert!(t.len() >= 2, "{lo}..{hi}: {t:?}");
-            let langkah = t[1] - t[0];
+            let step = t[1] - t[0];
             for w in t.windows(2) {
                 assert!(
-                    ((w[1] - w[0]) - langkah).abs() < langkah * 1e-6,
+                    ((w[1] - w[0]) - step).abs() < step * 1e-6,
                     "{lo}..{hi}: {t:?}"
                 );
             }
@@ -331,39 +329,39 @@ mod tests {
     }
 
     #[test]
-    fn tick_bebas_dari_debu_floating_point() {
+    fn ticks_are_free_of_floating_point_dust() {
         // 0.1 + 0.2 arithmetic must not reach the axis label.
         let t = nice_ticks(0.0, 1.0, 6);
         for v in &t {
-            let teks = format!("{v}");
-            assert!(teks.len() <= 4, "label {teks} membawa debu floating point");
+            let text = format!("{v}");
+            assert!(text.len() <= 4, "label {text} carries floating point dust");
         }
     }
 
     #[test]
-    fn domain_negatif_dan_melintasi_nol() {
+    fn negative_domains_and_domains_crossing_zero() {
         let t = nice_ticks(-37.0, 12.0, 5);
         assert!(
             t.contains(&0.0),
-            "nol harus jadi tick saat domain melintasinya: {t:?}"
+            "zero must be a tick when the domain crosses it: {t:?}"
         );
         assert!(t[0] <= -37.0 && *t.last().unwrap() >= 12.0);
     }
 
     #[test]
-    fn domain_datar_menghasilkan_satu_tick() {
+    fn a_flat_domain_yields_one_tick() {
         assert_eq!(nice_ticks(5.0, 5.0, 5), vec![5.0]);
     }
 
     #[test]
-    fn domain_tak_hingga_tidak_menggantung() {
+    fn an_infinite_domain_does_not_hang() {
         // A NaN in the data must not turn into an infinite loop inside layout.
         assert!(nice_ticks(f64::NAN, 10.0, 5).is_empty());
         assert!(nice_ticks(0.0, f64::INFINITY, 5).is_empty());
     }
 
     #[test]
-    fn sumbu_batang_selalu_menyertakan_nol() {
+    fn the_bar_axis_always_includes_zero() {
         // Bars encode value as length, so a truncated axis is a lie about
         // magnitude — the one axis rule this crate enforces rather than offers.
         let (lo, hi) = zero_based_domain(980.0, 1_010.0, 5);
@@ -375,12 +373,12 @@ mod tests {
     }
 
     #[test]
-    fn jumlah_tick_mengikuti_ruang_yang_ada() {
+    fn the_number_of_ticks_follows_the_available_room() {
         assert_eq!(tick_count_for(480.0, MIN_TICK_SPACING), 10);
         assert_eq!(
             tick_count_for(60.0, MIN_TICK_SPACING),
             2,
-            "sumbu sempit tetap punya dua"
+            "a narrow axis still has two"
         );
         assert_eq!(tick_count_for(0.0, MIN_TICK_SPACING), 2);
         assert_eq!(tick_count_for(f32::NAN, MIN_TICK_SPACING), 2);
@@ -388,12 +386,12 @@ mod tests {
 
     // -- time ---------------------------------------------------------------
 
-    fn tanggal(y: i32, m: u32, d: u32) -> f64 {
+    fn date(y: i32, m: u32, d: u32) -> f64 {
         Date::new(y, m, d).to_days() as f64
     }
 
     #[test]
-    fn satuan_waktu_mengikuti_rentang() {
+    fn the_time_unit_follows_the_span() {
         assert_eq!(TimeUnit::for_span(7.0, 5), TimeUnit::Day);
         assert_eq!(TimeUnit::for_span(40.0, 5), TimeUnit::Week);
         assert_eq!(TimeUnit::for_span(365.0, 12), TimeUnit::Month);
@@ -404,10 +402,10 @@ mod tests {
     }
 
     #[test]
-    fn tick_bulanan_jatuh_di_tanggal_satu() {
+    fn monthly_ticks_fall_on_the_first() {
         // A tick labelled "August" that sits on 12 August is a lie about where
         // August begins.
-        let (unit, ticks) = time_ticks(tanggal(2026, 1, 12), tanggal(2026, 12, 20), 12);
+        let (unit, ticks) = time_ticks(date(2026, 1, 12), date(2026, 12, 20), 12);
         assert_eq!(unit, TimeUnit::Month);
         assert!(!ticks.is_empty());
         for t in &ticks {
@@ -417,8 +415,8 @@ mod tests {
     }
 
     #[test]
-    fn tick_pekanan_jatuh_di_hari_senin() {
-        let (unit, ticks) = time_ticks(tanggal(2026, 8, 3), tanggal(2026, 9, 14), 6);
+    fn weekly_ticks_fall_on_monday() {
+        let (unit, ticks) = time_ticks(date(2026, 8, 3), date(2026, 9, 14), 6);
         assert_eq!(unit, TimeUnit::Week);
         for t in &ticks {
             assert_eq!(Date::from_days(*t as i64).weekday(), 0, "{t}");
@@ -426,8 +424,8 @@ mod tests {
     }
 
     #[test]
-    fn tick_tahunan_jatuh_di_januari() {
-        let (unit, ticks) = time_ticks(tanggal(2015, 6, 1), tanggal(2026, 6, 1), 5);
+    fn yearly_ticks_fall_in_january() {
+        let (unit, ticks) = time_ticks(date(2015, 6, 1), date(2026, 6, 1), 5);
         assert_eq!(unit, TimeUnit::Year);
         for t in &ticks {
             let d = Date::from_days(*t as i64);
@@ -436,19 +434,19 @@ mod tests {
     }
 
     #[test]
-    fn tick_waktu_tetap_di_dalam_rentang_dan_tidak_meledak() {
+    fn time_ticks_stay_inside_the_range_and_do_not_explode() {
         for (a, b) in [
-            (tanggal(2026, 1, 1), tanggal(2026, 1, 8)),
-            (tanggal(2020, 1, 1), tanggal(2026, 8, 10)),
-            (tanggal(1990, 3, 5), tanggal(2026, 8, 10)),
+            (date(2026, 1, 1), date(2026, 1, 8)),
+            (date(2020, 1, 1), date(2026, 8, 10)),
+            (date(1990, 3, 5), date(2026, 8, 10)),
         ] {
             let (_, ticks) = time_ticks(a, b, 6);
             assert!(!ticks.is_empty(), "{a}..{b}");
-            assert!(ticks.len() <= 40, "{} tick terlalu banyak", ticks.len());
+            assert!(ticks.len() <= 40, "{} ticks is too many", ticks.len());
             for t in &ticks {
-                assert!(*t >= a.floor() && *t <= b.ceil(), "{t} di luar {a}..{b}");
+                assert!(*t >= a.floor() && *t <= b.ceil(), "{t} is outside {a}..{b}");
             }
-            assert!(ticks.windows(2).all(|w| w[1] > w[0]), "tick harus menaik");
+            assert!(ticks.windows(2).all(|w| w[1] > w[0]), "ticks must increase");
         }
     }
 }

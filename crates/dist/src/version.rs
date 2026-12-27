@@ -328,11 +328,11 @@ mod tests {
     use super::*;
 
     fn v(text: &str) -> Version {
-        Version::parse(text).expect("versi harus terbaca")
+        Version::parse(text).expect("the version must be readable")
     }
 
     #[test]
-    fn komponen_terbaca() {
+    fn components_are_read() {
         let parsed = v("1.4.7");
         assert_eq!(parsed.major(), 1);
         assert_eq!(parsed.minor(), 4);
@@ -341,49 +341,49 @@ mod tests {
     }
 
     #[test]
-    fn awalan_v_dan_metadata_build_diabaikan() {
+    fn v_prefix_and_build_metadata_are_ignored() {
         assert_eq!(v("v1.4.0"), v("1.4.0"));
         assert_eq!(v("1.4.0+9e75a29"), v("1.4.0"));
         assert_eq!(v("1.4.0+9e75a29").to_string(), "1.4.0");
     }
 
     #[test]
-    fn komponen_yang_hilang_jadi_nol() {
+    fn missing_components_become_zero() {
         assert_eq!(v("12.0"), Version::new(12, 0, 0));
         assert_eq!(v("10"), Version::new(10, 0, 0));
     }
 
     #[test]
-    fn urutan_numerik_bukan_leksikografis() {
+    fn ordering_is_numeric_not_lexicographic() {
         assert!(v("1.9.0") < v("1.10.0"));
         assert!(v("1.4.9") < v("1.4.10"));
         assert!(v("2.0.0") > v("1.999.999"));
     }
 
     #[test]
-    fn rc2_sebelum_rc10() {
+    fn rc2_before_rc10() {
         assert!(v("1.4.0-rc.2") < v("1.4.0-rc.10"));
     }
 
     #[test]
-    fn rilis_mengalahkan_pra_rilisnya_sendiri() {
+    fn a_release_beats_its_own_prerelease() {
         assert!(v("1.4.0") > v("1.4.0-rc.10"));
         assert!(v("1.4.0") > v("1.4.0-beta"));
         assert!(v("1.4.0-rc.1") < v("1.4.0"));
     }
 
     #[test]
-    fn bidang_numerik_di_bawah_bidang_teks() {
+    fn numeric_fields_rank_below_text_fields() {
         assert!(v("1.0.0-1") < v("1.0.0-alpha"));
     }
 
     #[test]
-    fn tag_lebih_panjang_lebih_baru_saat_awalan_sama() {
+    fn a_longer_tag_is_newer_when_the_prefix_matches() {
         assert!(v("1.0.0-rc.1") < v("1.0.0-rc.1.1"));
     }
 
     #[test]
-    fn urutan_semver_penuh() {
+    fn full_semver_order() {
         let ordered = [
             "1.0.0-alpha",
             "1.0.0-alpha.1",
@@ -397,7 +397,7 @@ mod tests {
         for window in ordered.windows(2) {
             assert!(
                 v(window[0]) < v(window[1]),
-                "{} harus di bawah {}",
+                "{} must be below {}",
                 window[0],
                 window[1]
             );
@@ -405,27 +405,27 @@ mod tests {
     }
 
     #[test]
-    fn zero_lebih_tua_dari_apa_pun() {
+    fn zero_is_older_than_anything() {
         assert!(Version::ZERO < v("0.0.1"));
         assert!(Version::ZERO < v("0.1.0-alpha"));
         assert_eq!(Version::ZERO, v("0.0.0"));
     }
 
     #[test]
-    fn cetak_bolak_balik() {
+    fn print_round_trip() {
         for text in ["1.4.0", "1.4.0-rc.2", "0.0.1-alpha.1.2", "12.0.0"] {
             assert_eq!(v(text).to_string(), text);
         }
     }
 
     #[test]
-    fn tag_pra_rilis_dikembalikan_apa_adanya() {
+    fn prerelease_tag_is_returned_verbatim() {
         assert_eq!(v("1.4.0-rc.2").pre_release().as_deref(), Some("rc.2"));
         assert_eq!(v("1.4.0").pre_release(), None);
     }
 
     #[test]
-    fn bentuk_yang_ditolak() {
+    fn rejected_shapes() {
         assert_eq!(Version::parse(""), Err(VersionError::Empty));
         assert_eq!(Version::parse("v"), Err(VersionError::Empty));
         assert_eq!(Version::parse("1..0"), Err(VersionError::MissingPart));
@@ -445,13 +445,13 @@ mod tests {
     }
 
     #[test]
-    fn nol_tunggal_bukan_leading_zero() {
+    fn a_single_zero_is_not_a_leading_zero() {
         assert_eq!(v("0.0.0"), Version::new(0, 0, 0));
         assert_eq!(v("1.0.0-0").to_string(), "1.0.0-0");
     }
 
     #[test]
-    fn galat_punya_pesan() {
+    fn errors_have_messages() {
         assert!(VersionError::LeadingZero
             .to_string()
             .contains("leading zero"));

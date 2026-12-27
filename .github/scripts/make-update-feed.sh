@@ -282,7 +282,7 @@ if command -v cargo >/dev/null 2>&1; then
   REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
   FEED_PATH="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")" \
     cargo test -q --manifest-path "$REPO_ROOT/Cargo.toml" -p silka-dist \
-      --test feed_terbaca -- --nocapture
+      --test feed_is_readable -- --nocapture
 fi
 
 echo "==> wrote $OUT"

@@ -102,13 +102,13 @@ impl ViewNode for TableProps {
         let mut dirty = Dirty::NONE;
 
         if n.metrics != self.metrics {
-            let geser = n.metrics.count != self.metrics.count
+            let drag = n.metrics.count != self.metrics.count
                 || n.metrics.extent != self.metrics.extent
                 || n.metrics.header != self.metrics.header
                 || n.metrics.sticky != self.metrics.sticky
                 || (self.has_empty && n.metrics.viewport != self.metrics.viewport);
             n.metrics = self.metrics;
-            if geser {
+            if drag {
                 dirty |= Dirty::LAYOUT | Dirty::PAINT;
             }
         }
@@ -640,12 +640,12 @@ impl TableBuilder {
     }
 
     /// A header cell: the text plus room for the sort triangle.
-    fn header_cell(&self, kolom: &ColumnLayout) -> View {
-        let Some(def) = self.columns.get(kolom.source) else {
+    fn header_cell(&self, column: &ColumnLayout) -> View {
+        let Some(def) = self.columns.get(column.source) else {
             return pad(Insets::ZERO, crate::text::text_in(&self.fonts, "")).into();
         };
         let t = &self.theme;
-        let judul = text_in(&self.fonts, def.title.clone())
+        let title = text_in(&self.fonts, def.title.clone())
             .size(t.typography.footnote.size)
             .weight(FontWeight::SEMIBOLD)
             .tracking(t.typography.footnote.tracking)
@@ -655,18 +655,18 @@ impl TableBuilder {
         // does not shift when the sort moves to another column.
         let mut padding = self.cell_padding;
         if def.sortable {
-            let ruang = self.header_style.indicator_size * 2.0;
-            match kolom.align {
-                CellAlign::End => padding.left += ruang,
-                _ => padding.right += ruang,
+            let space = self.header_style.indicator_size * 2.0;
+            match column.align {
+                CellAlign::End => padding.left += space,
+                _ => padding.right += space,
             }
         }
         Builder::new(TableCellProps {
-            align: kolom.align,
+            align: column.align,
             padding,
         })
-        .key(Key::num(kolom.source as i64))
-        .child(judul)
+        .key(Key::num(column.source as i64))
+        .child(title)
         .into()
     }
 
@@ -676,7 +676,7 @@ impl TableBuilder {
     /// whenever the table scrolls, the selection moves, or a column is
     /// reordered, resized, or sorted. This is the only place `cell` is called,
     /// and it is called only for rows inside the window.
-    fn isi(&self) -> View {
+    fn content(&self) -> View {
         let scroll = self.state.scroll();
         let selection = self.state.selection();
         let sort = self.state.sort();
@@ -693,11 +693,11 @@ impl TableBuilder {
 
         let metrics = self.metrics(scroll.viewport);
         let range = metrics.visible_range(scroll.offset, self.overscan);
-        let bisa_pilih = self.mode.is_selectable();
+        let selectable = self.mode.is_selectable();
 
         let mut children: Vec<View> = Vec::with_capacity(range.len + 2);
         for i in range.indices() {
-            let sel: Vec<View> = columns
+            let cell: Vec<View> = columns
                 .iter()
                 .map(|k| {
                     Builder::new(TableCellProps {
@@ -712,26 +712,26 @@ impl TableBuilder {
             children.push(
                 Builder::new(TableRowProps {
                     index: i,
-                    selected: bisa_pilih.then(|| selection.contains(i)),
+                    selected: selectable.then(|| selection.contains(i)),
                     activatable: self.on_activate.is_some(),
                     columns: columns.clone(),
                 })
                 .key(Key::num(i as i64))
-                .children(sel)
+                .children(cell)
                 .into(),
             );
         }
         if self.count == 0 {
-            if let Some(kosong) = &self.empty {
+            if let Some(empty) = &self.empty {
                 children.push(
-                    pad(Insets::ZERO, kosong())
+                    pad(Insets::ZERO, empty())
                         .key(Key::text("table:empty"))
                         .into(),
                 );
             }
         }
         if self.header {
-            let judul: Vec<View> = columns.iter().map(|k| self.header_cell(k)).collect();
+            let title: Vec<View> = columns.iter().map(|k| self.header_cell(k)).collect();
             children.push(
                 Builder::new(TableHeaderProps {
                     columns: columns.clone(),
@@ -742,12 +742,12 @@ impl TableBuilder {
                     spring: self.spring,
                 })
                 .key(Key::text("table:header"))
-                .children(judul)
+                .children(title)
                 .into(),
             );
         }
 
-        let isi = Builder::new(TableProps {
+        let content = Builder::new(TableProps {
             metrics,
             offset: scroll.offset,
             first: range.first,
@@ -771,7 +771,7 @@ impl TableBuilder {
         })
         .children(children);
 
-        let mut wadah = scroll_view_in(&self.theme, isi)
+        let mut container = scroll_view_in(&self.theme, content)
             .background(self.container.background)
             .corners(self.container.corners)
             .border(self.container.border_width, self.container.border_color)
@@ -782,11 +782,11 @@ impl TableBuilder {
             // Exactly **one** Tab stop: a selectable table puts it on the body
             // (arrows = selection + cells), a display-only table on its scroll
             // view (arrows = scrolling).
-            .focusable(!bisa_pilih);
+            .focusable(!selectable);
         if let Some(label) = &self.label {
-            wadah = wadah.label(label.clone());
+            container = container.label(label.clone());
         }
-        wadah.into()
+        container.into()
     }
 }
 
@@ -796,7 +796,7 @@ impl From<TableBuilder> for View {
             .key
             .clone()
             .unwrap_or_else(|| Key::text(b.state.component_key()));
-        component(key, move |_cx| b.isi())
+        component(key, move |_cx| b.content())
     }
 }
 

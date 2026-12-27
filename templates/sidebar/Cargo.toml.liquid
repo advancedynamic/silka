@@ -1,0 +1,17 @@
+[package]
+name = "{{project-name}}"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+silka = "0.1"
+
+[dev-dependencies]
+# Adds `App::test`, which clicks and types without opening a window.
+silka = { version = "0.1", features = ["testing"] }
+
+# Dependencies are compiled once, so optimising them costs one slow build and
+# makes every debug run of the window smooth.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false

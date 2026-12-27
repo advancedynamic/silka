@@ -31,7 +31,7 @@ use super::MenuHandler;
 /// The paint layer knows quads, glyphs, and shadows (§3.2) — no paths and no
 /// rotation — so the triangle is drawn as narrowing vertical columns. Five is
 /// already smooth at 7pt.
-const KOLOM: usize = 5;
+const COLUMN: usize = 5;
 
 // ---------------------------------------------------------------------------
 // Style
@@ -106,13 +106,13 @@ pub fn triangle_columns(bounds: Rect, rtl: bool) -> Vec<Rect> {
     if bounds.size.width <= 0.0 || bounds.size.height <= 0.0 {
         return Vec::new();
     }
-    let w = bounds.size.width / KOLOM as f32;
-    (0..KOLOM)
+    let w = bounds.size.width / COLUMN as f32;
+    (0..COLUMN)
         .filter_map(|i| {
             // 0 at the base, 1 at the tip.
-            let t = (i as f32 + 0.5) / KOLOM as f32;
-            let tinggi = bounds.size.height * (1.0 - t);
-            if tinggi <= 0.0 {
+            let t = (i as f32 + 0.5) / COLUMN as f32;
+            let height = bounds.size.height * (1.0 - t);
+            if height <= 0.0 {
                 return None;
             }
             let x = if rtl {
@@ -120,7 +120,7 @@ pub fn triangle_columns(bounds: Rect, rtl: bool) -> Vec<Rect> {
             } else {
                 bounds.min_x() + i as f32 * w
             };
-            Some(Rect::new(x, bounds.center().y - tinggi / 2.0, w, tinggi))
+            Some(Rect::new(x, bounds.center().y - height / 2.0, w, height))
         })
         .collect()
 }
@@ -211,9 +211,9 @@ impl MenuRowBox {
 
     /// Advance the spring by one frame; true when the color moved.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let sebelum = self.bg.position();
+        let before = self.bg.position();
         tick.advance(&mut self.bg);
-        self.bg.position() != sebelum
+        self.bg.position() != before
     }
 
     /// Finish the motion immediately.
@@ -231,7 +231,7 @@ impl MenuRowBox {
     /// The handler is **cloned out first**: it almost always writes a signal,
     /// and a signal write may trigger anything — what it may not do is run
     /// while this node is still borrowed `&mut`.
-    pub(super) fn kirim(&self, intent: MenuIntent) {
+    pub(super) fn send(&self, intent: MenuIntent) {
         if let Some(h) = self.on_intent.clone() {
             h.emit(intent);
         }
@@ -242,8 +242,8 @@ impl MenuRowBox {
     /// Called by [`super::advance`] once per frame — the same seam
     /// [`crate::list::sync_virtual`] uses to publish geometry the view layer
     /// could not know when it was built.
-    pub(super) fn kirim_anchor(&self, rect: Rect) {
-        self.kirim(MenuIntent::SubmenuAnchor {
+    pub(super) fn send_anchor(&self, rect: Rect) {
+        self.send(MenuIntent::SubmenuAnchor {
             depth: self.depth,
             anchor: super::state::anchor_of(rect),
         });
@@ -285,24 +285,24 @@ impl RenderNode for MenuRowBox {
             return constraints.constrain(Size::new(constraints.min_width, self.style.min_height));
         }
         let child = ctx.child(0);
-        let isi = ctx.layout_child(child, constraints.deflate(insets).loosen());
+        let content = ctx.layout_child(child, constraints.deflate(insets).loosen());
         // A row fills the panel's width (the panel hands down a tight width);
         // with no bound it falls back to the width of its own content.
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
-            isi.width + insets.horizontal()
+            content.width + insets.horizontal()
         };
         let size = constraints.constrain(Size::new(
-            lebar,
-            (isi.height + insets.vertical()).max(self.style.min_height),
+            width,
+            (content.height + insets.vertical()).max(self.style.min_height),
         ));
         let x = if self.rtl {
-            (size.width - insets.right - isi.width).max(insets.left)
+            (size.width - insets.right - content.width).max(insets.left)
         } else {
             insets.left
         };
-        let y = ((size.height - isi.height) / 2.0).max(0.0);
+        let y = ((size.height - content.height) / 2.0).max(0.0);
         ctx.place_child(child, Point::new(x, y));
         size
     }
@@ -319,26 +319,30 @@ impl RenderNode for MenuRowBox {
         // item — the same distinction AppKit makes, and the one a user reads as
         // "one of these" versus "any of these".
         if self.checked && self.style.mark.a > 0.0 {
-            let kotak = self.mark_rect(bounds);
+            let area_box = self.mark_rect(bounds);
             match self.mark {
                 Some(MenuMark::Check) => {
                     // The same path a checkbox draws, as one stroke command:
                     // the tick is a line, and now the paint layer can say so.
-                    let tebal = (kotak.size.width / 7.0).max(1.0);
-                    let jalur = crate::checkbox::check_path(kotak, 1.0);
-                    if jalur.len() >= 2 {
-                        let mut goresan =
-                            Stroke::with_capacity(self.style.mark, tebal, jalur.len())
+                    let thickness = (area_box.size.width / 7.0).max(1.0);
+                    let path = crate::checkbox::check_path(area_box, 1.0);
+                    if path.len() >= 2 {
+                        let mut strokes =
+                            Stroke::with_capacity(self.style.mark, thickness, path.len())
                                 .cap(LineCap::Round)
                                 .join(LineJoin::Round);
-                        goresan.extend(jalur);
-                        ctx.stroke(goresan);
+                        strokes.extend(path);
+                        ctx.stroke(strokes);
                     }
                 }
                 Some(MenuMark::Radio) => {
-                    let d = kotak.size.width * 0.5;
-                    let dot =
-                        Rect::new(kotak.center().x - d / 2.0, kotak.center().y - d / 2.0, d, d);
+                    let d = area_box.size.width * 0.5;
+                    let dot = Rect::new(
+                        area_box.center().x - d / 2.0,
+                        area_box.center().y - d / 2.0,
+                        d,
+                        d,
+                    );
                     ctx.quad(
                         Quad::new(dot)
                             .background(self.style.mark)
@@ -351,9 +355,9 @@ impl RenderNode for MenuRowBox {
 
         // The submenu triangle, pointing towards the end of the line.
         if self.has_submenu && self.style.arrow.a > 0.0 {
-            let kotak = self.arrow_rect(bounds);
-            for kolom in triangle_columns(kotak, self.rtl) {
-                ctx.quad(Quad::new(kolom).background(self.style.arrow));
+            let area_box = self.arrow_rect(bounds);
+            for column in triangle_columns(area_box, self.rtl) {
+                ctx.quad(Quad::new(column).background(self.style.arrow));
             }
         }
     }
@@ -402,7 +406,7 @@ impl RenderNode for MenuRowBox {
 
     fn event(&mut self, ctx: &mut EventCtx<'_>, event: &Event) {
         let Event::Pointer(p) = event else { return };
-        let sebelum = (self.hovered, self.pressed, self.highlighted);
+        let before = (self.hovered, self.pressed, self.highlighted);
         match p.phase {
             PointerPhase::Enter | PointerPhase::Move => {
                 self.hovered = true;
@@ -412,7 +416,7 @@ impl RenderNode for MenuRowBox {
                     if self.highlighted {
                         self.highlighted = false;
                         self.retarget();
-                        self.kirim(MenuIntent::Highlight {
+                        self.send(MenuIntent::Highlight {
                             depth: self.depth,
                             index: None,
                         });
@@ -423,7 +427,7 @@ impl RenderNode for MenuRowBox {
                     // thing all over again.
                     self.highlighted = true;
                     self.retarget();
-                    self.kirim(MenuIntent::Highlight {
+                    self.send(MenuIntent::Highlight {
                         depth: self.depth,
                         index: Some(self.index),
                     });
@@ -432,7 +436,7 @@ impl RenderNode for MenuRowBox {
                         // overlay layer, and an event only knows the window's.
                         // `menu::advance` measures the row before the panel is
                         // first shown.
-                        self.kirim(MenuIntent::OpenSubmenu {
+                        self.send(MenuIntent::OpenSubmenu {
                             depth: self.depth,
                             index: self.index,
                             anchor: None,
@@ -448,13 +452,13 @@ impl RenderNode for MenuRowBox {
                 ctx.handled();
             }
             PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                let di_dalam = self.style.corners.contains(ctx.size(), ctx.local());
-                let aktif = self.pressed && di_dalam && self.enabled;
+                let inside = self.style.corners.contains(ctx.size(), ctx.local());
+                let active = self.pressed && inside && self.enabled;
                 self.pressed = false;
                 ctx.release_pointer();
                 ctx.handled();
-                if aktif {
-                    self.kirim(MenuIntent::Activate {
+                if active {
+                    self.send(MenuIntent::Activate {
                         depth: self.depth,
                         index: self.index,
                     });
@@ -463,7 +467,7 @@ impl RenderNode for MenuRowBox {
             PointerPhase::Cancel if self.pressed => self.pressed = false,
             _ => {}
         }
-        if (self.hovered, self.pressed, self.highlighted) != sebelum {
+        if (self.hovered, self.pressed, self.highlighted) != before {
             ctx.request_paint();
             // Without this the next frame never arrives and the spring freezes
             // where it stands (§3.5 "render only when dirty").
@@ -537,10 +541,10 @@ impl ViewNode for MenuRowProps {
         {
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
-        let berubah = n.style != self.style || n.highlighted != self.highlighted;
+        let changed = n.style != self.style || n.highlighted != self.highlighted;
         n.style = self.style;
         n.highlighted = self.highlighted;
-        if berubah {
+        if changed {
             // New colors are **approached**, not jumped to: even a theme swap
             // travels on a spring.
             n.retarget();
@@ -623,13 +627,13 @@ impl RenderNode for MenuSeparatorBox {
         if self.color.a <= 0.0 || self.thickness <= 0.0 {
             return;
         }
-        let garis = Rect::new(
+        let line = Rect::new(
             b.min_x() + self.inset,
             b.center().y - self.thickness / 2.0,
             (b.size.width - self.inset * 2.0).max(0.0),
             self.thickness,
         );
-        ctx.quad(Quad::new(garis).background(self.color));
+        ctx.quad(Quad::new(line).background(self.color));
     }
 
     /// A separator is announced as a separator — not as an empty menu item, and
@@ -673,16 +677,16 @@ impl ViewNode for MenuSeparatorProps {
         let n = node
             .downcast_mut::<MenuSeparatorBox>()
             .expect("same view type means same render node type");
-        let baru = (self.color, self.thickness, self.inset, self.height);
-        if (n.color, n.thickness, n.inset, n.height) == baru {
+        let new = (self.color, self.thickness, self.inset, self.height);
+        if (n.color, n.thickness, n.inset, n.height) == new {
             return Dirty::NONE;
         }
-        let tinggi_berubah = n.height != self.height;
+        let height_changed = n.height != self.height;
         n.color = self.color;
         n.thickness = self.thickness;
         n.inset = self.inset;
         n.height = self.height;
-        if tinggi_berubah {
+        if height_changed {
             Dirty::LAYOUT | Dirty::PAINT
         } else {
             Dirty::PAINT

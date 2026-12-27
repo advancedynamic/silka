@@ -8,13 +8,9 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-silka-core.workspace = true
-silka-theme.workspace = true
-silka-widgets.workspace = true
-silka-platform.workspace = true
+silka.workspace = true
 
 [dev-dependencies]
-# Headless verification of the tutorial's app: the same view tree that shows up
-# in the window is driven by simulated input and read back through the
-# accessibility tree (REKOMENDASI §9.5).
-silka-paint.workspace = true
+# `App::test`: the same view tree that shows up in the window, driven by
+# simulated input and read back through the accessibility tree.
+silka = { workspace = true, features = ["testing"] }

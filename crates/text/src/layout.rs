@@ -264,25 +264,25 @@ impl TextLayout {
     /// landed on the line, so a soft-wrapped paragraph really does come back as
     /// several entries with the same [`LineMetrics::line`] and adjacent ranges.
     pub fn lines(&self) -> Vec<LineMetrics> {
-        let awal = self.awal_baris();
+        let initial = self.row_start();
         self.buffer
             .layout_runs()
             .take(self.max_lines.unwrap_or(usize::MAX))
             .map(|run| {
-                let dasar = awal.get(run.line_i).copied().unwrap_or(0);
+                let base = initial.get(run.line_i).copied().unwrap_or(0);
                 // Glyphs come in **visual** order (bidi), so the line's byte
                 // range is the span of the whole run, not its first and last
                 // glyph.
-                let mut mulai = usize::MAX;
-                let mut akhir = 0usize;
+                let mut start = usize::MAX;
+                let mut end = 0usize;
                 for g in run.glyphs {
-                    mulai = mulai.min(g.start);
-                    akhir = akhir.max(g.end);
+                    start = start.min(g.start);
+                    end = end.max(g.end);
                 }
-                let (mulai, akhir) = if run.glyphs.is_empty() {
+                let (start, end) = if run.glyphs.is_empty() {
                     (0, 0)
                 } else {
-                    (mulai, akhir)
+                    (start, end)
                 };
                 LineMetrics {
                     top: run.line_top,
@@ -291,8 +291,8 @@ impl TextLayout {
                     width: run.line_w,
                     rtl: run.rtl,
                     line: run.line_i,
-                    start: dasar + mulai,
-                    end: dasar + akhir,
+                    start: base + start,
+                    end: base + end,
                 }
             })
             .collect()
@@ -343,30 +343,30 @@ pub struct Caret {
 impl TextLayout {
     /// The starting byte index of each [`cosmic_text::BufferLine`] within the
     /// source text.
-    fn awal_baris(&self) -> Vec<usize> {
+    fn row_start(&self) -> Vec<usize> {
         let mut out = Vec::with_capacity(self.buffer.lines.len());
-        let mut jalan = 0usize;
+        let mut walk = 0usize;
         for line in &self.buffer.lines {
-            out.push(jalan);
-            jalan += line.text().len() + line.ending().as_str().len();
+            out.push(walk);
+            walk += line.text().len() + line.ending().as_str().len();
         }
         out
     }
 
     /// The length of the source text in bytes.
-    fn panjang(&self) -> usize {
+    fn length(&self) -> usize {
         self.buffer.lines.iter().enumerate().fold(0, |n, (i, l)| {
-            let ekor = if i + 1 == self.buffer.lines.len() {
+            let tail = if i + 1 == self.buffer.lines.len() {
                 0
             } else {
                 l.ending().as_str().len()
             };
-            n + l.text().len() + ekor
+            n + l.text().len() + tail
         })
     }
 
     /// The limit on how many lines are actually laid out.
-    fn batas(&self) -> usize {
+    fn limit(&self) -> usize {
         self.max_lines.unwrap_or(usize::MAX)
     }
 
@@ -377,56 +377,56 @@ impl TextLayout {
     /// cluster**, not per glyph: a ZWJ emoji can never be clicked in half
     /// (§3.3).
     pub fn hit(&self, point: Point) -> usize {
-        let awal = self.awal_baris();
+        let initial = self.row_start();
         match self.buffer.hit(point.x, point.y) {
             Some(c) => {
-                let dasar = awal.get(c.line).copied().unwrap_or(0);
-                let panjang_baris = self.buffer.lines.get(c.line).map_or(0, |l| l.text().len());
-                dasar + c.index.min(panjang_baris)
+                let base = initial.get(c.line).copied().unwrap_or(0);
+                let row_length = self.buffer.lines.get(c.line).map_or(0, |l| l.text().len());
+                base + c.index.min(row_length)
             }
             // Above the first line = start of text; below the last = the end.
             None if point.y < 0.0 => 0,
-            None => self.panjang(),
+            None => self.length(),
         }
     }
 
     /// Caret geometry at `index` (a byte index in the source text).
     pub fn caret(&self, index: usize) -> Caret {
-        let awal = self.awal_baris();
-        let index = index.min(self.panjang());
+        let initial = self.row_start();
+        let index = index.min(self.length());
         // The paragraph line containing this index.
-        let mut baris = 0usize;
-        for (i, mulai) in awal.iter().enumerate() {
-            if *mulai > index {
+        let mut row = 0usize;
+        for (i, start) in initial.iter().enumerate() {
+            if *start > index {
                 break;
             }
-            baris = i;
+            row = i;
         }
-        let dalam = index - awal.get(baris).copied().unwrap_or(0);
+        let inner = index - initial.get(row).copied().unwrap_or(0);
 
-        let mut terakhir = Caret {
+        let mut last = Caret {
             x: 0.0,
             top: 0.0,
             height: self.measure.line_height,
-            line: baris,
+            line: row,
             rtl: false,
         };
-        for run in self.buffer.layout_runs().take(self.batas()) {
-            terakhir = Caret {
+        for run in self.buffer.layout_runs().take(self.limit()) {
+            last = Caret {
                 x: if run.rtl { run.line_w } else { 0.0 },
                 top: run.line_top,
                 height: run.line_height,
                 line: run.line_i,
                 rtl: run.rtl,
             };
-            if run.line_i != baris {
+            if run.line_i != row {
                 continue;
             }
-            if let Some(x) = x_caret(&run, dalam) {
-                return Caret { x, ..terakhir };
+            if let Some(x) = x_caret(&run, inner) {
+                return Caret { x, ..last };
             }
         }
-        terakhir
+        last
     }
 
     /// Highlight rects for the byte range `range`, in block-local coordinates.
@@ -438,27 +438,27 @@ impl TextLayout {
         if range.is_empty() {
             return Vec::new();
         }
-        let awal = self.awal_baris();
+        let initial = self.row_start();
         let mut out = Vec::new();
-        for run in self.buffer.layout_runs().take(self.batas()) {
-            let dasar = awal.get(run.line_i).copied().unwrap_or(0);
+        for run in self.buffer.layout_runs().take(self.limit()) {
+            let base = initial.get(run.line_i).copied().unwrap_or(0);
             let mut span: Option<(f32, f32)> = None;
             for glyph in run.glyphs {
-                let terpilih = dasar + glyph.start < range.end && dasar + glyph.end > range.start;
-                match (terpilih, span) {
+                let selected = base + glyph.start < range.end && base + glyph.end > range.start;
+                match (selected, span) {
                     (true, None) => span = Some((glyph.x, glyph.x + glyph.w)),
-                    (true, Some((kiri, kanan))) => {
-                        span = Some((kiri.min(glyph.x), kanan.max(glyph.x + glyph.w)))
+                    (true, Some((left, right))) => {
+                        span = Some((left.min(glyph.x), right.max(glyph.x + glyph.w)))
                     }
-                    (false, Some((kiri, kanan))) => {
-                        out.push(Rect::new(kiri, run.line_top, kanan - kiri, run.line_height));
+                    (false, Some((left, right))) => {
+                        out.push(Rect::new(left, run.line_top, right - left, run.line_height));
                         span = None;
                     }
                     (false, None) => {}
                 }
             }
-            if let Some((kiri, kanan)) = span {
-                out.push(Rect::new(kiri, run.line_top, kanan - kiri, run.line_height));
+            if let Some((left, right)) = span {
+                out.push(Rect::new(left, run.line_top, right - left, run.line_height));
             }
         }
         out
@@ -484,15 +484,15 @@ fn x_caret(run: &cosmic_text::LayoutRun<'_>, index: usize) -> Option<f32> {
             // split it evenly per grapheme, just as cosmic-text does.
             let cluster = &run.text[glyph.start..glyph.end];
             let total = cluster.grapheme_indices(true).count().max(1);
-            let sebelum = cluster
+            let before = cluster
                 .grapheme_indices(true)
                 .filter(|(i, _)| glyph.start + i < index)
                 .count();
-            let geser = glyph.w * (sebelum as f32) / (total as f32);
+            let drag = glyph.w * (before as f32) / (total as f32);
             return Some(if glyph.level.is_rtl() {
-                glyph.x + glyph.w - geser
+                glyph.x + glyph.w - drag
             } else {
-                glyph.x + geser
+                glyph.x + drag
             });
         }
     }
@@ -510,7 +510,7 @@ fn x_caret(run: &cosmic_text::LayoutRun<'_>, index: usize) -> Option<f32> {
 }
 
 /// What one measuring pass over a shaped buffer found.
-pub(crate) struct HasilUkur {
+pub(crate) struct Measurement {
     /// The measurement against the constraints that were handed down.
     pub(crate) measure: TextMeasure,
     /// The same numbers seen through unbounded constraints.
@@ -530,44 +530,44 @@ pub(crate) struct HasilUkur {
 ///
 /// `max_lines` is applied here (cosmic-text has no such concept of its own), and
 /// any truncation marks the result as `overflowed`.
-pub(crate) fn ukur(
+pub(crate) fn measure(
     buffer: &cosmic_text::Buffer,
     constraints: TextConstraints,
     max_lines: Option<usize>,
     line_height: f32,
-) -> HasilUkur {
-    let batas = max_lines.unwrap_or(usize::MAX);
+) -> Measurement {
+    let limit = max_lines.unwrap_or(usize::MAX);
 
     let mut width: f32 = 0.0;
     let mut height: f32 = 0.0;
-    let mut baris = 0usize;
+    let mut row = 0usize;
     let mut glyph_count = 0usize;
     let mut first_baseline = line_height;
     let mut last_baseline = line_height;
-    let mut terpotong = false;
+    let mut clipped = false;
     let mut rtl = false;
-    let mut baris_visual = 0usize;
+    let mut visual_rows = 0usize;
 
     for run in buffer.layout_runs() {
         // Counted past the `max_lines` cut as well: whether the *width* broke a
         // line is a property of the shaping, not of how much of it is shown.
-        baris_visual += 1;
+        visual_rows += 1;
         rtl |= run.rtl;
-        if baris >= batas {
-            terpotong = true;
+        if row >= limit {
+            clipped = true;
             continue;
         }
         width = width.max(run.line_w);
         height = run.line_top + run.line_height;
-        if baris == 0 {
+        if row == 0 {
             first_baseline = run.line_y;
         }
         last_baseline = run.line_y;
         glyph_count += run.glyphs.len();
-        baris += 1;
+        row += 1;
     }
 
-    if baris == 0 {
+    if row == 0 {
         // Empty text is still one line tall so the caret has somewhere to live.
         height = line_height;
     }
@@ -576,12 +576,12 @@ pub(crate) fn ukur(
     let size = constraints.constrain(content_size);
     let c = constraints.normalized();
     let overflowed =
-        terpotong || content_size.width > c.max_width || content_size.height > c.max_height;
+        clipped || content_size.width > c.max_width || content_size.height > c.max_height;
 
     let measure = TextMeasure {
         size,
         content_size,
-        line_count: baris,
+        line_count: row,
         line_height,
         first_baseline,
         last_baseline,
@@ -591,11 +591,11 @@ pub(crate) fn ukur(
     // can still overflow is the `max_lines` cut.
     let intrinsic = TextMeasure {
         size: content_size,
-        overflowed: terpotong,
+        overflowed: clipped,
         ..measure
     };
 
-    HasilUkur {
+    Measurement {
         measure,
         intrinsic,
         glyph_count,
@@ -603,7 +603,7 @@ pub(crate) fn ukur(
         // break anything. Fewer visual lines than source lines would mean the
         // buffer was only partially laid out, which is not something to draw a
         // conclusion from either.
-        soft_wrapped: baris_visual != buffer.lines.len(),
+        soft_wrapped: visual_rows != buffer.lines.len(),
         rtl,
     }
 }
@@ -614,12 +614,12 @@ mod tests {
     use silka_paint::Point;
 
     /// "é" as e + combining acute: one grapheme, two chars.
-    const AKSEN: &str = "cafe\u{301}";
+    const ACCENT: &str = "cafe\u{301}";
 
-    fn layout(teks: &str) -> (TextEngine, super::TextLayout) {
+    fn layout(text: &str) -> (TextEngine, super::TextLayout) {
         let mut e = TextEngine::bundled_only();
         let l = e.layout(
-            teks,
+            text,
             &TextStyle::new().size(16.0).single_line(),
             TextConstraints::UNBOUNDED,
         );
@@ -627,22 +627,26 @@ mod tests {
     }
 
     #[test]
-    fn caret_bergerak_ke_kanan_mengikuti_lebar_glyph() {
-        let (_e, l) = layout("Halo");
+    fn caret_moves_right_by_the_glyph_width() {
+        let (_e, l) = layout("Good");
         let mut x = -1.0;
         for i in 0..=4 {
             let c = l.caret(i);
-            assert!(c.x > x, "caret ke-{i} tidak maju: {c:?}");
+            assert!(c.x > x, "caret {i} does not advance: {c:?}");
             assert!(c.height > 0.0);
             x = c.x;
         }
-        assert_eq!(l.caret(0).x, 0.0, "caret di awal menempel tepi kiri");
+        assert_eq!(
+            l.caret(0).x,
+            0.0,
+            "the caret at the start sits at the left edge"
+        );
         // The caret at the end sits at the right edge of the text.
         assert!((l.caret(4).x - l.size().width).abs() < 2.0);
     }
 
     #[test]
-    fn caret_di_teks_kosong_tetap_setinggi_satu_baris() {
+    fn caret_in_empty_text_is_still_one_line_tall() {
         let (_e, l) = layout("");
         let c = l.caret(0);
         assert_eq!(c.x, 0.0);
@@ -650,106 +654,109 @@ mod tests {
     }
 
     #[test]
-    fn hit_test_mengembalikan_indeks_di_batas_grapheme() {
-        let (_e, l) = layout(AKSEN);
+    fn hit_test_returns_an_index_on_a_grapheme_boundary() {
+        let (_e, l) = layout(ACCENT);
         // Clicking far right = end of the text; far left = the beginning.
-        assert_eq!(l.hit(Point::new(1000.0, 4.0)), AKSEN.len());
+        assert_eq!(l.hit(Point::new(1000.0, 4.0)), ACCENT.len());
         assert_eq!(l.hit(Point::new(-50.0, 4.0)), 0);
 
         // Clicking dead centre of "é" never splits its grapheme.
-        let kiri = l.caret(3).x;
-        let kanan = l.caret(AKSEN.len()).x;
-        let indeks = l.hit(Point::new((kiri + kanan) / 2.0, 4.0));
+        let left = l.caret(3).x;
+        let right = l.caret(ACCENT.len()).x;
+        let index = l.hit(Point::new((left + right) / 2.0, 4.0));
         assert!(
-            indeks == 3 || indeks == AKSEN.len(),
-            "indeks {indeks} jatuh di tengah grapheme"
+            index == 3 || index == ACCENT.len(),
+            "index {index} falls in the middle of a grapheme"
         );
     }
 
     #[test]
-    fn hit_lalu_caret_saling_membalik() {
-        let (_e, l) = layout("Halo dunia");
+    fn hit_and_caret_are_inverses() {
+        let (_e, l) = layout("Good earth");
         for i in [0usize, 1, 4, 5, 10] {
             let c = l.caret(i);
             // Half a pixel to the right of the caret must land on the same
             // index: this is what makes clicking feel "exact".
-            let balik = l.hit(Point::new(c.x + 0.5, c.top + c.height / 2.0));
-            assert_eq!(balik, i, "caret {i} -> x {} -> {balik}", c.x);
+            let back = l.hit(Point::new(c.x + 0.5, c.top + c.height / 2.0));
+            assert_eq!(back, i, "caret {i} -> x {} -> {back}", c.x);
         }
     }
 
     #[test]
-    fn kotak_seleksi_menutupi_persis_yang_terpilih() {
-        let (_e, l) = layout("Halo dunia");
-        assert!(l.selection_rects(3..3).is_empty(), "caret bukan seleksi");
+    fn selection_box_covers_exactly_what_is_selected() {
+        let (_e, l) = layout("Good earth");
+        assert!(
+            l.selection_rects(3..3).is_empty(),
+            "a caret is not a selection"
+        );
 
-        let semua = l.selection_rects(0..10);
-        assert_eq!(semua.len(), 1, "satu baris = satu kotak: {semua:?}");
-        assert!(semua[0].size.width > 0.0);
-        assert!((semua[0].size.width - l.size().width).abs() < 2.0);
+        let all = l.selection_rects(0..10);
+        assert_eq!(all.len(), 1, "one line = one box: {all:?}");
+        assert!(all[0].size.width > 0.0);
+        assert!((all[0].size.width - l.size().width).abs() < 2.0);
 
-        let sebagian = l.selection_rects(0..4);
-        assert!(sebagian[0].size.width < semua[0].size.width);
+        let partial = l.selection_rects(0..4);
+        assert!(partial[0].size.width < all[0].size.width);
         // The selection's right edge coincides with the caret at its end.
-        assert!((sebagian[0].max_x() - l.caret(4).x).abs() < 2.0);
+        assert!((partial[0].max_x() - l.caret(4).x).abs() < 2.0);
     }
 
     #[test]
-    fn baris_kedua_punya_caret_di_bawah_baris_pertama() {
+    fn caret_on_the_second_line_is_below_the_first_line() {
         let mut e = TextEngine::bundled_only();
         let l = e.layout(
-            "satu\ndua",
+            "one\ntwo",
             &TextStyle::new().size(16.0),
             TextConstraints::UNBOUNDED,
         );
-        let atas = l.caret(0);
-        let bawah = l.caret(5);
-        assert_eq!(atas.line, 0);
-        assert_eq!(bawah.line, 1);
-        assert!(bawah.top > atas.top);
-        assert_eq!(bawah.x, 0.0);
+        let top = l.caret(0);
+        let bottom = l.caret(4);
+        assert_eq!(top.line, 0);
+        assert_eq!(bottom.line, 1);
+        assert!(bottom.top > top.top);
+        assert_eq!(bottom.x, 0.0);
         // Hit-testing the second line returns a global index, not a local one.
-        let indeks = l.hit(Point::new(1000.0, bawah.top + bawah.height / 2.0));
-        assert_eq!(indeks, 8);
+        let index = l.hit(Point::new(1000.0, bottom.top + bottom.height / 2.0));
+        assert_eq!(index, 7);
     }
 
     #[test]
-    fn baris_visual_menyimpan_rentang_byte_dan_baris_sumbernya() {
+    fn visual_line_keeps_its_byte_range_and_source_line() {
         let mut e = TextEngine::bundled_only();
         let l = e.layout(
-            "satu\ndua",
+            "one\ntwo",
             &TextStyle::new().size(16.0),
             TextConstraints::UNBOUNDED,
         );
-        let baris = l.lines();
-        assert_eq!(baris.len(), 2);
-        assert_eq!(baris[0].line, 0);
-        assert_eq!(baris[0].range(), 0..4);
-        assert_eq!(baris[1].line, 1);
+        let row = l.lines();
+        assert_eq!(row.len(), 2);
+        assert_eq!(row[0].line, 0);
+        assert_eq!(row[0].range(), 0..3);
+        assert_eq!(row[1].line, 1);
         // The newline itself is not part of any line's range.
-        assert_eq!(baris[1].range(), 5..8);
+        assert_eq!(row[1].range(), 4..7);
     }
 
     #[test]
-    fn soft_wrap_memecah_satu_paragraf_jadi_beberapa_baris_visual() {
+    fn soft_wrap_splits_one_paragraph_into_several_visual_lines() {
         let mut e = TextEngine::bundled_only();
-        let teks = "satu dua tiga empat lima enam tujuh delapan";
+        let text = "one two three four five six seven eight";
         let l = e.layout(
-            teks,
+            text,
             &TextStyle::new().size(16.0),
             TextConstraints::width(120.0),
         );
-        let baris = l.lines();
-        assert!(baris.len() > 1, "teks selebar 120pt harus terlipat");
+        let row = l.lines();
+        assert!(row.len() > 1, "text 120pt wide must wrap");
         // Every visual line belongs to the same **source** line: wrapping is
         // not the same thing as a newline.
-        assert!(baris.iter().all(|b| b.line == 0));
+        assert!(row.iter().all(|b| b.line == 0));
         // The ranges walk forward and cover the whole text.
-        assert_eq!(baris[0].start, 0);
-        assert_eq!(baris[baris.len() - 1].end, teks.len());
-        for pasangan in baris.windows(2) {
-            assert!(pasangan[1].start >= pasangan[0].end);
-            assert!(pasangan[1].top > pasangan[0].top);
+        assert_eq!(row[0].start, 0);
+        assert_eq!(row[row.len() - 1].end, text.len());
+        for pair in row.windows(2) {
+            assert!(pair[1].start >= pair[0].end);
+            assert!(pair[1].top > pair[0].top);
         }
     }
 }

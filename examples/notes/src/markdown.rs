@@ -541,18 +541,18 @@ mod tests {
         assert_eq!(
             after.block_count(),
             before.block_count(),
-            "jumlah blok berubah:\n{text}"
+            "the block count changed:\n{text}"
         );
         for i in 0..before.block_count() {
             assert_eq!(
                 after.block(i).kind,
                 before.block(i).kind,
-                "jenis blok {i} berubah:\n{text}"
+                "the kind of block {i} changed:\n{text}"
             );
             assert_eq!(
                 after.block(i).spans,
                 before.block(i).spans,
-                "isi blok {i} berubah:\n{text}"
+                "the content of block {i} changed:\n{text}"
             );
         }
     }

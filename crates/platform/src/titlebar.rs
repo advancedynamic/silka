@@ -249,7 +249,7 @@ impl std::error::Error for VibrancyError {}
 
 // Linux has no vibrancy call that could fail this way.
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
-fn dari_vibrancy(e: window_vibrancy::Error) -> VibrancyError {
+fn from_vibrancy(e: window_vibrancy::Error) -> VibrancyError {
     match e {
         window_vibrancy::Error::UnsupportedPlatform(m) => VibrancyError::Unsupported(m.to_string()),
         window_vibrancy::Error::UnsupportedPlatformVersion(m) => {
@@ -413,7 +413,7 @@ pub fn force_material(
     {
         let m = material_macos(material).expect("Material::None is already handled above");
         window_vibrancy::apply_vibrancy(window, m, Some(state_macos(state)), None)
-            .map_err(dari_vibrancy)
+            .map_err(from_vibrancy)
     }
 
     #[cfg(target_os = "windows")]
@@ -424,7 +424,7 @@ pub fn force_material(
             Material::Window => window_vibrancy::apply_mica(window, None),
             _ => window_vibrancy::apply_acrylic(window, None),
         }
-        .map_err(dari_vibrancy)
+        .map_err(from_vibrancy)
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -450,7 +450,7 @@ pub fn clear_material(
 ) -> Result<(), VibrancyError> {
     #[cfg(target_os = "macos")]
     {
-        window_vibrancy::clear_vibrancy(window).map_err(dari_vibrancy)?;
+        window_vibrancy::clear_vibrancy(window).map_err(from_vibrancy)?;
         Ok(())
     }
 
@@ -520,7 +520,7 @@ mod macos {
     use silka_paint::{Point, Rect};
 
     /// The three buttons, in the order AppKit lays them out.
-    const TOMBOL: [NSWindowButton; 3] = [
+    const BUTTON: [NSWindowButton; 3] = [
         NSWindowButton::CloseButton,
         NSWindowButton::MiniaturizeButton,
         NSWindowButton::ZoomButton,
@@ -540,13 +540,13 @@ mod macos {
     /// The union of the three buttons' frames, converted to top-left origin.
     pub(super) fn traffic_light_area(window: &winit::window::Window) -> Option<Rect> {
         let ns = ns_window(window)?;
-        let mut kiri = f64::MAX;
-        let mut kanan = f64::MIN;
-        let mut atas = f64::MIN;
-        let mut bawah = f64::MAX;
-        let mut ada = false;
+        let mut left = f64::MAX;
+        let mut right = f64::MIN;
+        let mut top = f64::MIN;
+        let mut bottom = f64::MAX;
+        let mut exists = false;
 
-        for kind in TOMBOL {
+        for kind in BUTTON {
             let Some(button) = ns.standardWindowButton(kind) else {
                 continue;
             };
@@ -554,34 +554,34 @@ mod macos {
             // what `set_traffic_light_inset` writes back to; converting to
             // window coordinates keeps the two consistent.
             let NSRect { origin, size } = button.frame();
-            kiri = kiri.min(origin.x);
-            kanan = kanan.max(origin.x + size.width);
-            bawah = bawah.min(origin.y);
-            atas = atas.max(origin.y + size.height);
-            ada = true;
+            left = left.min(origin.x);
+            right = right.max(origin.x + size.width);
+            bottom = bottom.min(origin.y);
+            top = top.max(origin.y + size.height);
+            exists = true;
         }
-        if !ada {
+        if !exists {
             return None;
         }
 
         // AppKit's y grows upward from the bottom of the *container*; the
         // framework above speaks top-left down. The container's own height is
         // the conversion factor.
-        let tinggi_kontainer = tinggi_kontainer(&ns).unwrap_or(atas);
+        let container_height = container_height(&ns).unwrap_or(top);
         Some(Rect::new(
-            kiri as f32,
-            (tinggi_kontainer - atas) as f32,
-            (kanan - kiri) as f32,
-            (atas - bawah) as f32,
+            left as f32,
+            (container_height - top) as f32,
+            (right - left) as f32,
+            (top - bottom) as f32,
         ))
     }
 
-    fn tinggi_kontainer(ns: &NSWindow) -> Option<f64> {
+    fn container_height(ns: &NSWindow) -> Option<f64> {
         let close = ns.standardWindowButton(NSWindowButton::CloseButton)?;
         // SAFETY: reading the superview of a live button; AppKit owns it and
         // the retained value keeps it alive for the read.
-        let kontainer = unsafe { close.superview() }?;
-        Some(kontainer.frame().size.height)
+        let container = unsafe { close.superview() }?;
+        Some(container.frame().size.height)
     }
 
     /// Move the three buttons so the leftmost one starts at `inset`.
@@ -589,35 +589,35 @@ mod macos {
         let Some(ns) = ns_window(window) else {
             return false;
         };
-        let Some(tinggi) = tinggi_kontainer(&ns) else {
+        let Some(height) = container_height(&ns) else {
             return false;
         };
 
         // The horizontal gap between buttons is AppKit's, not ours: reproduce
         // whatever spacing the current system uses instead of hardcoding one
         // that will be wrong on the next macOS.
-        let mut asal_x: Vec<f64> = Vec::with_capacity(TOMBOL.len());
-        for kind in TOMBOL {
+        let mut origin_x: Vec<f64> = Vec::with_capacity(BUTTON.len());
+        for kind in BUTTON {
             match ns.standardWindowButton(kind) {
-                Some(b) => asal_x.push(b.frame().origin.x),
+                Some(b) => origin_x.push(b.frame().origin.x),
                 None => return false,
             }
         }
-        let kiri_awal = asal_x.iter().copied().fold(f64::MAX, f64::min);
-        let geser_x = inset.x as f64 - kiri_awal;
+        let initial_left = origin_x.iter().copied().fold(f64::MAX, f64::min);
+        let shift_x = inset.x as f64 - initial_left;
 
-        let mut berubah = false;
-        for kind in TOMBOL {
+        let mut changed = false;
+        for kind in BUTTON {
             let Some(button) = ns.standardWindowButton(kind) else {
                 continue;
             };
             let frame = button.frame();
             // Back to AppKit's bottom-up y inside the container.
-            let y = tinggi - inset.y as f64 - frame.size.height;
-            button.setFrameOrigin(NSPoint::new(frame.origin.x + geser_x, y));
-            berubah = true;
+            let y = height - inset.y as f64 - frame.size.height;
+            button.setFrameOrigin(NSPoint::new(frame.origin.x + shift_x, y));
+            changed = true;
         }
-        berubah
+        changed
     }
 }
 
@@ -626,14 +626,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gaya_bawaan_adalah_titlebar_os() {
+    fn the_default_style_is_the_os_titlebar() {
         assert_eq!(TitlebarStyle::default(), TitlebarStyle::Native);
         assert!(!TitlebarStyle::Native.is_custom());
         assert!(TitlebarStyle::Native.has_window_buttons());
     }
 
     #[test]
-    fn transparent_tetap_menyisakan_traffic_lights() {
+    fn transparent_still_leaves_the_traffic_lights() {
         // The whole reason `Transparent` and `Hidden` are different variants:
         // one keeps native, keyboard-reachable window buttons, the other does
         // not.
@@ -644,25 +644,25 @@ mod tests {
     }
 
     #[test]
-    fn material_bawaan_tidak_transparan() {
+    fn the_default_material_is_not_transparent() {
         assert_eq!(Material::default(), Material::None);
         assert_eq!(MaterialState::default(), MaterialState::FollowsWindow);
     }
 
     #[test]
-    fn galat_vibrancy_diterjemahkan_dengan_pesannya() {
-        let e = dari_vibrancy(window_vibrancy::Error::UnsupportedPlatform("hanya macOS"));
-        assert_eq!(e, VibrancyError::Unsupported("hanya macOS".into()));
-        assert!(e.to_string().contains("hanya macOS"));
+    fn vibrancy_errors_are_translated_with_their_message() {
+        let e = from_vibrancy(window_vibrancy::Error::UnsupportedPlatform("macOS only"));
+        assert_eq!(e, VibrancyError::Unsupported("macOS only".into()));
+        assert!(e.to_string().contains("macOS only"));
         assert_eq!(
-            dari_vibrancy(window_vibrancy::Error::NotMainThread("x")),
+            from_vibrancy(window_vibrancy::Error::NotMainThread("x")),
             VibrancyError::NotMainThread("x".into())
         );
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn setiap_material_punya_padanan_appkit_kecuali_none() {
+    fn every_material_has_an_appkit_equivalent_except_none() {
         for m in [
             Material::Window,
             Material::Sidebar,
@@ -674,18 +674,18 @@ mod tests {
             Material::Sheet,
             Material::UnderWindow,
         ] {
-            assert!(material_macos(m).is_some(), "{m:?} tidak punya padanan");
+            assert!(material_macos(m).is_some(), "{m:?} has no equivalent");
         }
         assert!(material_macos(Material::None).is_none());
     }
 
     #[test]
-    fn inset_bawaan_sama_dengan_window_dokumen() {
+    fn the_default_inset_matches_a_document_window() {
         assert_eq!(DEFAULT_TRAFFIC_LIGHT_INSET, Point::new(20.0, 20.0));
     }
 
     #[test]
-    fn atribut_window_bisa_diberi_gaya_titlebar() {
+    fn window_attributes_can_be_given_a_titlebar_style() {
         // The description path has no OS in it, so it is safe to exercise here;
         // it is also where a wrong style would silently do nothing.
         let attrs = winit::window::Window::default_attributes();

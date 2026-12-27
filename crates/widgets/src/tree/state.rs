@@ -136,23 +136,23 @@ impl TreeState {
         if !self.is_alive() {
             return false;
         }
-        let mut baru = self.expansion.peek().as_ref().clone();
-        if !baru.set(key, open) {
+        let mut new = self.expansion.peek().as_ref().clone();
+        if !new.set(key, open) {
             return false;
         }
         if !open {
             self.collapsing.set(Some(key));
         }
         self.pending.set(Some((key, open)));
-        self.expansion.set(Rc::new(baru));
+        self.expansion.set(Rc::new(new));
         true
     }
 
     /// Flip `key`; returns its new state.
     pub fn toggle(&self, key: TreeKey) -> bool {
-        let buka = !self.is_open(key);
-        self.set_open(key, buka);
-        buka
+        let open = !self.is_open(key);
+        self.set_open(key, open);
+        open
     }
 
     /// Open many nodes at once — a single rebuild, and **no** animation.
@@ -164,11 +164,11 @@ impl TreeState {
         if !self.is_alive() {
             return false;
         }
-        let mut baru = self.expansion.peek().as_ref().clone();
-        if !baru.open_many(keys) {
+        let mut new = self.expansion.peek().as_ref().clone();
+        if !new.open_many(keys) {
             return false;
         }
-        self.expansion.set(Rc::new(baru));
+        self.expansion.set(Rc::new(new));
         true
     }
 
@@ -177,13 +177,13 @@ impl TreeState {
         if !self.is_alive() {
             return false;
         }
-        let mut baru = self.expansion.peek().as_ref().clone();
-        if !baru.clear() {
+        let mut new = self.expansion.peek().as_ref().clone();
+        if !new.clear() {
             return false;
         }
         self.collapsing.set(None);
         self.gap.set(None);
-        self.expansion.set(Rc::new(baru));
+        self.expansion.set(Rc::new(new));
         true
     }
 
@@ -228,11 +228,11 @@ impl TreeState {
         if !self.pending.is_alive() {
             return None;
         }
-        let menunggu = self.pending.peek();
-        if menunggu.is_some() {
+        let waiting = self.pending.peek();
+        if waiting.is_some() {
             self.pending.set(None);
         }
-        menunggu
+        waiting
     }
 
     // -- selection --------------------------------------------------------
@@ -345,20 +345,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn membuka_simpul_menyisakan_pending_untuk_animasi() {
+    fn opening_a_node_leaves_a_pending_entry_for_the_animation() {
         let rt = Runtime::new();
         let s = TreeState::new(&rt);
         assert!(s.set_open(7, true));
         assert!(s.is_open(7));
         assert_eq!(s.take_pending(), Some((7, true)));
-        assert_eq!(s.take_pending(), None, "pending hanya dilayani sekali");
+        assert_eq!(
+            s.take_pending(),
+            None,
+            "a pending request is served only once"
+        );
         // Opening what is already open changes nothing at all.
         assert!(!s.set_open(7, true));
         assert_eq!(s.take_pending(), None);
     }
 
     #[test]
-    fn menutup_simpul_menahan_anaknya_lewat_kanal_collapsing() {
+    fn closing_a_node_holds_its_children_through_the_collapsing_channel() {
         let rt = Runtime::new();
         let s = TreeState::new(&rt);
         s.set_open(7, true);
@@ -366,11 +370,11 @@ mod tests {
         assert_eq!(s.collapsing.peek(), None);
 
         assert!(s.set_open(7, false));
-        assert!(!s.is_open(7), "chevron sudah menutup");
+        assert!(!s.is_open(7), "the chevron is already closed");
         assert_eq!(
             s.collapsing.peek(),
             Some(7),
-            "anaknya harus tetap ada sampai pegasnya selesai"
+            "its children must stay until the spring is done"
         );
         assert_eq!(s.take_pending(), Some((7, false)));
         assert!(s.clear_collapsing());
@@ -378,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn buka_semua_tidak_menyisakan_animasi() {
+    fn expand_all_leaves_no_animation() {
         let rt = Runtime::new();
         let s = TreeState::new(&rt);
         assert!(s.open_many([1, 2, 3]));
@@ -386,16 +390,16 @@ mod tests {
         assert_eq!(
             s.take_pending(),
             None,
-            "empat puluh ribu baris muncul sekaligus bukan animasi"
+            "forty thousand rows appearing at once is not an animation"
         );
-        assert!(!s.open_many([1, 2]), "tidak ada yang berubah");
+        assert!(!s.open_many([1, 2]), "nothing changed");
         assert!(s.collapse_all());
         assert!(!s.is_open(1));
         assert!(!s.collapse_all());
     }
 
     #[test]
-    fn publikasi_celah_hanya_menulis_saat_berubah() {
+    fn publishing_the_gap_writes_only_when_it_changed() {
         let rt = Runtime::new();
         let s = TreeState::new(&rt);
         let g = TreeGap {
@@ -407,33 +411,33 @@ mod tests {
         assert!(s.publish_gap(Some(g)));
         assert!(
             !s.publish_gap(Some(g)),
-            "nilai sama tidak boleh bangunkan frame"
+            "an equal value must not wake a frame"
         );
         assert!(s.publish_gap(None));
     }
 
     #[test]
-    fn seleksi_memakai_tipe_yang_sama_dengan_tabel() {
+    fn selection_uses_the_same_type_as_the_table() {
         let rt = Runtime::new();
         let s = TreeState::new(&rt);
         assert!(s.peek_selection().is_empty());
         s.select_row(4);
         assert!(s.peek_selection().contains(4));
-        let mut banyak = Selection::default();
-        banyak.select_all(50_000);
-        s.set_selection(banyak);
+        let mut many = Selection::default();
+        many.select_all(50_000);
+        s.set_selection(many);
         assert_eq!(s.peek_selection().len(), 50_000);
         assert_eq!(
             s.peek_selection().range_count(),
             1,
-            "lima puluh ribu baris terpilih tetap satu rentang"
+            "fifty thousand selected rows are still one range"
         );
         s.clear_selection();
         assert!(s.peek_selection().is_empty());
     }
 
     #[test]
-    fn guliran_memakai_kanal_yang_sama_dengan_daftar() {
+    fn scrolling_uses_the_same_channel_as_the_list() {
         let rt = Runtime::new();
         let s = TreeState::new(&rt);
         s.scroll_state().publish_content(44.0 * 1000.0, 44.0, 0.0);
@@ -443,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn kunci_komponen_berbeda_untuk_dua_pohon() {
+    fn two_trees_get_different_component_keys() {
         let rt = Runtime::new();
         let a = TreeState::new(&rt);
         let b = TreeState::new(&rt);

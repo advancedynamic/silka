@@ -42,8 +42,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(bar.duplicate_ids().is_empty());
 
     // A tray icon needs pixels; a real application ships a template PNG.
-    let ikon = RgbaImage::solid(18, 18, [255, 255, 255, 255])?;
-    let tray_icon = tray("utama").tooltip("Silka Native").icon(ikon).menu(
+    let icon = RgbaImage::solid(18, 18, [255, 255, 255, 255])?;
+    let tray_icon = tray("main").tooltip("Silka Native").icon(icon).menu(
         menu("Silka")
             .item(item("tray.show", "Show"))
             .separator()
@@ -74,9 +74,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 "edit.copy_time" => match clipboard() {
-                    Ok(mut papan) => {
-                        let teks = format!("{:?}", std::time::SystemTime::now());
-                        if let Err(e) = papan.set_text(teks) {
+                    Ok(mut board) => {
+                        let text = format!("{:?}", std::time::SystemTime::now());
+                        if let Err(e) = board.set_text(text) {
                             eprintln!("clipboard failed: {e}");
                         }
                     }

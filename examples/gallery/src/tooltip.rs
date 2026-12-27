@@ -19,7 +19,7 @@
 //! Not from the widget crate: [`silka_widgets::tooltip::TooltipTimer`] is
 //! deliberately pure, and there is no "pointer entered widget X" hook in the
 //! frame cycle yet. The gallery supplies both halves itself —
-//! [`crate::jangkar`] publishes *where* the trigger is and [`crate::sentuh`]
+//! [`crate::anchor`] publishes *where* the trigger is and [`crate::touch`]
 //! publishes *whether it is hovered* — and both are read here as ordinary
 //! signals.
 
@@ -31,76 +31,75 @@ use silka_widgets::overlay::{Anchor, Side};
 use silka_widgets::tooltip::TooltipDelay;
 use silka_widgets::{button, button_variant, overlay_layer, tooltip, ButtonVariant};
 
-use crate::{jangkar, kepala, sentuh};
+use crate::{anchor, header, touch};
 
 /// The page title.
-pub const JUDUL: &str = "Tooltip";
+pub const TITLE: &str = "Tooltip";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "A short label that appears beside whatever the \
+pub const CAPTION: &str = "A short label that appears beside whatever the \
     pointer rests on. What makes it a component is not the panel but the wait: \
     half a second before it appears, a tenth of a second before it leaves, and \
     one \"warm\" second when a neighbour is the next thing rested on.";
 
-/// The node key of the patient trigger — what [`crate::jangkar`] measures and
-/// [`crate::sentuh`] watches.
-pub const KUNCI_SABAR: &str = "tooltip-sabar";
+/// The node key of the patient trigger — what [`crate::anchor`] measures and
+/// [`crate::touch`] watches.
+pub const PATIENT_KEY: &str = "tooltip-patient";
 /// The node key of the instant trigger.
-pub const KUNCI_CEPAT: &str = "tooltip-cepat";
+pub const FAST_KEY: &str = "tooltip-fast";
 /// The node key of the trigger whose panel sits on the reading-end side.
-pub const KUNCI_SAMPING: &str = "tooltip-samping";
+pub const SIDE_KEY: &str = "tooltip-side";
 
 /// The patient trigger's own name.
-pub const TOMBOL_SABAR: &str = "Save";
+pub const PATIENT_BUTTON: &str = "Save";
 /// The instant trigger's own name.
-pub const TOMBOL_CEPAT: &str = "Duplicate";
+pub const FAST_BUTTON: &str = "Duplicate";
 /// The side-placed trigger's own name.
-pub const TOMBOL_SAMPING: &str = "Archive it";
+pub const SIDE_BUTTON: &str = "Archive it";
 
 /// What the patient tooltip says.
-pub const TEKS_SABAR: &str = "Save to file (⌘S)";
+pub const PATIENT_TEXT: &str = "Save to file (⌘S)";
 /// What the instant tooltip says.
-pub const TEKS_CEPAT: &str = "Copy as a new document";
+pub const FAST_TEXT: &str = "Copy as a new document";
 /// What the side-placed tooltip says.
-pub const TEKS_SAMPING: &str = "Move to the archive";
+pub const SIDE_TEXT: &str = "Move to the archive";
 
 /// The delays the first trigger uses — the platform default.
-pub const SABAR: TooltipDelay = TooltipDelay::HIG;
+pub const PATIENT: TooltipDelay = TooltipDelay::HIG;
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
 
     // Three triggers, three pairs of signals. Registering on every rebuild is
     // free: both seams replace an entry rather than appending one, and the
     // hover timer survives so the countdown is not restarted sixty times a
     // second.
-    let sabar = pemicu(KUNCI_SABAR, SABAR);
-    let cepat = pemicu(KUNCI_CEPAT, TooltipDelay::instant());
-    let samping = pemicu(KUNCI_SAMPING, SABAR);
+    let patient = trigger(PATIENT_KEY, PATIENT);
+    let fast = trigger(FAST_KEY, TooltipDelay::instant());
+    let beside = trigger(SIDE_KEY, PATIENT);
 
-    let isi = kepala::halaman(
+    let content = header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
+        TITLE,
+        CAPTION,
         [
-            kepala::spesimen(
+            header::specimen(
                 &t,
                 "It waits, then it answers",
                 [
                     View::from(
                         row([
-                            View::from(button(TOMBOL_SABAR).key(KUNCI_SABAR)),
+                            View::from(button(PATIENT_BUTTON).key(PATIENT_KEY)),
                             View::from(
-                                button_variant(TOMBOL_CEPAT, ButtonVariant::Secondary)
-                                    .key(KUNCI_CEPAT),
+                                button_variant(FAST_BUTTON, ButtonVariant::Secondary).key(FAST_KEY),
                             ),
                         ])
                         .spacing(t.space(3.0))
                         .cross(CrossAlign::Center),
                     ),
-                    kepala::catatan(
+                    header::notes(
                         &t,
                         "The left one waits half a second; the right one answers \
                          instantly. Same component — the only difference is two \
@@ -108,14 +107,12 @@ pub fn halaman(cx: &BuildCtx) -> View {
                     ),
                 ],
             ),
-            kepala::spesimen(
+            header::specimen(
                 &t,
                 "A logical side, not left-right",
                 [
-                    View::from(
-                        button_variant(TOMBOL_SAMPING, ButtonVariant::Ghost).key(KUNCI_SAMPING),
-                    ),
-                    kepala::catatan(
+                    View::from(button_variant(SIDE_BUTTON, ButtonVariant::Ghost).key(SIDE_KEY)),
+                    header::notes(
                         &t,
                         "The panel is asked for on the trailing side: right in \
                          an LTR document, left in an RTL one — and it still \
@@ -128,26 +125,26 @@ pub fn halaman(cx: &BuildCtx) -> View {
 
     // Content first, panels after: the order written here **is** the stacking
     // order, and not one panel computes its own position.
-    overlay_layer(isi)
+    overlay_layer(content)
         .overlay(
-            tooltip(TEKS_SABAR)
-                .key("panel-sabar")
-                .open(sabar.terbuka.get())
-                .anchor(sabar.jangkar.get())
+            tooltip(PATIENT_TEXT)
+                .key("panel-patient")
+                .open(patient.is_open.get())
+                .anchor(patient.anchor.get())
                 .side(Side::Top),
         )
         .overlay(
-            tooltip(TEKS_CEPAT)
-                .key("panel-cepat")
-                .open(cepat.terbuka.get())
-                .anchor(cepat.jangkar.get())
+            tooltip(FAST_TEXT)
+                .key("panel-fast")
+                .open(fast.is_open.get())
+                .anchor(fast.anchor.get())
                 .side(Side::Bottom),
         )
         .overlay(
-            tooltip(TEKS_SAMPING)
-                .key("panel-samping")
-                .open(samping.terbuka.get())
-                .anchor(samping.jangkar.get())
+            tooltip(SIDE_TEXT)
+                .key("panel-side")
+                .open(beside.is_open.get())
+                .anchor(beside.anchor.get())
                 .side(Side::End),
         )
         .into()
@@ -155,19 +152,19 @@ pub fn halaman(cx: &BuildCtx) -> View {
 
 /// The two signals one trigger needs: where it is, and whether it is hovered.
 #[derive(Clone, Copy)]
-struct Pemicu {
-    jangkar: Signal<Anchor>,
-    terbuka: Signal<bool>,
+struct Trigger {
+    anchor: Signal<Anchor>,
+    is_open: Signal<bool>,
 }
 
 /// Register a trigger with both gallery seams and hand back its signals.
-fn pemicu(kunci: &'static str, delay: TooltipDelay) -> Pemicu {
-    let p = Pemicu {
-        jangkar: use_signal(Anchor::default),
-        terbuka: use_signal(|| false),
+fn trigger(key: &'static str, delay: TooltipDelay) -> Trigger {
+    let p = Trigger {
+        anchor: use_signal(Anchor::default),
+        is_open: use_signal(|| false),
     };
-    jangkar::lacak(kunci, p.jangkar);
-    sentuh::lacak(kunci, p.terbuka, delay);
+    anchor::track_it(key, p.anchor);
+    touch::track_it(key, p.is_open, delay);
     p
 }
 
@@ -187,30 +184,30 @@ mod tests {
     /// real time to let a countdown run (§9.5).
     const FRAME: Duration = Duration::from_millis(16);
 
-    /// This page inside the same lifecycle the shell runs it in: **`maju`**,
+    /// This page inside the same lifecycle the shell runs it in: **`forward`**,
     /// not `silka_widgets::advance`, because the two gallery seams this page
     /// depends on live there.
-    struct Uji {
+    struct Test {
         ui: AppRuntime,
-        jam: Instant,
+        clock: Instant,
     }
 
-    impl Uji {
-        fn baru(theme: Theme) -> Self {
-            jangkar::lupakan();
-            sentuh::lupakan();
-            let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
-            let mut uji = Self {
+    impl Test {
+        fn new(theme: Theme) -> Self {
+            anchor::forget();
+            touch::forget();
+            let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
+            let mut test = Self {
                 ui,
-                jam: Instant::now(),
+                clock: Instant::now(),
             };
-            uji.frame();
-            uji
+            test.frame();
+            test
         }
 
         fn frame(&mut self) {
-            self.jam += FRAME;
-            self.ui.animate_at(self.jam, crate::shell::maju);
+            self.clock += FRAME;
+            self.ui.animate_at(self.clock, crate::shell::forward);
             self.ui.frame();
         }
 
@@ -220,23 +217,22 @@ mod tests {
             }
         }
 
-        fn kotak(&self, label: &str) -> Rect {
-            let pohon = self.ui.access_tree();
-            pohon
-                .find_label(label)
-                .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+        fn bounds(&self, label: &str) -> Rect {
+            let tree = self.ui.access_tree();
+            tree.find_label(label)
+                .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
                 .bounds
         }
 
-        fn ada(&self, label: &str) -> bool {
+        fn exists(&self, label: &str) -> bool {
             self.ui.access_tree().find_label(label).is_some()
         }
 
-        /// Put the pointer at `titik` and deliver the frame it schedules.
-        fn arahkan(&mut self, titik: Point) {
+        /// Put the pointer at `point` and deliver the frame it schedules.
+        fn point_at(&mut self, point: Point) {
             self.ui.dispatch(&Event::Pointer(PointerEvent::new(
                 PointerPhase::Move,
-                titik,
+                point,
                 Duration::ZERO,
             )));
             self.frame();
@@ -244,96 +240,99 @@ mod tests {
     }
 
     #[test]
-    fn halaman_dimulai_tanpa_satu_pun_panel() {
-        let uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        for teks in [TEKS_SABAR, TEKS_CEPAT, TEKS_SAMPING] {
-            assert!(!uji.ada(teks), "{teks} muncul tanpa pointer");
+    fn the_page_starts_without_a_single_panel() {
+        let test = Test::new(Theme::cupertino(Appearance::Dark));
+        for text in [PATIENT_TEXT, FAST_TEXT, SIDE_TEXT] {
+            assert!(!test.exists(text), "{text} appeared without a pointer");
         }
-        for tombol in [TOMBOL_SABAR, TOMBOL_CEPAT, TOMBOL_SAMPING] {
-            assert!(uji.ada(tombol), "{tombol} hilang");
+        for button in [PATIENT_BUTTON, FAST_BUTTON, SIDE_BUTTON] {
+            assert!(test.exists(button), "{button} is missing");
         }
     }
 
     #[test]
-    fn pointer_yang_diam_membuka_panel_tapi_tidak_seketika() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Light));
-        let p = uji.kotak(TOMBOL_SABAR).center();
+    fn a_resting_pointer_opens_the_panel_but_not_at_once() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Light));
+        let p = test.bounds(PATIENT_BUTTON).center();
 
-        uji.arahkan(p);
+        test.point_at(p);
         assert!(
-            !uji.ada(TEKS_SABAR),
-            "muncul di frame pertama: penantiannya hilang, dan penantian itulah \
-             komponennya"
+            !test.exists(PATIENT_TEXT),
+            "it appeared on the first frame: the delay is gone, and the delay is \
+             the component"
         );
 
         // The pointer is not moving any more, so nothing but the seam's own
         // request for the next frame can finish the countdown.
-        uji.frames(60);
-        let pohon = uji.ui.access_tree();
-        let panel = pohon
-            .find_label(TEKS_SABAR)
-            .unwrap_or_else(|| panic!("panel tidak muncul:\n{}", pohon.dump()));
+        test.frames(60);
+        let tree = test.ui.access_tree();
+        let panel = tree
+            .find_label(PATIENT_TEXT)
+            .unwrap_or_else(|| panic!("the panel did not appear:\n{}", tree.dump()));
         assert_eq!(panel.node.role, AccessRole::Tooltip);
 
         // …and it really is beside the trigger, not in the middle of the layer,
         // which is where an **unanchored** overlay lands. The entry itself
         // spans the whole layer (that is what makes it a layer), so what is
         // measured is the panel it drew inside itself.
-        let pemicu = uji.kotak(TOMBOL_SABAR);
-        let dalam = *panel
+        let trigger = test.bounds(PATIENT_BUTTON);
+        let inner = *panel
             .children
             .first()
-            .unwrap_or_else(|| panic!("entri tooltip kosong:\n{}", pohon.dump()));
-        let kotak = pohon.get(dalam).expect("panel tergambar").bounds;
+            .unwrap_or_else(|| panic!("the tooltip entry is empty:\n{}", tree.dump()));
+        let bounds = tree.get(inner).expect("the panel is drawn").bounds;
         assert!(
-            kotak.max_y() <= pemicu.min_y(),
-            "panel {kotak:?} tidak berada di atas pemicunya {pemicu:?}"
+            bounds.max_y() <= trigger.min_y(),
+            "panel {bounds:?} is not above its trigger {trigger:?}"
         );
         assert!(
-            kotak.size.width < VIEWPORT.width,
-            "panel selebar layar: jangkarnya tidak terbaca"
+            bounds.size.width < VIEWPORT.width,
+            "the panel is as wide as the screen: its anchor was not read"
         );
     }
 
     #[test]
-    fn yang_seketika_tidak_menunggu_sama_sekali() {
-        let mut uji = Uji::baru(Theme::cupertino(Appearance::Dark));
-        let p = uji.kotak(TOMBOL_CEPAT).center();
+    fn the_instant_one_does_not_wait_at_all() {
+        let mut test = Test::new(Theme::cupertino(Appearance::Dark));
+        let p = test.bounds(FAST_BUTTON).center();
 
-        uji.arahkan(p);
+        test.point_at(p);
         // One more frame: the seam reads the hover flag *after* the layout that
         // the pointer event scheduled.
-        uji.frame();
-        assert!(uji.ada(TEKS_CEPAT), "delay nol masih menunggu");
+        test.frame();
+        assert!(test.exists(FAST_TEXT), "a zero delay still waits");
         assert!(
-            !uji.ada(TEKS_SABAR),
-            "panel tetangga ikut muncul: hover-nya bocor antar pemicu"
+            !test.exists(PATIENT_TEXT),
+            "the neighbouring panel appeared too: hover leaks between triggers"
         );
     }
 
     #[test]
-    fn menjauh_menutup_panelnya_lagi() {
-        let mut uji = Uji::baru(Theme::tailwind(Appearance::Dark));
-        let p = uji.kotak(TOMBOL_CEPAT).center();
-        uji.arahkan(p);
-        uji.frames(4);
-        assert!(uji.ada(TEKS_CEPAT));
+    fn moving_away_closes_the_panel_again() {
+        let mut test = Test::new(Theme::tailwind(Appearance::Dark));
+        let p = test.bounds(FAST_BUTTON).center();
+        test.point_at(p);
+        test.frames(4);
+        assert!(test.exists(FAST_TEXT));
 
-        uji.arahkan(Point::new(VIEWPORT.width - 4.0, VIEWPORT.height - 4.0));
-        uji.frames(90);
-        assert!(!uji.ada(TEKS_CEPAT), "panel bertahan setelah pointer pergi");
+        test.point_at(Point::new(VIEWPORT.width - 4.0, VIEWPORT.height - 4.0));
+        test.frames(90);
+        assert!(
+            !test.exists(FAST_TEXT),
+            "the panel stayed after the pointer left"
+        );
     }
 
     #[test]
-    fn halaman_terbangun_dan_diam_di_kedua_preset() {
+    fn the_page_builds_and_goes_idle_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let uji = Uji::baru(t);
-                assert_eq!(uji.ui.scene().clear_color(), t.color.background);
+                let test = Test::new(t);
+                assert_eq!(test.ui.scene().clear_color(), t.color.background);
                 assert!(
-                    !uji.ui.scene().is_empty(),
-                    "{preset:?}/{appearance:?}: kosong"
+                    !test.ui.scene().is_empty(),
+                    "{preset:?}/{appearance:?}: empty"
                 );
             }
         }

@@ -183,7 +183,7 @@ impl MenuState {
     /// row" and "does this item even have a submenu" come from, so no caller
     /// has to know the menu's shape to drive it correctly.
     pub fn apply(&mut self, intent: MenuIntent, model: &MenuModel) -> bool {
-        let sebelum = self.clone();
+        let before = self.clone();
         match intent {
             MenuIntent::Open(anchor) => {
                 self.open = true;
@@ -235,23 +235,23 @@ impl MenuState {
                     if let (None, Some(a)) = (self.levels[depth].anchor, anchor) {
                         self.levels[depth].anchor = Some(a);
                     }
-                    return *self != sebelum;
+                    return *self != before;
                 }
-                let induk = self.path_at(depth);
-                let Some(it) = model.item_at(&induk, index) else {
+                let parent = self.path_at(depth);
+                let Some(it) = model.item_at(&parent, index) else {
                     return false;
                 };
                 if !it.is_enabled() || !it.has_submenu() {
                     return false;
                 }
-                let pertama = if focus_first {
+                let first = if focus_first {
                     first_selectable(it.submenu_entries())
                 } else {
                     None
                 };
                 self.levels.truncate(depth);
                 self.levels.push(SubmenuLevel { index, anchor });
-                self.highlight = pertama;
+                self.highlight = first;
             }
             MenuIntent::SubmenuAnchor { depth, anchor } => {
                 if let Some(level) = self.levels.get_mut(depth) {
@@ -264,8 +264,8 @@ impl MenuState {
                 if depth > self.levels.len() {
                     return false;
                 }
-                let induk = self.path_at(depth);
-                let Some(it) = model.item_at(&induk, index) else {
+                let parent = self.path_at(depth);
+                let Some(it) = model.item_at(&parent, index) else {
                     return false;
                 };
                 if !it.is_enabled() {
@@ -321,7 +321,7 @@ impl MenuState {
                 );
             }
         }
-        *self != sebelum
+        *self != before
     }
 
     /// The item an [`MenuIntent::Activate`] would run, if any.

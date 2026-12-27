@@ -580,151 +580,153 @@ impl QuitContext {
 mod tests {
     use super::*;
 
-    fn contoh() -> SessionState {
+    fn example() -> SessionState {
         let mut s = SessionState::new();
         s.set_placement(
             WindowPlacement::sized(Size::new(820.0, 640.0))
                 .at(120, 64)
                 .scaled(2.0),
         );
-        s.set("halaman", "chart");
-        s.set("gulir", "12.5");
+        s.set("page", "chart");
+        s.set("scroll", "12.5");
         s
     }
 
     #[test]
-    fn encode_decode_bolak_balik() {
-        let asal = contoh();
-        let kembali = SessionState::decode(&asal.encode());
-        assert_eq!(kembali, asal);
+    fn encode_decode_round_trips() {
+        let origin = example();
+        let returned = SessionState::decode(&origin.encode());
+        assert_eq!(returned, origin);
     }
 
     #[test]
-    fn state_kosong_tetap_bolak_balik() {
-        let kosong = SessionState::new();
-        assert!(kosong.is_empty());
-        assert_eq!(SessionState::decode(&kosong.encode()), kosong);
+    fn an_empty_state_still_round_trips() {
+        let empty = SessionState::new();
+        assert!(empty.is_empty());
+        assert_eq!(SessionState::decode(&empty.encode()), empty);
     }
 
     #[test]
-    fn berkas_rusak_kehilangan_baris_bukan_aplikasinya() {
+    fn a_corrupt_file_loses_lines_not_the_application() {
         // Half a file, a hand-edited line, a stray key: what survives must
         // survive, and nothing may panic.
-        let teks = "# silka session v1\n\
+        let text = "# silka session v1\n\
                     window.x = 100\n\
-                    window.y = bukan angka\n\
+                    window.y = not a number\n\
                     window.width = 800\n\
                     window.height = 600\n\
                     window.scale = -3\n\
-                    baris tanpa tanda sama dengan\n\
-                    app.halaman = tabel\n\
-                    app. = tanpa nama\n\
-                    kunci.asing = diabaikan\n\
+                    a line without an equals sign\n\
+                    app.page = table\n\
+                    app. = without a name\n\
+                    foreign.key = ignored\n\
                     window.hei";
-        let s = SessionState::decode(teks);
-        let p = s.placement().expect("ukuran masih utuh");
+        let s = SessionState::decode(text);
+        let p = s.placement().expect("the size is still intact");
         assert_eq!(p.size, Size::new(800.0, 600.0));
         // x survived but y did not — a half position is no position.
         assert_eq!(p.position, None);
         // A nonsensical scale falls back to 1 rather than inverting geometry.
         assert_eq!(p.scale, 1.0);
-        assert_eq!(s.get("halaman"), Some("tabel"));
+        assert_eq!(s.get("page"), Some("table"));
         assert_eq!(s.get(""), None);
     }
 
     #[test]
-    fn berkas_kosong_atau_sampah_menghasilkan_state_kosong() {
+    fn an_empty_or_garbage_file_produces_an_empty_state() {
         assert!(SessionState::decode("").is_empty());
-        assert!(SessionState::decode("\n\n# cuma komentar\n").is_empty());
-        assert!(SessionState::decode("\u{0}\u{1}biner").is_empty());
+        assert!(SessionState::decode("\n\n# just a comment\n").is_empty());
+        assert!(SessionState::decode("\u{0}\u{1}binary").is_empty());
     }
 
     #[test]
-    fn ukuran_tanpa_posisi_tetap_dipulihkan() {
-        let teks = "window.width = 640\nwindow.height = 480\n";
-        let p = SessionState::decode(teks).placement().expect("ada ukuran");
+    fn a_size_without_a_position_is_still_restored() {
+        let text = "window.width = 640\nwindow.height = 480\n";
+        let p = SessionState::decode(text)
+            .placement()
+            .expect("there is a size");
         assert_eq!(p.size, Size::new(640.0, 480.0));
         assert_eq!(p.position, None);
     }
 
     #[test]
-    fn posisi_tanpa_ukuran_dibuang() {
+    fn a_position_without_a_size_is_dropped() {
         // A position that cannot be validated against a monitor is worse than
         // no position at all.
-        let teks = "window.x = 10\nwindow.y = 20\n";
-        assert!(SessionState::decode(teks).placement().is_none());
+        let text = "window.x = 10\nwindow.y = 20\n";
+        assert!(SessionState::decode(text).placement().is_none());
     }
 
     #[test]
-    fn nilai_dengan_tanda_sama_dengan_dan_baris_baru_selamat() {
+    fn values_with_equals_signs_and_newlines_survive() {
         let mut s = SessionState::new();
-        s.set("kueri", "a = b");
-        s.set("catatan", "baris satu\nbaris dua");
-        s.set("jalur", r"C:\Users\x");
-        let kembali = SessionState::decode(&s.encode());
-        assert_eq!(kembali.get("kueri"), Some("a = b"));
-        assert_eq!(kembali.get("catatan"), Some("baris satu\nbaris dua"));
-        assert_eq!(kembali.get("jalur"), Some(r"C:\Users\x"));
+        s.set("query", "a = b");
+        s.set("notes", "row one\nrow two");
+        s.set("path", r"C:\Users\x");
+        let returned = SessionState::decode(&s.encode());
+        assert_eq!(returned.get("query"), Some("a = b"));
+        assert_eq!(returned.get("notes"), Some("row one\nrow two"));
+        assert_eq!(returned.get("path"), Some(r"C:\Users\x"));
     }
 
     #[test]
-    fn set_mengganti_bukan_menumpuk() {
+    fn set_replaces_instead_of_piling_up() {
         let mut s = SessionState::new();
-        s.set("halaman", "satu");
-        s.set("halaman", "dua");
+        s.set("page", "one");
+        s.set("page", "two");
         assert_eq!(s.iter().count(), 1);
-        assert_eq!(s.get("halaman"), Some("dua"));
-        assert_eq!(s.remove("halaman").as_deref(), Some("dua"));
-        assert_eq!(s.get("halaman"), None);
+        assert_eq!(s.get("page"), Some("two"));
+        assert_eq!(s.remove("page").as_deref(), Some("two"));
+        assert_eq!(s.get("page"), None);
     }
 
     #[test]
-    fn urutan_kunci_stabil_agar_berkas_bisa_dibandingkan() {
-        let a = contoh().encode();
-        let b = contoh().encode();
+    fn key_order_is_stable_so_files_can_be_compared() {
+        let a = example().encode();
+        let b = example().encode();
         assert_eq!(a, b);
         assert!(a.starts_with(HEADER));
     }
 
     #[test]
-    fn memory_store_menyimpan_dan_memuat() {
+    fn memory_store_saves_and_loads() {
         let store = MemoryStore::new();
         assert!(store.load().is_empty());
-        store.save(&contoh()).expect("simpan");
-        assert_eq!(store.load(), contoh());
-        assert_eq!(store.saved(), contoh());
+        store.save(&example()).expect("save");
+        assert_eq!(store.load(), example());
+        assert_eq!(store.saved(), example());
     }
 
     #[test]
-    fn file_store_bolak_balik_lewat_disk() {
+    fn file_store_round_trips_through_disk() {
         let dir = std::env::temp_dir().join(format!("silka-state-{}", std::process::id()));
         let store = FileStore::at(dir.join("sub").join("state.silka"));
         // A store whose file does not exist yet is a first run, not an error.
         assert!(store.load().is_empty());
-        store.save(&contoh()).expect("simpan");
-        assert_eq!(store.load(), contoh());
+        store.save(&example()).expect("save");
+        assert_eq!(store.load(), example());
         // Saving twice overwrites rather than appending.
-        store.save(&contoh()).expect("simpan lagi");
-        assert_eq!(store.load(), contoh());
+        store.save(&example()).expect("save again");
+        assert_eq!(store.load(), example());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn file_store_yang_tidak_bisa_ditulis_melaporkan_kesalahan() {
+    fn an_unwritable_file_store_reports_an_error() {
         // A path whose parent is a file, not a directory.
         let dir = std::env::temp_dir().join(format!("silka-state-x-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("siapkan");
-        let berkas = dir.join("bukan-direktori");
-        std::fs::write(&berkas, "x").expect("siapkan");
-        let store = FileStore::at(berkas.join("state.silka"));
-        assert!(store.save(&contoh()).is_err());
+        std::fs::create_dir_all(&dir).expect("set up");
+        let file = dir.join("not-a-directory");
+        std::fs::write(&file, "x").expect("set up");
+        let store = FileStore::at(file.join("state.silka"));
+        assert!(store.save(&example()).is_err());
         // …and loading from it is still merely empty.
         assert!(store.load().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn jalur_state_mengikuti_konvensi_tiap_os() {
+    fn the_state_path_follows_each_os_convention() {
         let env = |pairs: Vec<(&'static str, &'static str)>| {
             move |name: &str| {
                 pairs
@@ -733,67 +735,67 @@ mod tests {
                     .map(|(_, v)| v.to_string())
             }
         };
-        let mac =
-            state_path("Galeri", HostOs::MacOs, env(vec![("HOME", "/Users/a")])).expect("ada HOME");
+        let mac = state_path("Gallery", HostOs::MacOs, env(vec![("HOME", "/Users/a")]))
+            .expect("HOME is set");
         assert_eq!(
             mac,
-            PathBuf::from("/Users/a/Library/Application Support/Galeri/state.silka")
+            PathBuf::from("/Users/a/Library/Application Support/Gallery/state.silka")
         );
 
         let win = state_path(
-            "Galeri",
+            "Gallery",
             HostOs::Windows,
             env(vec![("APPDATA", r"C:\Users\a\AppData\Roaming")]),
         )
-        .expect("ada APPDATA");
-        assert!(win.ends_with("Galeri/state.silka") || win.ends_with(r"Galeri\state.silka"));
+        .expect("APPDATA is set");
+        assert!(win.ends_with("Gallery/state.silka") || win.ends_with(r"Gallery\state.silka"));
 
         let xdg = state_path(
-            "Galeri",
+            "Gallery",
             HostOs::Unix,
             env(vec![("XDG_CONFIG_HOME", "/home/a/.cfg")]),
         )
-        .expect("ada XDG");
-        assert_eq!(xdg, PathBuf::from("/home/a/.cfg/Galeri/state.silka"));
+        .expect("XDG is set");
+        assert_eq!(xdg, PathBuf::from("/home/a/.cfg/Gallery/state.silka"));
 
-        let unix =
-            state_path("Galeri", HostOs::Unix, env(vec![("HOME", "/home/a")])).expect("ada HOME");
-        assert_eq!(unix, PathBuf::from("/home/a/.config/Galeri/state.silka"));
+        let unix = state_path("Gallery", HostOs::Unix, env(vec![("HOME", "/home/a")]))
+            .expect("HOME is set");
+        assert_eq!(unix, PathBuf::from("/home/a/.config/Gallery/state.silka"));
     }
 
     #[test]
-    fn tanpa_home_tidak_ada_jalur_bawaan() {
-        assert_eq!(state_path("Galeri", HostOs::MacOs, |_| None), None);
-        assert_eq!(state_path("Galeri", HostOs::Windows, |_| None), None);
-        assert_eq!(state_path("Galeri", HostOs::Unix, |_| None), None);
+    fn without_a_home_there_is_no_default_path() {
+        assert_eq!(state_path("Gallery", HostOs::MacOs, |_| None), None);
+        assert_eq!(state_path("Gallery", HostOs::Windows, |_| None), None);
+        assert_eq!(state_path("Gallery", HostOs::Unix, |_| None), None);
         // An empty XDG_CONFIG_HOME is treated as unset, per the spec.
-        let hanya_xdg_kosong = |name: &str| match name {
+        let only_xdg_empty = |name: &str| match name {
             "XDG_CONFIG_HOME" => Some(String::new()),
             "HOME" => Some("/home/a".into()),
             _ => None,
         };
         assert_eq!(
-            state_path("Galeri", HostOs::Unix, hanya_xdg_kosong),
-            Some(PathBuf::from("/home/a/.config/Galeri/state.silka"))
+            state_path("Gallery", HostOs::Unix, only_xdg_empty),
+            Some(PathBuf::from("/home/a/.config/Gallery/state.silka"))
         );
     }
 
     #[test]
-    fn nama_aplikasi_tidak_bisa_keluar_dari_direktorinya() {
+    fn an_app_name_cannot_escape_its_directory() {
         assert_eq!(sanitize_app_name("../../etc"), "etc");
         assert_eq!(sanitize_app_name("a/b\\c"), "a-b-c");
-        assert_eq!(sanitize_app_name("  Galeri Silka  "), "Galeri Silka");
+        assert_eq!(sanitize_app_name("  Silka Gallery  "), "Silka Gallery");
         assert_eq!(sanitize_app_name(""), "silka");
         assert_eq!(sanitize_app_name("///"), "silka");
         let p = state_path("../../etc", HostOs::Unix, |n| {
             (n == "HOME").then(|| "/home/a".to_string())
         })
-        .expect("ada HOME");
+        .expect("HOME is set");
         assert!(!p.to_string_lossy().contains(".."));
     }
 
     #[test]
-    fn quit_bisa_dibatalkan_hanya_saat_masih_boleh() {
+    fn quit_can_be_cancelled_only_while_still_allowed() {
         let mut ctx = QuitContext::new(QuitReason::CloseRequested, SessionState::new());
         ctx.cancel();
         assert!(ctx.is_cancelled());
@@ -807,15 +809,15 @@ mod tests {
     }
 
     #[test]
-    fn handler_quit_menambahkan_state_di_atas_geometri_shell() {
-        let mut awal = SessionState::new();
-        awal.set_placement(WindowPlacement::sized(Size::new(800.0, 600.0)).at(0, 0));
-        let mut ctx = QuitContext::new(QuitReason::Exiting, awal);
-        ctx.remember("dokumen", "/tmp/a.txt");
+    fn the_quit_handler_adds_state_on_top_of_shell_geometry() {
+        let mut initial = SessionState::new();
+        initial.set_placement(WindowPlacement::sized(Size::new(800.0, 600.0)).at(0, 0));
+        let mut ctx = QuitContext::new(QuitReason::Exiting, initial);
+        ctx.remember("document", "/tmp/a.txt");
         ctx.state_mut().set("tab", "2");
-        let (state, dibatalkan) = ctx.finish();
-        assert!(!dibatalkan);
-        assert_eq!(state.get("dokumen"), Some("/tmp/a.txt"));
+        let (state, cancelled) = ctx.finish();
+        assert!(!cancelled);
+        assert_eq!(state.get("document"), Some("/tmp/a.txt"));
         assert_eq!(state.get("tab"), Some("2"));
         // The shell's geometry survived the application's additions.
         assert_eq!(

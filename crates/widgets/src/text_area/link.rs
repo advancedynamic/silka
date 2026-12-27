@@ -35,10 +35,10 @@ use silka_paint::Size;
 /// same link only when they are the same allocation, which is what makes the
 /// props diff notice that a rebuild handed the widget a fresh one.
 #[derive(Clone, Default)]
-pub struct AreaLink(Rc<Bagian>);
+pub struct AreaLink(Rc<Part>);
 
 #[derive(Default)]
-struct Bagian {
+struct Part {
     viewport: Cell<Size>,
     content: Cell<f32>,
     focused: Cell<bool>,
@@ -175,25 +175,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tautan_baru_mewarisi_keadaan_tautan_lama() {
-        let lama = AreaLink::new();
-        lama.set_focused(true);
-        lama.set_content(120.0);
-        lama.set_viewport(Size::new(200.0, 80.0));
-        lama.request_reveal();
-        lama.request_relayout();
+    fn a_new_link_inherits_the_state_of_the_old_link() {
+        let old = AreaLink::new();
+        old.set_focused(true);
+        old.set_content(120.0);
+        old.set_viewport(Size::new(200.0, 80.0));
+        old.request_reveal();
+        old.request_relayout();
 
-        let baru = AreaLink::new();
-        assert_ne!(lama, baru, "tautan dibandingkan per identitas");
-        baru.adopt(&lama);
+        let new = AreaLink::new();
+        assert_ne!(old, new, "links are compared by identity");
+        new.adopt(&old);
 
-        assert!(baru.focused(), "fokus tidak boleh hilang saat rebuild");
-        assert_eq!(baru.content(), 120.0);
-        assert_eq!(baru.viewport(), Size::new(200.0, 80.0));
-        assert!(baru.wants_reveal());
-        baru.clear_reveal();
-        assert!(!baru.wants_reveal(), "permintaan reveal sekali pakai");
-        assert!(baru.take_relayout());
-        assert!(!baru.take_relayout(), "permintaan relayout sekali pakai");
+        assert!(new.focused(), "focus must not be lost during a rebuild");
+        assert_eq!(new.content(), 120.0);
+        assert_eq!(new.viewport(), Size::new(200.0, 80.0));
+        assert!(new.wants_reveal());
+        new.clear_reveal();
+        assert!(!new.wants_reveal(), "a reveal request is single-use");
+        assert!(new.take_relayout());
+        assert!(!new.take_relayout(), "a relayout request is single-use");
     }
 }

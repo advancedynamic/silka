@@ -19,18 +19,49 @@ Silka is built on three convictions:
    and optical-size typography are not decoration; they are the reason an
    interface feels smooth.
 
-## Example
+## Quick start
+
+Start from a template and run it:
+
+```bash
+cargo install cargo-generate
+cargo generate --git https://github.com/advancedynamic/silka templates/sidebar --name my-app
+cd my-app && cargo run
+```
+
+`templates/blank` is one window with one button, `templates/sidebar` an
+application with pages and settings, and `templates/dashboard` figures, a chart
+and a table loaded in the background.
+
+Or add the dependency yourself, which gives you this as a complete program:
+
+```toml
+[dependencies]
+silka = "0.1"
+```
 
 ```rust
-let count = use_signal(|| 0);
+use silka::prelude::*;
 
-column((
-    text(format!("Count: {}", count.get())),
-    button("Increment").on_press(move || count.set(count.get() + 1)),
-))
-.spacing(12.0)
-.padding(16.0)
+fn main() -> silka::Result {
+    app("Counter").size(360.0, 240.0).run(|_cx| {
+        let count = use_signal(|| 0);
+        div()
+            .p_8()
+            .gap_4()
+            .child(text(format!("Count: {}", count.get())))
+            .child(button("Add").on_press(move || count.set(count.get() + 1)))
+            .into()
+    })
+}
 ```
+
+On Linux, install the packages in
+[`linux-deps.sh`](.github/scripts/linux-deps.sh) first. Rust 1.81 or later.
+
+Where to go next: the [cookbook](docs/COOKBOOK.md) answers "how do I…" (forms,
+tables, dialogs, loading data, testing) and the [tutorial](docs/TUTORIAL.md), in
+Indonesian, builds one application step by step.
 
 Styling follows a utility-first pattern like Tailwind, but as compiler-checked
 methods — a typo is a build error, not a silent no-op.
@@ -52,6 +83,7 @@ smooth motion is the framework's identity, not a property of one theme.
 
 | Crate | Responsibility |
 | --- | --- |
+| `silka` | What applications depend on: `app()`, the window layout, the prelude, and every crate below re-exported |
 | `paint` | Drawing command vocabulary (quads, shadows, glyphs, clips), free of GPU types |
 | `renderer` | wgpu backend with SDF shaders; the whole scene renders in a single draw call |
 | `text` | Text shaping, glyph atlas, and measurement for layout |

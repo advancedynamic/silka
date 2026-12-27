@@ -538,21 +538,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hitungan_nol_menghapus_badge_bukan_menampilkan_nol() {
+    fn a_zero_count_removes_the_badge_instead_of_showing_zero() {
         // A dock icon reading "0 unread" is worse than no badge at all.
         assert_eq!(badge_label(&Badge::Count(0)), None);
         assert_eq!(badge_label(&Badge::None), None);
     }
 
     #[test]
-    fn hitungan_besar_dipendekkan_supaya_tile_tidak_melar() {
+    fn a_large_count_is_shortened_so_the_tile_does_not_stretch() {
         assert_eq!(badge_label(&Badge::Count(99)).as_deref(), Some("99"));
         assert_eq!(badge_label(&Badge::Count(100)).as_deref(), Some("99+"));
         assert_eq!(badge_label(&Badge::Count(u32::MAX)).as_deref(), Some("99+"));
     }
 
     #[test]
-    fn teks_kosong_juga_menghapus() {
+    fn empty_text_also_removes_it() {
         // A badge of one space draws an empty red blob.
         assert_eq!(badge_label(&Badge::Text(String::new())), None);
         assert_eq!(badge_label(&Badge::Text("\t ".into())), None);
@@ -563,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn pecahan_progress_selalu_masuk_akal() {
+    fn the_progress_fraction_always_makes_sense() {
         assert_eq!(Progress::Value(0.5).fraction(), Some(0.5));
         assert_eq!(Progress::Value(-3.0).fraction(), Some(0.0));
         assert_eq!(Progress::Value(1.4).fraction(), Some(1.0));
@@ -572,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn tak_tentu_bukan_nol_persen() {
+    fn indeterminate_is_not_zero_percent() {
         // "Working, length unknown" and "0% done" look completely different in
         // a taskbar, and conflating them is how a stalled export is born.
         assert_eq!(Progress::Indeterminate.fraction(), None);
@@ -581,38 +581,38 @@ mod tests {
     }
 
     #[test]
-    fn permille_dibulatkan_bukan_dipotong() {
+    fn permille_is_rounded_not_truncated() {
         assert_eq!(Progress::Value(0.5).permille(), Some(500));
         assert_eq!(Progress::Value(0.0004).permille(), Some(0));
         assert_eq!(Progress::Value(0.9999).permille(), Some(1000));
     }
 
     #[test]
-    fn perhatian_bawaan_hanya_sekali() {
+    fn default_attention_happens_only_once() {
         assert_eq!(Attention::default(), Attention::Once);
     }
 
     #[test]
-    fn dukungan_per_platform_bisa_ditanya_lebih_dulu() {
+    fn per_platform_support_can_be_queried_in_advance() {
         assert_eq!(supports_badge(), cfg!(target_os = "macos"));
         assert_eq!(supports_progress(), cfg!(target_os = "windows"));
     }
 
     #[test]
-    fn jump_list_menyimpan_urutan_tugas() {
+    fn jump_list_keeps_the_task_order() {
         let list = jump_list()
-            .task(JumpTask::new("Baru", "--new"))
-            .task(JumpTask::new("Lanjutkan", "--resume").description("Buka proyek terakhir"));
+            .task(JumpTask::new("New", "--new"))
+            .task(JumpTask::new("Resume", "--resume").description("Open the last project"));
         assert_eq!(list.tasks().len(), 2);
-        assert_eq!(list.tasks()[0].title(), "Baru");
-        assert_eq!(list.tasks()[1].tooltip(), Some("Buka proyek terakhir"));
+        assert_eq!(list.tasks()[0].title(), "New");
+        assert_eq!(list.tasks()[1].tooltip(), Some("Open the last project"));
         // Honest about not being installable yet.
         assert!(matches!(list.install(), Err(DockError::Unsupported(_))));
     }
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn setiap_progress_punya_bendera_taskbar() {
+    fn every_progress_has_a_taskbar_flag() {
         use windows::Win32::UI::Shell::{TBPF_INDETERMINATE, TBPF_NOPROGRESS};
         assert_eq!(
             windows_taskbar::progress_flag(Progress::None),

@@ -15,20 +15,20 @@
 //!
 //! So the application supplies it, and this module is the gallery's copy of
 //! that seam: name a trigger with [`silka_core::view::Builder::key`], hand
-//! [`lacak`] that key and a signal, and after every layout the signal holds
+//! [`track_it`] that key and a signal, and after every layout the signal holds
 //! the trigger's rect.
 //!
 //! ```ignore
-//! let jangkar = use_signal(Anchor::default);
-//! jangkar::lacak("pemicu", jangkar);
+//! let anchor = use_signal(Anchor::default);
+//! anchor::track_it("trigger", anchor);
 //!
-//! overlay_layer(button("Delete").key("pemicu"))
-//!     .overlay(tooltip("Delete permanently").anchor(jangkar.get()).open(true))
+//! overlay_layer(button("Delete").key("trigger"))
+//!     .overlay(tooltip("Delete permanently").anchor(anchor.get()).open(true))
 //! ```
 //!
 //! ## Why a registry and not a parameter
 //!
-//! [`sync`] is called from [`crate::shell::maju`], which is handed a
+//! [`sync`] is called from [`crate::shell::forward`], which is handed a
 //! `RenderTree` and nothing else — the same signature every animation driver
 //! has. A thread-local registry is how a page reaches that pass without the
 //! shell growing a parameter for every page that might want one. It is a
@@ -48,28 +48,28 @@ thread_local! {
     ///
     /// Keyed by the node key, so a page that rebuilds ten times a second
     /// registers the same entry ten times and the list stays one long.
-    static PERMINTAAN: RefCell<Vec<(Key, Signal<Anchor>)>> = const {
+    static REQUEST: RefCell<Vec<(Key, Signal<Anchor>)>> = const {
         RefCell::new(Vec::new())
     };
 }
 
-/// Publish the rect of the node keyed `kunci` into `tujuan` after every layout.
+/// Publish the rect of the node keyed `key` into `destination` after every layout.
 ///
 /// Safe to call on every rebuild: the entry is replaced, not appended.
-pub fn lacak(kunci: impl Into<Key>, tujuan: Signal<Anchor>) {
-    let kunci = kunci.into();
-    PERMINTAAN.with(|p| {
+pub fn track_it(key: impl Into<Key>, destination: Signal<Anchor>) {
+    let key = key.into();
+    REQUEST.with(|p| {
         let mut p = p.borrow_mut();
-        match p.iter_mut().find(|(k, _)| *k == kunci) {
-            Some(slot) => slot.1 = tujuan,
-            None => p.push((kunci, tujuan)),
+        match p.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = destination,
+            None => p.push((key, destination)),
         }
     });
 }
 
 /// Forget every request — only tests need this.
-pub fn lupakan() {
-    PERMINTAAN.with(|p| p.borrow_mut().clear());
+pub fn forget() {
+    REQUEST.with(|p| p.borrow_mut().clear());
 }
 
 /// Answer every outstanding request against this frame's layout.
@@ -82,34 +82,34 @@ pub fn lupakan() {
 /// the honest answer — its panel falls back to the centre of the layer instead
 /// of to coordinates that meant something two pages ago.
 pub fn sync(tree: &RenderTree) -> Dirty {
-    PERMINTAAN.with(|p| {
-        for (kunci, tujuan) in p.borrow().iter() {
-            tujuan.set_if_changed(hitung(tree, kunci));
+    REQUEST.with(|p| {
+        for (key, destination) in p.borrow().iter() {
+            destination.set_if_changed(count_up(tree, key));
         }
     });
     Dirty::NONE
 }
 
 /// The anchor for one key: find the node, find the layer above it, subtract.
-fn hitung(tree: &RenderTree, kunci: &Key) -> Anchor {
-    let Some(pemicu) = cari(tree, tree.root(), kunci) else {
+fn count_up(tree: &RenderTree, key: &Key) -> Anchor {
+    let Some(trigger) = find(tree, tree.root(), key) else {
         return Anchor::None;
     };
-    match lapisan(tree, pemicu) {
-        Some(layer) => anchor_rect(tree, pemicu, layer),
+    match layers(tree, trigger) {
+        Some(layer) => anchor_rect(tree, trigger, layer),
         // No overlay layer above the trigger: the page forgot to mount one, and
         // a rect in a coordinate space that does not exist is worse than none.
         None => Anchor::None,
     }
 }
 
-/// Depth-first search for the node carrying `kunci`.
-fn cari(tree: &RenderTree, id: NodeId, kunci: &Key) -> Option<NodeId> {
-    if tree.key(id).as_ref() == Some(kunci) {
+/// Depth-first search for the node carrying `key`.
+fn find(tree: &RenderTree, id: NodeId, key: &Key) -> Option<NodeId> {
+    if tree.key(id).as_ref() == Some(key) {
         return Some(id);
     }
-    for anak in tree.children(id) {
-        if let Some(hit) = cari(tree, *anak, kunci) {
+    for child in tree.children(id) {
+        if let Some(hit) = find(tree, *child, key) {
             return Some(hit);
         }
     }
@@ -118,13 +118,13 @@ fn cari(tree: &RenderTree, id: NodeId, kunci: &Key) -> Option<NodeId> {
 
 /// The nearest overlay layer above `id` — the coordinate space an anchor is
 /// expressed in.
-fn lapisan(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
-    let mut sekarang = tree.parent(id);
-    while let Some(n) = sekarang {
+fn layers(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
+    let mut now = tree.parent(id);
+    while let Some(n) = now {
         if tree.node_ref::<OverlayLayer>(n).is_some() {
             return Some(n);
         }
-        sekarang = tree.parent(n);
+        now = tree.parent(n);
     }
     None
 }
@@ -138,89 +138,85 @@ mod tests {
     use silka_paint::{Rect, Size};
     use silka_widgets::overlay_layer;
 
-    const LAYAR: Size = Size::new(400.0, 300.0);
+    const SCREEN: Size = Size::new(400.0, 300.0);
 
     /// An overlay layer with one 80×24 trigger at its top left.
-    fn pemicu_di_kolom(kunci: &'static str) -> View {
-        overlay_layer(column([View::from(fixed(80.0, 24.0).key(kunci))]).cross(CrossAlign::Start))
+    fn trigger_in_column(key: &'static str) -> View {
+        overlay_layer(column([View::from(fixed(80.0, 24.0).key(key))]).cross(CrossAlign::Start))
             .into()
     }
 
-    fn pohon(view: View) -> RenderTree {
+    fn sample_tree(view: View) -> RenderTree {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, view);
-        tree.layout(BoxConstraints::tight(LAYAR));
+        tree.layout(BoxConstraints::tight(SCREEN));
         tree
     }
 
     #[test]
-    fn jangkar_adalah_kotak_pemicu_dalam_koordinat_lapisan() {
+    fn the_anchor_is_the_trigger_box_in_layer_coordinates() {
         let rt = Runtime::new();
-        let tujuan = rt.signal(Anchor::None);
-        lupakan();
-        lacak("pemicu", tujuan);
+        let destination = rt.signal(Anchor::None);
+        forget();
+        track_it("trigger", destination);
 
         // Inside a column, so the trigger keeps its own size instead of being
         // stretched to the layer the way a layer's direct child is.
-        let tree = pohon(pemicu_di_kolom("pemicu"));
-        assert_eq!(
-            sync(&tree),
-            Dirty::NONE,
-            "sinkronisasi tidak melapisi ulang"
-        );
+        let tree = sample_tree(trigger_in_column("trigger"));
+        assert_eq!(sync(&tree), Dirty::NONE, "syncing does not lay out again");
 
-        match tujuan.get() {
+        match destination.get() {
             Anchor::Rect(r) => {
                 assert_eq!(r.size, Size::new(80.0, 24.0));
                 // The layer is the root here, so layer-local == global.
                 assert_eq!(r, Rect::new(0.0, 0.0, 80.0, 24.0));
             }
-            other => panic!("pemicu tidak terukur: {other:?}"),
+            other => panic!("the trigger was not measured: {other:?}"),
         }
-        lupakan();
+        forget();
     }
 
     #[test]
-    fn pemicu_yang_hilang_menjadi_tanpa_jangkar_bukan_koordinat_basi() {
+    fn a_missing_trigger_becomes_no_anchor_not_stale_coordinates() {
         let rt = Runtime::new();
-        let tujuan = rt.signal(Anchor::None);
-        lupakan();
-        lacak("pemicu", tujuan);
+        let destination = rt.signal(Anchor::None);
+        forget();
+        track_it("trigger", destination);
 
-        let ada = pohon(pemicu_di_kolom("pemicu"));
-        sync(&ada);
-        assert!(tujuan.get().is_some());
+        let exists = sample_tree(trigger_in_column("trigger"));
+        sync(&exists);
+        assert!(destination.get().is_some());
 
         // The page moved on; the key is gone.
-        let hilang = pohon(pemicu_di_kolom("lain"));
-        sync(&hilang);
-        assert_eq!(tujuan.get(), Anchor::None);
-        lupakan();
+        let gone = sample_tree(trigger_in_column("other"));
+        sync(&gone);
+        assert_eq!(destination.get(), Anchor::None);
+        forget();
     }
 
     #[test]
-    fn tanpa_lapisan_overlay_tidak_ada_jangkar() {
+    fn without_an_overlay_layer_there_is_no_anchor() {
         let rt = Runtime::new();
-        let tujuan = rt.signal(Anchor::None);
-        lupakan();
-        lacak("pemicu", tujuan);
+        let destination = rt.signal(Anchor::None);
+        forget();
+        track_it("trigger", destination);
 
         // A trigger with no overlay layer above it: there is no coordinate
         // space to answer in.
-        let tree = pohon(fixed(40.0, 40.0).key("pemicu").into());
+        let tree = sample_tree(fixed(40.0, 40.0).key("trigger").into());
         sync(&tree);
-        assert_eq!(tujuan.get(), Anchor::None);
-        lupakan();
+        assert_eq!(destination.get(), Anchor::None);
+        forget();
     }
 
     #[test]
-    fn permintaan_yang_sama_tidak_menumpuk() {
+    fn the_same_request_does_not_pile_up() {
         let rt = Runtime::new();
-        lupakan();
+        forget();
         for _ in 0..10 {
-            lacak("pemicu", rt.signal(Anchor::None));
+            track_it("trigger", rt.signal(Anchor::None));
         }
-        assert_eq!(PERMINTAAN.with(|p| p.borrow().len()), 1);
-        lupakan();
+        assert_eq!(REQUEST.with(|p| p.borrow().len()), 1);
+        forget();
     }
 }

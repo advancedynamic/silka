@@ -19,43 +19,43 @@ use silka_core::view::{column, row, View};
 use silka_theme::Theme;
 use silka_widgets::{card, card_body, card_footer, card_header, card_padded, text, CardVariant};
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Card";
+pub const TITLE: &str = "Card";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "The surface a group of content sits on. Both \
+pub const CAPTION: &str = "The surface a group of content sits on. Both \
     applications in this repository grew one of their own at some point — the \
     same four lines, each with its own idea of how much padding a card \
     has.";
 
 /// The name of the card assembled from header, body and footer.
-pub const NAMA_FAKTUR: &str = "Latest invoice";
+pub const INVOICE_NAME: &str = "Latest invoice";
 /// The subtitle of that card.
-pub const SUB_FAKTUR: &str = "Last 30 days";
+pub const INVOICE_SUB: &str = "Last 30 days";
 /// The name of the pressable card.
-pub const NAMA_TEKAN: &str = "Open the recap";
+pub const PRESS_NAME: &str = "Open the recap";
 /// What the page says before the pressable card has been used.
-pub const BELUM: &str = "not pressed yet";
+pub const NOT_YET: &str = "not pressed yet";
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
-    let ditekan = use_signal(|| 0u32);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
+    let pressed = use_signal(|| 0u32);
 
-    kepala::halaman(
+    header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
-        [varian(&t), bagian(&t), dapat_ditekan(ditekan)],
+        TITLE,
+        CAPTION,
+        [variant(&t), part(&t), pressable(pressed)],
     )
 }
 
 /// The four surfaces, in a row so a nested one cannot hide.
-fn varian(t: &Theme) -> View {
-    let kartu = CardVariant::ALL.map(|v| {
+fn variant(t: &Theme) -> View {
+    let card = CardVariant::ALL.map(|v| {
         View::from(
             card_padded([View::from(
                 text(v.name())
@@ -69,11 +69,11 @@ fn varian(t: &Theme) -> View {
         )
     });
 
-    kepala::spesimen(
+    header::specimen(
         t,
         "Four surfaces",
         [View::from(
-            row(kartu)
+            row(card)
                 .spacing(t.space(4.0))
                 .cross(CrossAlign::Stretch)
                 .wrap(),
@@ -82,8 +82,8 @@ fn varian(t: &Theme) -> View {
 }
 
 /// One card out of its three parts.
-fn bagian(t: &Theme) -> View {
-    let isi = card_body([
+fn part(t: &Theme) -> View {
+    let content = card_body([
         View::from(
             text("Rp 128.400.000")
                 .size(t.typography.title2.size)
@@ -97,40 +97,40 @@ fn bagian(t: &Theme) -> View {
         ),
     ]);
 
-    let kaki = card_footer([View::from(
+    let footer = card_footer([View::from(
         text("Updated 5 minutes ago")
             .size(t.typography.footnote.size)
             .color(t.color.tertiary_label)
             .single_line(),
     )]);
 
-    kepala::spesimen(
+    header::specimen(
         t,
         "Header, body, footer",
         [View::from(
             card([
-                View::from(card_header(NAMA_FAKTUR).subtitle(SUB_FAKTUR)),
-                View::from(isi),
-                kaki,
+                View::from(card_header(INVOICE_NAME).subtitle(INVOICE_SUB)),
+                View::from(content),
+                footer,
             ])
-            .label(NAMA_FAKTUR),
+            .label(INVOICE_NAME),
         )],
     )
 }
 
 /// The card that is a button — its own component, because it is the only place
 /// the counter is read (§2.5).
-fn dapat_ditekan(ditekan: Signal<u32>) -> View {
-    component("kartu-ditekan", move |cx| {
-        let t = kepala::mulai(cx);
-        let n = ditekan.get();
-        let keterangan = if n == 0 {
-            BELUM.to_string()
+fn pressable(pressed: Signal<u32>) -> View {
+    component("card-pressed", move |cx| {
+        let t = header::start(cx);
+        let n = pressed.get();
+        let caption = if n == 0 {
+            NOT_YET.to_string()
         } else {
             format!("pressed {n}×")
         };
 
-        kepala::spesimen(
+        header::specimen(
             &t,
             "A pressable card",
             [View::from(
@@ -143,10 +143,10 @@ fn dapat_ditekan(ditekan: Signal<u32>) -> View {
                                 .single_line(),
                         )])
                         .variant(CardVariant::Elevated)
-                        .label(NAMA_TEKAN)
-                        .on_press(move || ditekan.update(|v| *v += 1)),
+                        .label(PRESS_NAME)
+                        .on_press(move || pressed.update(|v| *v += 1)),
                     ),
-                    kepala::catatan(&t, keterangan),
+                    header::notes(&t, caption),
                 ])
                 .spacing(t.space(3.0))
                 .cross(CrossAlign::Start),
@@ -171,23 +171,22 @@ mod tests {
     const VIEWPORT: Size = Size::new(960.0, 820.0);
 
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
@@ -195,39 +194,37 @@ mod tests {
     }
 
     #[test]
-    fn kartu_adalah_landmark_dan_yang_bisa_ditekan_adalah_tombol() {
+    fn a_card_is_a_landmark_and_a_pressable_one_is_a_button() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
-        let faktur = pohon
-            .find_label(NAMA_FAKTUR)
-            .unwrap_or_else(|| panic!("{}", pohon.dump()));
+        let tree = ui.access_tree();
+        let invoice = tree
+            .find_label(INVOICE_NAME)
+            .unwrap_or_else(|| panic!("{}", tree.dump()));
         assert!(
-            !faktur.node.actions.contains(AccessActions::CLICK),
-            "kartu biasa bukan kontrol"
+            !invoice.node.actions.contains(AccessActions::CLICK),
+            "an ordinary card is not a control"
         );
 
-        let tekan = pohon
-            .find_label(NAMA_TEKAN)
-            .expect("kartu yang bisa ditekan");
-        assert_eq!(tekan.node.role, AccessRole::Button);
-        assert!(tekan.node.actions.contains(AccessActions::CLICK));
-        assert!(tekan.node.actions.contains(AccessActions::FOCUS));
+        let press = tree.find_label(PRESS_NAME).expect("the pressable card");
+        assert_eq!(press.node.role, AccessRole::Button);
+        assert!(press.node.actions.contains(AccessActions::CLICK));
+        assert!(press.node.actions.contains(AccessActions::FOCUS));
     }
 
     #[test]
-    fn menekan_kartu_menjalankan_aksinya_lewat_tetikus_dan_papan_ketik() {
+    fn pressing_a_card_runs_its_action_by_mouse_and_by_keyboard() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
-        assert!(ui.access_tree().dump().contains(BELUM));
+        assert!(ui.access_tree().dump().contains(NOT_YET));
 
-        let p = kotak(&ui, NAMA_TEKAN).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, PRESS_NAME).center();
+        click(&mut ui, p);
         ui.frame();
         assert!(
             ui.access_tree().dump().contains("pressed 1×"),
-            "klik tidak menjalankan aksinya:\n{}",
+            "the click did not run its action:\n{}",
             ui.access_tree().dump()
         );
 
@@ -242,18 +239,18 @@ mod tests {
     }
 
     #[test]
-    fn setiap_varian_muncul_di_kedua_preset() {
+    fn every_variant_appears_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let mut ui = ui(t);
                 ui.frame();
                 assert_eq!(ui.scene().clear_color(), t.color.background);
-                let pohon = ui.access_tree();
+                let tree = ui.access_tree();
                 for v in CardVariant::ALL {
                     assert!(
-                        pohon.find_label(&format!("Card {}", v.name())).is_some(),
-                        "varian {} hilang di {preset:?}/{appearance:?}",
+                        tree.find_label(&format!("Card {}", v.name())).is_some(),
+                        "variant {} is missing in {preset:?}/{appearance:?}",
                         v.name()
                     );
                 }

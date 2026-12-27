@@ -142,11 +142,11 @@ impl GlyphAtlasGpu {
         glyphs: &mut dyn GlyphSource,
     ) {
         for format in GlyphFormat::ALL {
-            let diminta = glyphs.atlas_size(format);
+            let requested = glyphs.atlas_size(format);
             let bpp = format.bytes_per_pixel();
-            let cukup = diminta > 0
-                && glyphs.atlas_pixels(format).len() >= (diminta * diminta * bpp) as usize;
-            if !cukup {
+            let enough = requested > 0
+                && glyphs.atlas_pixels(format).len() >= (requested * requested * bpp) as usize;
+            if !enough {
                 // No atlas yet (an application without text) — the 1×1
                 // placeholder stays bound, and any dirty rect no longer
                 // applies.
@@ -154,55 +154,55 @@ impl GlyphAtlasGpu {
                 continue;
             }
 
-            let tumbuh = self.texture(format).size != diminta;
-            if tumbuh {
+            let grown = self.texture(format).size != requested;
+            if grown {
                 let (label, tex_format) = match format {
                     GlyphFormat::Mask => ("silka.atlas.mask", self.mask.format),
                     GlyphFormat::Color => ("silka.atlas.color", self.color.format),
                 };
-                *self.texture_mut(format) = AtlasTexture::new(device, label, tex_format, diminta);
+                *self.texture_mut(format) = AtlasTexture::new(device, label, tex_format, requested);
                 self.revision += 1;
             }
 
             // A new texture means the whole thing must be uploaded, whatever
             // the dirty region says. Otherwise the old glyphs would disappear
             // once the atlas grows.
-            let kotak = match (tumbuh, glyphs.take_dirty(format)) {
-                (true, _) => AtlasRegion::new(0, 0, diminta, diminta),
+            let bounds = match (grown, glyphs.take_dirty(format)) {
+                (true, _) => AtlasRegion::new(0, 0, requested, requested),
                 (false, Some(k)) => k,
                 (false, None) => continue,
             };
-            let kotak = jepit(kotak, diminta);
-            if kotak.is_empty() {
+            let bounds = pinch(bounds, requested);
+            if bounds.is_empty() {
                 continue;
             }
 
-            let stride = diminta * bpp;
-            let piksel = glyphs.atlas_pixels(format);
+            let stride = requested * bpp;
+            let pixels = glyphs.atlas_pixels(format);
             // The offset points at the rect's top-left pixel; every following
             // row advances by one full stride. That way a partial upload needs
             // no temporary copy at all.
-            let offset = (kotak.y * stride + kotak.x * bpp) as u64;
+            let offset = (bounds.y * stride + bounds.x * bpp) as u64;
             queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &self.texture(format).texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d {
-                        x: kotak.x,
-                        y: kotak.y,
+                        x: bounds.x,
+                        y: bounds.y,
                         z: 0,
                     },
                     aspect: wgpu::TextureAspect::All,
                 },
-                piksel,
+                pixels,
                 wgpu::TexelCopyBufferLayout {
                     offset,
                     bytes_per_row: Some(stride),
-                    rows_per_image: Some(kotak.height),
+                    rows_per_image: Some(bounds.height),
                 },
                 wgpu::Extent3d {
-                    width: kotak.width,
-                    height: kotak.height,
+                    width: bounds.width,
+                    height: bounds.height,
                     depth_or_array_layers: 1,
                 },
             );
@@ -226,15 +226,15 @@ impl GlyphAtlasGpu {
 
 /// Constrain the dirty rect to the atlas — a malformed atlas source must not
 /// make wgpu panic mid-frame (§9.7).
-fn jepit(kotak: AtlasRegion, size: u32) -> AtlasRegion {
-    if kotak.x >= size || kotak.y >= size {
+fn pinch(bounds: AtlasRegion, size: u32) -> AtlasRegion {
+    if bounds.x >= size || bounds.y >= size {
         return AtlasRegion::EMPTY;
     }
     AtlasRegion::new(
-        kotak.x,
-        kotak.y,
-        kotak.width.min(size - kotak.x),
-        kotak.height.min(size - kotak.y),
+        bounds.x,
+        bounds.y,
+        bounds.width.min(size - bounds.x),
+        bounds.height.min(size - bounds.y),
     )
 }
 
@@ -243,18 +243,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn kotak_dijepit_ke_dalam_atlas() {
+    fn the_box_is_clamped_into_the_atlas() {
         assert_eq!(
-            jepit(AtlasRegion::new(0, 0, 64, 64), 32),
+            pinch(AtlasRegion::new(0, 0, 64, 64), 32),
             AtlasRegion::new(0, 0, 32, 32)
         );
         assert_eq!(
-            jepit(AtlasRegion::new(30, 30, 8, 8), 32),
+            pinch(AtlasRegion::new(30, 30, 8, 8), 32),
             AtlasRegion::new(30, 30, 2, 2)
         );
-        assert!(jepit(AtlasRegion::new(40, 0, 8, 8), 32).is_empty());
+        assert!(pinch(AtlasRegion::new(40, 0, 8, 8), 32).is_empty());
         assert_eq!(
-            jepit(AtlasRegion::new(4, 4, 8, 8), 32),
+            pinch(AtlasRegion::new(4, 4, 8, 8), 32),
             AtlasRegion::new(4, 4, 8, 8)
         );
     }

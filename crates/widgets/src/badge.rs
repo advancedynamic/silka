@@ -340,22 +340,22 @@ impl RenderNode for BadgeBox {
             0.0,
             f32::INFINITY,
         );
-        let isi = ctx.layout_child(child, inner);
+        let content = ctx.layout_child(child, inner);
         // The floor is the pill's own height, which is what turns a
         // one-character badge into a circle rather than a narrow oval.
         let size = constraints.constrain(Size::new(
-            (isi.width + p.horizontal() + lead).max(self.style.height),
-            (isi.height + p.vertical()).max(self.style.height),
+            (content.width + p.horizontal() + lead).max(self.style.height),
+            (content.height + p.vertical()).max(self.style.height),
         ));
         let rtl = ctx.direction().is_rtl();
         let x = if rtl {
-            (size.width - p.right - lead - isi.width).max(p.left)
+            (size.width - p.right - lead - content.width).max(p.left)
         } else {
             p.left + lead
         };
         ctx.place_child(
             child,
-            Point::new(x, ((size.height - isi.height) * 0.5).max(0.0)),
+            Point::new(x, ((size.height - content.height) * 0.5).max(0.0)),
         );
         size
     }
@@ -363,8 +363,8 @@ impl RenderNode for BadgeBox {
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let bounds = ctx.local_bounds();
         let c = self.style.colors;
-        let ada_border = self.style.border_width > 0.0 && c.border.a > 0.0;
-        if c.background.a > 0.0 || ada_border {
+        let has_border = self.style.border_width > 0.0 && c.border.a > 0.0;
+        if c.background.a > 0.0 || has_border {
             ctx.quad(
                 Quad::new(bounds)
                     // Clamping keeps a "full" radius a genuine half-height on
@@ -645,7 +645,7 @@ impl From<Badge> for View {
     fn from(b: Badge) -> View {
         let style = b.style();
         let t = &b.theme;
-        let isi = text_in(&b.fonts, b.text.clone())
+        let content = text_in(&b.fonts, b.text.clone())
             .type_style(t.typography.caption1)
             .weight(FontWeight::SEMIBOLD)
             .color(style.colors.foreground)
@@ -661,7 +661,7 @@ impl From<Badge> for View {
             style,
             label: b.label.clone(),
         })
-        .child(isi);
+        .child(content);
         if let Some(key) = b.key.clone() {
             builder = builder.key(key);
         }

@@ -19,7 +19,7 @@
 //! minutes.
 //!
 //! `silka-chart` walked into exactly this and its fix is recorded in
-//! `catatan/STATUS.md`. This module is the same fix, made reusable and made
+//! `notes/STATUS.md`. This module is the same fix, made reusable and made
 //! testable: **the spring runs in normalised units and the caller multiplies
 //! back out.** One unit is one full-scale `unit` — for memory, the machine’s
 //! installed RAM. The tolerance then means what it was written to mean: a
@@ -206,7 +206,7 @@ mod tests {
     }
 
     #[test]
-    fn spring_bertoleransi_mutlak_tidak_selesai_pada_skala_gigabyte() {
+    fn a_spring_with_absolute_tolerance_never_settles_at_gigabyte_scale() {
         // This is the regression, written as the failing thing rather than as
         // a comment. A plain `SpringValue<f32>` aimed at 16 GiB is asked to
         // notice a displacement of 1/512 and a speed of 1/512 units per second
@@ -218,34 +218,34 @@ mod tests {
         let settled = frames_to_settle(|| naive.advance(FRAME, Motion::Full), BUDGET);
         assert!(
             settled.is_none(),
-            "toleransi mutlak ternyata selesai dalam {settled:?} frame — \
-             kalau begitu bug aslinya sudah hilang dan test ini harus ditulis ulang"
+            "the absolute tolerance did settle, within {settled:?} frames — \
+             in that case the original bug is gone and this test must be rewritten"
         );
         // And it is not that it is still travelling: it arrived long ago.
         assert!(
             (naive.position() - RAM as f32).abs() < RAM as f32 * 1e-6,
-            "nilainya sudah sampai, yang belum selesai hanya klaimnya"
+            "the value has arrived, only its claim to be finished is missing"
         );
     }
 
     #[test]
-    fn spring_ternormalisasi_selesai_pada_skala_gigabyte() {
+    fn a_normalised_spring_settles_at_gigabyte_scale() {
         let mut smooth = Smoothed::new(RAM, 0.0);
         smooth.set_target(RAM * 0.78);
         let settled = frames_to_settle(|| smooth.advance(FRAME, Motion::Full), BUDGET)
-            .expect("spring ternormalisasi harus selesai dalam dua detik");
+            .expect("a normalised spring must settle within two seconds");
         assert!(!smooth.is_animating());
         // …and it landed where it was aimed, rather than merely giving up.
         let want = RAM * 0.78;
         assert!(
             (smooth.value() - want).abs() < want * 1e-3,
-            "berhenti di {} bukan {want} setelah {settled} frame",
+            "it stopped at {}, not {want}, after {settled} frames",
             smooth.value()
         );
     }
 
     #[test]
-    fn diarahkan_ulang_tiap_frame_tetap_berhenti_saat_datanya_berhenti() {
+    fn retargeting_every_frame_still_stops_when_the_data_stops() {
         // The shape of the real workload: sixty retargets a second while the
         // machine is busy, then nothing. The claim under test is the second
         // half — that "data stopped" becomes "spring stopped" within a bounded
@@ -255,19 +255,22 @@ mod tests {
             smooth.set_target(RAM * (0.5 + 0.2 * ((i as f64) / 17.0).sin()));
             smooth.advance(FRAME, Motion::Full);
         }
-        assert!(smooth.is_animating(), "masih dikejar, jelas masih bergerak");
+        assert!(
+            smooth.is_animating(),
+            "still being chased, so clearly still moving"
+        );
 
         smooth.set_target(RAM * 0.5);
         let settled = frames_to_settle(|| smooth.advance(FRAME, Motion::Full), BUDGET);
         assert!(
             settled.is_some(),
-            "spring tidak pernah tenang setelah datanya berhenti"
+            "the spring never comes to rest after its data stops"
         );
         assert!(!smooth.is_animating());
     }
 
     #[test]
-    fn skala_boleh_dipelajari_belakangan_tanpa_membuat_nilainya_melompat() {
+    fn the_scale_may_be_learned_later_without_making_the_value_jump() {
         // Before the first sample the monitor does not know how much RAM the
         // machine has, so the spring starts on a placeholder scale and is
         // rescaled when the answer arrives. Rescaling must convert, not
@@ -278,13 +281,13 @@ mod tests {
         assert_eq!(smooth.unit(), RAM);
         assert!(
             (smooth.value() - 8.0e9).abs() < 8.0e9 * 1e-4,
-            "nilainya melompat ke {} saat skalanya berubah",
+            "the value jumped to {} when its scale changed",
             smooth.value()
         );
     }
 
     #[test]
-    fn skala_nol_tidak_meracuni_spring_dengan_nan() {
+    fn a_scale_of_zero_does_not_poison_the_spring_with_nan() {
         // A total of zero is what a sandboxed process reports, and dividing by
         // it would hand `set_target` a NaN — which it silently ignores, so the
         // readout would freeze with nothing to explain it.
@@ -298,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn target_tidak_masuk_akal_diabaikan_bukan_disebarkan() {
+    fn a_nonsensical_target_is_ignored_not_propagated() {
         let mut smooth = Smoothed::new(RAM, RAM * 0.4);
         let before = smooth.target();
         smooth.set_target(f64::NAN);
@@ -309,18 +312,18 @@ mod tests {
     }
 
     #[test]
-    fn gerak_dikurangi_menyelesaikan_seketika() {
+    fn reduced_motion_finishes_at_once() {
         // Reduce motion is not "a faster animation", it is "no animation" —
         // and it must reach the same value, not a different one.
         let mut smooth = Smoothed::new(RAM, 0.0);
         smooth.set_target(RAM * 0.9);
         let more = smooth.advance(FRAME, Motion::Reduced);
-        assert!(!more, "gerak dikurangi harus selesai dalam satu langkah");
+        assert!(!more, "reduced motion must finish in one step");
         assert!((smooth.value() - RAM * 0.9).abs() < RAM * 1e-4);
     }
 
     #[test]
-    fn lompatan_awal_tidak_beranimasi_sama_sekali() {
+    fn the_initial_jump_does_not_animate_at_all() {
         // The first sample must not spring up from zero: the machine has been
         // running for hours, and pretending its memory just filled up is a
         // lie told with an animation.

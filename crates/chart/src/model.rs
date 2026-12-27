@@ -421,11 +421,11 @@ impl ChartData {
         let Some(value) = self.series.get(series).and_then(|s| s.value(index)) else {
             return 0.0;
         };
-        let negatif = value < 0.0;
+        let negative = value < 0.0;
         self.series[..series]
             .iter()
             .filter_map(|s| s.value(index))
-            .filter(|v| (*v < 0.0) == negatif)
+            .filter(|v| (*v < 0.0) == negative)
             .sum()
     }
 
@@ -760,23 +760,23 @@ impl PlotGeometry {
         let value = LinearScale::new(lo, hi, value_start, value_end);
         // From the data's own range, not from the widened one: rounding twice
         // can pick a larger step, whose ticks then lie outside the axis.
-        let nilai_tick = ticks::nice_ticks(raw_lo, raw_hi, target);
-        let value_step = nilai_tick
+        let tick_values = ticks::nice_ticks(raw_lo, raw_hi, target);
+        let value_step = tick_values
             .windows(2)
             .map(|w| w[1] - w[0])
             .next()
             .unwrap_or(0.0);
         // `format_axis`, not `format_tick`: every label on one axis has to speak
         // the same unit, and only the axis knows how large it gets.
-        let rentang = lo.abs().max(hi.abs());
-        let value_ticks = nilai_tick
+        let span = lo.abs().max(hi.abs());
+        let value_ticks = tick_values
             .iter()
             .map(|v| Tick {
                 value: *v,
                 position: value.map(*v),
                 label: spec
                     .value_format
-                    .format_axis(*v, value_step, rentang, &spec.locale),
+                    .format_axis(*v, value_step, span, &spec.locale),
             })
             .collect();
 
@@ -888,16 +888,16 @@ impl PlotGeometry {
         match &self.category {
             CategoryScale::Band(b) => b.index_at(along),
             CategoryScale::Linear(_) => {
-                let mut terbaik = 0usize;
-                let mut jarak = f32::INFINITY;
+                let mut best = 0usize;
+                let mut distance = f32::INFINITY;
                 for (i, x) in data.x.iter().enumerate() {
                     let d = (self.category.position(i, *x) - along).abs();
-                    if d < jarak {
-                        jarak = d;
-                        terbaik = i;
+                    if d < distance {
+                        distance = d;
+                        best = i;
                     }
                 }
-                Some(terbaik)
+                Some(best)
             }
         }
     }
@@ -972,26 +972,26 @@ fn build_category_ticks(
         }
         XKind::Time => {
             let (lo, hi) = data.x_domain();
-            let (unit, nilai) = ticks::time_ticks(lo, hi, target);
-            nilai
+            let (unit, value) = ticks::time_ticks(lo, hi, target);
+            value
                 .iter()
                 .map(|v| Tick {
                     value: *v,
                     position: scale.position(0, *v),
-                    label: label_waktu(spec, *v, unit),
+                    label: time_label(spec, *v, unit),
                 })
                 .collect()
         }
         XKind::Numeric => {
             let (lo, hi) = data.x_domain();
-            let nilai = ticks::nice_ticks(lo, hi, target);
-            let langkah = nilai.windows(2).map(|w| w[1] - w[0]).next().unwrap_or(0.0);
-            nilai
+            let value = ticks::nice_ticks(lo, hi, target);
+            let step = value.windows(2).map(|w| w[1] - w[0]).next().unwrap_or(0.0);
+            value
                 .iter()
                 .map(|v| Tick {
                     value: *v,
                     position: scale.position(0, *v),
-                    label: spec.category_format.format_tick(*v, langkah, &spec.locale),
+                    label: spec.category_format.format_tick(*v, step, &spec.locale),
                 })
                 .collect()
         }
@@ -1000,7 +1000,7 @@ fn build_category_ticks(
 
 /// A time tick's label: the caller's explicit format wins, otherwise the unit
 /// the tick generator chose decides.
-fn label_waktu(spec: &ChartSpec, value: f64, unit: TimeUnit) -> String {
+fn time_label(spec: &ChartSpec, value: f64, unit: TimeUnit) -> String {
     match &spec.category_format {
         NumberFormat::Date(u) => spec.locale.date(value, *u),
         NumberFormat::Auto | NumberFormat::Category => spec.locale.date(value, unit),
@@ -1037,17 +1037,17 @@ mod tests {
     use super::*;
     use crate::date::Date;
 
-    fn deret(nama: &str, v: &[f64]) -> Series {
-        Series::new(nama, v.to_vec())
+    fn series(name: &str, v: &[f64]) -> Series {
+        Series::new(name, v.to_vec())
     }
 
-    fn data_kategori() -> ChartData {
+    fn category_data() -> ChartData {
         ChartData {
             x: vec![0.0, 1.0, 2.0, 3.0],
             labels: vec!["Q1".into(), "Q2".into(), "Q3".into(), "Q4".into()],
             series: vec![
-                deret("Pendapatan", &[10.0, 20.0, 15.0, 30.0]),
-                deret("Biaya", &[5.0, 8.0, 12.0, 9.0]),
+                series("Revenue", &[10.0, 20.0, 15.0, 30.0]),
+                series("Cost", &[5.0, 8.0, 12.0, 9.0]),
             ],
         }
     }
@@ -1061,22 +1061,22 @@ mod tests {
     }
 
     #[test]
-    fn domain_bertumpuk_mencapai_jumlah_bukan_deret_terbesar() {
+    fn stacked_domain_reaches_the_total_not_the_largest_series() {
         // If the domain only reached the tallest single series, the top of
         // every stack would be drawn outside the plot.
-        let d = data_kategori();
-        let (_, tanpa) = d.value_domain(false);
-        let (_, dengan) = d.value_domain(true);
-        assert_eq!(tanpa, 30.0);
-        assert_eq!(dengan, 39.0, "20+8 dan 30+9 → 39");
+        let d = category_data();
+        let (_, without) = d.value_domain(false);
+        let (_, with) = d.value_domain(true);
+        assert_eq!(without, 30.0);
+        assert_eq!(with, 39.0, "20+8 and 30+9 → 39");
     }
 
     #[test]
-    fn nilai_negatif_bertumpuk_ke_bawah_bukan_memakan_yang_positif() {
+    fn negative_values_stack_downward_without_eating_the_positive_ones() {
         let d = ChartData {
             x: vec![0.0],
             labels: vec!["A".into()],
-            series: vec![deret("naik", &[10.0]), deret("turun", &[-4.0])],
+            series: vec![series("up", &[10.0]), series("down", &[-4.0])],
         };
         assert_eq!(d.stacked_totals(0), (-4.0, 10.0));
         let (lo, hi) = d.value_domain(true);
@@ -1087,25 +1087,29 @@ mod tests {
     }
 
     #[test]
-    fn dasar_tumpukan_menjumlah_sisi_yang_sama_saja() {
+    fn stack_base_sums_only_the_same_side() {
         let d = ChartData {
             x: vec![0.0],
             labels: vec!["A".into()],
-            series: vec![deret("a", &[10.0]), deret("b", &[-5.0]), deret("c", &[7.0])],
+            series: vec![
+                series("a", &[10.0]),
+                series("b", &[-5.0]),
+                series("c", &[7.0]),
+            ],
         };
         assert_eq!(
             d.stack_base(2, 0),
             10.0,
-            "c menumpuk di atas a, bukan di atas a+b"
+            "c stacks on top of a, not on top of a+b"
         );
         assert_eq!(d.stack_base(1, 0), 0.0);
     }
 
     #[test]
-    fn nan_adalah_lubang_bukan_nol() {
+    fn nan_is_a_gap_not_zero() {
         // The distinction that keeps a chart honest: a missing measurement is
         // a gap in the line, a measured zero is a point on the baseline.
-        let s = deret("a", &[1.0, f64::NAN, 3.0]);
+        let s = series("a", &[1.0, f64::NAN, 3.0]);
         assert_eq!(s.value(1), None);
         assert_eq!(s.value(2), Some(3.0));
         let d = ChartData {
@@ -1118,81 +1122,81 @@ mod tests {
     }
 
     #[test]
-    fn data_kosong_terdeteksi_sebagai_keadaan_bukan_galat() {
+    fn empty_data_is_detected_as_a_state_not_an_error() {
         assert!(ChartData::default().is_empty());
-        let semua_nan = ChartData {
+        let all_nan = ChartData {
             x: vec![0.0, 1.0],
             labels: vec![],
-            series: vec![deret("a", &[f64::NAN, f64::NAN])],
+            series: vec![series("a", &[f64::NAN, f64::NAN])],
         };
-        assert!(semua_nan.is_empty());
+        assert!(all_nan.is_empty());
     }
 
     #[test]
-    fn sumbu_batang_menyertakan_nol_sumbu_garis_tidak() {
+    fn bar_axis_includes_zero_and_line_axis_does_not() {
         // The rule that separates the two: a bar's *length* is its value, so a
         // truncated axis lies about magnitude. A line's *position* is its
         // value, and forcing zero onto 980–1010 flattens it to nothing.
         let d = ChartData {
             x: vec![0.0, 1.0],
             labels: vec!["a".into(), "b".into()],
-            series: vec![deret("s", &[980.0, 1_010.0])],
+            series: vec![series("s", &[980.0, 1_010.0])],
         };
-        let batang = PlotGeometry::build(plot(), &spec(ChartKind::Bar), &d);
-        assert_eq!(batang.value.domain().0, 0.0);
+        let bar = PlotGeometry::build(plot(), &spec(ChartKind::Bar), &d);
+        assert_eq!(bar.value.domain().0, 0.0);
 
         let mut s = spec(ChartKind::Line);
         s.x_kind = XKind::Numeric;
-        let garis = PlotGeometry::build(plot(), &s, &d);
-        assert!(garis.value.domain().0 > 900.0, "{:?}", garis.value.domain());
+        let line = PlotGeometry::build(plot(), &s, &d);
+        assert!(line.value.domain().0 > 900.0, "{:?}", line.value.domain());
 
         // …and the caller can still overrule either way.
-        let mut paksa = spec(ChartKind::Line);
-        paksa.x_kind = XKind::Numeric;
-        paksa.zero_based = Some(true);
+        let mut force = spec(ChartKind::Line);
+        force.x_kind = XKind::Numeric;
+        force.zero_based = Some(true);
         assert_eq!(
-            PlotGeometry::build(plot(), &paksa, &d).value.domain().0,
+            PlotGeometry::build(plot(), &force, &d).value.domain().0,
             0.0
         );
     }
 
     #[test]
-    fn nilai_terbesar_berada_di_atas_plot() {
-        let d = data_kategori();
+    fn the_largest_value_sits_at_the_top_of_the_plot() {
+        let d = category_data();
         let g = PlotGeometry::build(plot(), &spec(ChartKind::Bar), &d);
-        let atas = g.value.map(g.value.domain().1);
-        let bawah = g.value.map(g.value.domain().0);
+        let top = g.value.map(g.value.domain().1);
+        let bottom = g.value.map(g.value.domain().0);
         assert!(
-            atas < bawah,
-            "y layar terbalik: {atas} harus di atas {bawah}"
+            top < bottom,
+            "screen y is inverted: {top} must be above {bottom}"
         );
-        assert!((atas - plot().min_y()).abs() < 0.001);
-        assert!((bawah - plot().max_y()).abs() < 0.001);
+        assert!((top - plot().min_y()).abs() < 0.001);
+        assert!((bottom - plot().max_y()).abs() < 0.001);
     }
 
     #[test]
-    fn setiap_mark_berada_di_dalam_plot() {
+    fn every_mark_lies_inside_the_plot() {
         // The claim a chart makes to its reader: what is inside the box is the
         // data. Anything escaping the plot rect would be drawn over the axis
         // labels.
-        let d = data_kategori();
+        let d = category_data();
         for kind in [ChartKind::Bar, ChartKind::Line, ChartKind::Area] {
             let mut s = spec(kind);
             if !kind.is_bar() {
                 s.x_kind = XKind::Numeric;
             }
             let g = PlotGeometry::build(plot(), &s, &d);
-            for (si, deret) in d.series.iter().enumerate() {
+            for (si, series) in d.series.iter().enumerate() {
                 for (i, &x) in d.x.iter().enumerate() {
-                    let v = deret.value(i).unwrap();
+                    let v = series.value(i).unwrap();
                     let p = g.point(i, x, v);
                     assert!(
                         p.x >= plot().min_x() - 0.01 && p.x <= plot().max_x() + 0.01,
-                        "{kind:?} deret {si} titik {i}: {p:?}"
+                        "{kind:?} series {si} point {i}: {p:?}"
                     );
                     assert!(
                         p.y >= plot().min_y() - 0.01 && p.y <= plot().max_y() + 0.01,
-                        "{kind:?} deret {si} titik {i}: {p:?}"
+                        "{kind:?} series {si} point {i}: {p:?}"
                     );
                 }
             }
@@ -1200,61 +1204,64 @@ mod tests {
     }
 
     #[test]
-    fn orientasi_horizontal_menukar_kedua_sumbu() {
-        let d = data_kategori();
+    fn horizontal_orientation_swaps_the_two_axes() {
+        let d = category_data();
         let mut s = spec(ChartKind::Bar);
         s.orientation = Orientation::Horizontal;
         let g = PlotGeometry::build(plot(), &s, &d);
 
         // The value now grows to the right and the categories run downward.
-        let kecil = g.point(0, 0.0, 10.0);
-        let besar = g.point(0, 0.0, 30.0);
-        assert!(besar.x > kecil.x, "nilai besar harus lebih ke kanan");
-        assert!((besar.y - kecil.y).abs() < 0.001, "kategori sama, y sama");
-
-        let kategori_0 = g.point(0, 0.0, 10.0);
-        let kategori_3 = g.point(3, 3.0, 10.0);
+        let small = g.point(0, 0.0, 10.0);
+        let large = g.point(0, 0.0, 30.0);
         assert!(
-            kategori_3.y > kategori_0.y,
-            "kategori berikutnya lebih ke bawah"
+            large.x > small.x,
+            "a larger value must be further to the right"
+        );
+        assert!((large.y - small.y).abs() < 0.001, "same category, same y");
+
+        let category_0 = g.point(0, 0.0, 10.0);
+        let category_3 = g.point(3, 3.0, 10.0);
+        assert!(
+            category_3.y > category_0.y,
+            "the next category is further down"
         );
     }
 
     #[test]
-    fn kotak_batang_menggantung_ke_arah_yang_benar() {
+    fn bar_boxes_hang_in_the_right_direction() {
         let d = ChartData {
             x: vec![0.0, 1.0],
-            labels: vec!["naik".into(), "turun".into()],
-            series: vec![deret("s", &[20.0, -20.0])],
+            labels: vec!["up".into(), "down".into()],
+            series: vec![series("s", &[20.0, -20.0])],
         };
         let g = PlotGeometry::build(plot(), &spec(ChartKind::Bar), &d);
-        let naik = g.bar_rect(100.0, 20.0, 0.0, 20.0);
-        let turun = g.bar_rect(200.0, 20.0, 0.0, -20.0);
+        let up = g.bar_rect(100.0, 20.0, 0.0, 20.0);
+        let down = g.bar_rect(200.0, 20.0, 0.0, -20.0);
         assert!(
-            naik.max_y() <= g.baseline + 0.01,
-            "batang positif di atas nol"
+            up.max_y() <= g.baseline + 0.01,
+            "a positive bar is above zero"
         );
         assert!(
-            turun.min_y() >= g.baseline - 0.01,
-            "batang negatif di bawah nol"
+            down.min_y() >= g.baseline - 0.01,
+            "a negative bar is below zero"
         );
         // A value of exactly zero still leaves a hairline, so an empty category
         // reads as present rather than missing.
-        let nol = g.bar_rect(300.0, 20.0, 0.0, 0.0);
-        assert!(nol.size.height >= 1.0);
+        let zero = g.bar_rect(300.0, 20.0, 0.0, 0.0);
+        assert!(zero.size.height >= 1.0);
     }
 
     #[test]
-    fn tick_nilai_berjarak_seragam_di_layar() {
-        let g = PlotGeometry::build(plot(), &spec(ChartKind::Bar), &data_kategori());
+    fn value_ticks_are_evenly_spaced_on_screen() {
+        let g = PlotGeometry::build(plot(), &spec(ChartKind::Bar), &category_data());
         assert!(g.value_ticks.len() >= 3);
-        let jarak: Vec<f32> = g
+        let distance: Vec<f32> = g
             .value_ticks
             .windows(2)
             .map(|w| (w[1].position - w[0].position).abs())
             .collect();
-        for j in &jarak {
-            assert!((j - jarak[0]).abs() < 0.01, "{jarak:?}");
+        for j in &distance {
+            assert!((j - distance[0]).abs() < 0.01, "{distance:?}");
         }
         for t in &g.value_ticks {
             assert!(!t.label.is_empty());
@@ -1262,36 +1269,36 @@ mod tests {
     }
 
     #[test]
-    fn sumbu_tegak_muat_lebih_banyak_tick_daripada_sumbu_mendatar() {
+    fn a_vertical_axis_fits_more_ticks_than_a_horizontal_one() {
         // A vertical axis stacks its labels, so it fits far more of them in the
         // same number of points than a horizontal one, whose labels sit side by
         // side. Charging both the same rent leaves a perfectly tall plot with
         // two gridlines and calls it an axis.
-        let d = data_kategori();
-        let sempit = Rect::new(40.0, 10.0, 400.0, 130.0);
+        let d = category_data();
+        let narrow = Rect::new(40.0, 10.0, 400.0, 130.0);
 
-        let tegak = PlotGeometry::build(sempit, &spec(ChartKind::Bar), &d);
+        let upright = PlotGeometry::build(narrow, &spec(ChartKind::Bar), &d);
         assert!(
-            tegak.value_ticks.len() >= 3,
-            "plot 130pt harus muat ≥3 gridline, bukan {}",
-            tegak.value_ticks.len()
+            upright.value_ticks.len() >= 3,
+            "a 130pt plot must fit ≥3 gridlines, not {}",
+            upright.value_ticks.len()
         );
 
         let mut s = spec(ChartKind::Bar);
         s.orientation = Orientation::Horizontal;
-        let datar = PlotGeometry::build(Rect::new(40.0, 10.0, 130.0, 400.0), &s, &d);
+        let flat = PlotGeometry::build(Rect::new(40.0, 10.0, 130.0, 400.0), &s, &d);
         assert!(
-            datar.value_ticks.len() <= tegak.value_ticks.len(),
-            "sumbu nilai mendatar sepanjang 130pt tidak boleh sepadat yang tegak"
+            flat.value_ticks.len() <= upright.value_ticks.len(),
+            "a 130pt horizontal value axis must not be as dense as a vertical one"
         );
     }
 
     #[test]
-    fn kategori_mendatar_tidak_kehilangan_namanya() {
+    fn horizontal_categories_keep_their_names() {
         // Four cost categories down a 160pt tall plot: every one keeps its
         // label. Reusing the side-by-side spacing here dropped half of them,
         // which is the whole reason `horizontal()` exists — long names.
-        let d = data_kategori();
+        let d = category_data();
         let mut s = spec(ChartKind::Bar);
         s.orientation = Orientation::Horizontal;
         let g = PlotGeometry::build(Rect::new(80.0, 10.0, 300.0, 160.0), &s, &d);
@@ -1299,37 +1306,37 @@ mod tests {
     }
 
     #[test]
-    fn label_kategori_dijarangkan_saat_tak_muat() {
+    fn category_labels_are_thinned_when_they_do_not_fit() {
         // Twelve categories in 400pt would overlap; thinning by a whole stride
         // keeps the survivors evenly spaced, which unequal thinning would not.
         let d = ChartData {
             x: (0..40).map(|i| i as f64).collect(),
-            labels: (0..40).map(|i| format!("Kategori {i}")).collect(),
+            labels: (0..40).map(|i| format!("Category {i}")).collect(),
             series: vec![Series::new("s", (0..40).map(|i| i as f64).collect())],
         };
         let g = PlotGeometry::build(plot(), &spec(ChartKind::Bar), &d);
         assert!(g.category_ticks.len() < 40, "{}", g.category_ticks.len());
         assert!(!g.category_ticks.is_empty());
-        let jarak: Vec<f32> = g
+        let distance: Vec<f32> = g
             .category_ticks
             .windows(2)
             .map(|w| w[1].position - w[0].position)
             .collect();
-        for j in &jarak {
-            assert!((j - jarak[0]).abs() < 0.01, "{jarak:?}");
+        for j in &distance {
+            assert!((j - distance[0]).abs() < 0.01, "{distance:?}");
         }
     }
 
     #[test]
-    fn sumbu_waktu_diberi_label_tanggal_bukan_angka_hari() {
-        let hari: Vec<f64> = (0..365)
+    fn time_axis_is_labelled_with_dates_not_day_numbers() {
+        let day: Vec<f64> = (0..365)
             .step_by(7)
             .map(|d| (Date::new(2026, 1, 1).to_days() + d) as f64)
             .collect();
         let d = ChartData {
-            x: hari.clone(),
+            x: day.clone(),
             labels: vec![],
-            series: vec![Series::new("s", hari.iter().map(|_| 1.0).collect())],
+            series: vec![Series::new("s", day.iter().map(|_| 1.0).collect())],
         };
         let mut s = spec(ChartKind::Line);
         s.x_kind = XKind::Time;
@@ -1338,76 +1345,76 @@ mod tests {
         for t in &g.category_ticks {
             assert!(
                 t.label.chars().any(|c| c.is_alphabetic()),
-                "label sumbu waktu harus berupa tanggal, bukan {}",
+                "time axis labels must be dates, not {}",
                 t.label
             );
         }
     }
 
     #[test]
-    fn hover_menjawab_di_mana_pun_di_dalam_plot() {
+    fn hover_answers_anywhere_inside_the_plot() {
         // A tooltip that only fires when the pointer is exactly on a 2pt line
         // is a tooltip nobody will ever see.
-        let d = data_kategori();
+        let d = category_data();
         let g = PlotGeometry::build(plot(), &spec(ChartKind::Bar), &d);
-        let tengah_atas = Point::new(g.category.position(2, 2.0), plot().min_y() + 2.0);
-        assert_eq!(g.index_at(tengah_atas, &d), Some(2));
-        let tengah_bawah = Point::new(g.category.position(2, 2.0), plot().max_y() - 2.0);
-        assert_eq!(g.index_at(tengah_bawah, &d), Some(2));
+        let top_middle = Point::new(g.category.position(2, 2.0), plot().min_y() + 2.0);
+        assert_eq!(g.index_at(top_middle, &d), Some(2));
+        let bottom_middle = Point::new(g.category.position(2, 2.0), plot().max_y() - 2.0);
+        assert_eq!(g.index_at(bottom_middle, &d), Some(2));
     }
 
     #[test]
-    fn hover_pada_sumbu_menerus_memungut_titik_terdekat() {
-        let d = data_kategori();
+    fn hover_on_a_continuous_axis_picks_the_nearest_point() {
+        let d = category_data();
         let mut s = spec(ChartKind::Line);
         s.x_kind = XKind::Numeric;
         let g = PlotGeometry::build(plot(), &s, &d);
         for i in 0..d.len() {
             let p = g.point(i, d.x[i], 10.0);
-            assert_eq!(g.index_at(p, &d), Some(i), "titik {i}");
+            assert_eq!(g.index_at(p, &d), Some(i), "point {i}");
         }
         // Between two points, the nearer one wins.
         let a = g.point(0, 0.0, 10.0);
         let b = g.point(1, 1.0, 10.0);
-        let hampir_b = Point::new(a.x + (b.x - a.x) * 0.8, 100.0);
-        assert_eq!(g.index_at(hampir_b, &d), Some(1));
+        let almost_b = Point::new(a.x + (b.x - a.x) * 0.8, 100.0);
+        assert_eq!(g.index_at(almost_b, &d), Some(1));
     }
 
     #[test]
-    fn hover_pada_data_kosong_tidak_panik() {
+    fn hover_on_empty_data_does_not_panic() {
         let d = ChartData::default();
         let g = PlotGeometry::build(plot(), &spec(ChartKind::Bar), &d);
         assert_eq!(g.index_at(Point::new(100.0, 100.0), &d), None);
     }
 
     #[test]
-    fn gridline_melintasi_plot_di_kedua_orientasi() {
-        let d = data_kategori();
+    fn gridlines_cross_the_plot_in_both_orientations() {
+        let d = category_data();
         for (orient, _) in [(Orientation::Vertical, 0), (Orientation::Horizontal, 1)] {
             let mut s = spec(ChartKind::Bar);
             s.orientation = orient;
             let g = PlotGeometry::build(plot(), &s, &d);
             let r = g.value_gridline(g.value_ticks[1].position, 1.0);
-            let panjang = match orient {
+            let length = match orient {
                 Orientation::Vertical => r.size.width,
                 Orientation::Horizontal => r.size.height,
             };
-            let sisi = match orient {
+            let side = match orient {
                 Orientation::Vertical => plot().size.width,
                 Orientation::Horizontal => plot().size.height,
             };
-            assert!((panjang - sisi).abs() < 0.01, "{orient:?}: {r:?}");
+            assert!((length - side).abs() < 0.01, "{orient:?}: {r:?}");
         }
     }
 
     #[test]
-    fn baseline_dijepit_ke_dalam_plot() {
+    fn baseline_is_clamped_into_the_plot() {
         // A series that never reaches zero must not put its baseline outside
         // the plot, where it would be drawn over the axis labels.
         let d = ChartData {
             x: vec![0.0, 1.0],
             labels: vec!["a".into(), "b".into()],
-            series: vec![deret("s", &[980.0, 1_010.0])],
+            series: vec![series("s", &[980.0, 1_010.0])],
         };
         let mut s = spec(ChartKind::Line);
         s.x_kind = XKind::Numeric;
@@ -1416,105 +1423,108 @@ mod tests {
     }
 
     #[test]
-    fn ukuran_pilihan_mengisi_yang_diberikan_dan_punya_cadangan() {
-        let terikat = preferred_size(Size::new(300.0, 150.0), ChartKind::Line);
-        assert_eq!(terikat, Size::new(300.0, 150.0));
-        let bebas = preferred_size(Size::new(f32::INFINITY, f32::INFINITY), ChartKind::Line);
-        assert!(bebas.width > 0.0 && bebas.height > 0.0);
-        let percikan = preferred_size(
+    fn preferred_size_fills_the_offer_and_has_a_fallback() {
+        let bound = preferred_size(Size::new(300.0, 150.0), ChartKind::Line);
+        assert_eq!(bound, Size::new(300.0, 150.0));
+        let free = preferred_size(Size::new(f32::INFINITY, f32::INFINITY), ChartKind::Line);
+        assert!(free.width > 0.0 && free.height > 0.0);
+        let spark = preferred_size(
             Size::new(f32::INFINITY, f32::INFINITY),
             ChartKind::Sparkline,
         );
-        assert!(percikan.height < bebas.height, "sparkline seukuran kata");
+        assert!(
+            spark.height < free.height,
+            "a sparkline is the size of a word"
+        );
     }
 
     // -- RTL (§9.8, `AUDIT.md` P-6) -------------------------------------
 
     #[test]
-    fn sumbu_kategori_bercermin_di_bagan_tegak() {
-        let d = data_kategori();
+    fn category_axis_mirrors_in_a_vertical_chart() {
+        let d = category_data();
         let s = spec(ChartKind::Bar);
-        let maju = PlotGeometry::build_in(plot(), &s, &d, false);
-        let mundur = PlotGeometry::build_in(plot(), &s, &d, true);
+        let forward = PlotGeometry::build_in(plot(), &s, &d, false);
+        let backward = PlotGeometry::build_in(plot(), &s, &d, true);
 
         // Category 0 leads in both, from opposite ends of the same plot.
-        let a0 = maju.point(0, 0.0, 10.0);
-        let a_akhir = maju.point(d.len() - 1, (d.len() - 1) as f64, 10.0);
-        let b0 = mundur.point(0, 0.0, 10.0);
-        let b_akhir = mundur.point(d.len() - 1, (d.len() - 1) as f64, 10.0);
-        assert!(a0.x < a_akhir.x);
-        assert!(b0.x > b_akhir.x);
+        let a0 = forward.point(0, 0.0, 10.0);
+        let a_end = forward.point(d.len() - 1, (d.len() - 1) as f64, 10.0);
+        let b0 = backward.point(0, 0.0, 10.0);
+        let b_end = backward.point(d.len() - 1, (d.len() - 1) as f64, 10.0);
+        assert!(a0.x < a_end.x);
+        assert!(b0.x > b_end.x);
         // Mirrored about the plot's centre line, to the point.
         assert!((a0.x - (plot().min_x() + plot().max_x() - b0.x)).abs() < 1e-3);
         // Values are untouched: RTL mirrors reading, not gravity.
         assert_eq!(a0.y, b0.y);
-        assert_eq!(maju.baseline, mundur.baseline);
+        assert_eq!(forward.baseline, backward.baseline);
     }
 
     #[test]
-    fn hover_mengikuti_sumbu_yang_bercermin() {
+    fn hover_follows_the_mirrored_axis() {
         // The hit test is the inverse of the geometry, so mirroring one without
         // the other would hand the tooltip the wrong month.
-        let d = data_kategori();
+        let d = category_data();
         let g = PlotGeometry::build_in(plot(), &spec(ChartKind::Bar), &d, true);
         for i in 0..d.len() {
             let p = g.point(i, d.x[i], 10.0);
-            assert_eq!(g.index_at(p, &d), Some(i), "kategori {i}");
+            assert_eq!(g.index_at(p, &d), Some(i), "category {i}");
         }
         // And the leftmost column is the *last* category, not the first.
-        let kiri = Point::new(plot().min_x() + 2.0, plot().max_y() - 2.0);
-        assert_eq!(g.index_at(kiri, &d), Some(d.len() - 1));
+        let left = Point::new(plot().min_x() + 2.0, plot().max_y() - 2.0);
+        assert_eq!(g.index_at(left, &d), Some(d.len() - 1));
     }
 
     #[test]
-    fn sumbu_nilai_mendatar_tumbuh_ke_kiri_di_rtl() {
+    fn horizontal_value_axis_grows_leftward_in_rtl() {
         // A horizontal bar chart is the case where the *value* axis is the one
         // that mirrors: bars grow away from a baseline that has moved to the
         // right edge.
-        let d = data_kategori();
+        let d = category_data();
         let mut s = spec(ChartKind::Bar);
         s.orientation = Orientation::Horizontal;
-        let maju = PlotGeometry::build_in(plot(), &s, &d, false);
-        let mundur = PlotGeometry::build_in(plot(), &s, &d, true);
+        let forward = PlotGeometry::build_in(plot(), &s, &d, false);
+        let backward = PlotGeometry::build_in(plot(), &s, &d, true);
 
-        assert!((maju.baseline - plot().min_x()).abs() < 0.01);
-        assert!((mundur.baseline - plot().max_x()).abs() < 0.01);
+        assert!((forward.baseline - plot().min_x()).abs() < 0.01);
+        assert!((backward.baseline - plot().max_x()).abs() < 0.01);
 
         // A short bar, so the two really do sit at opposite ends: one that
         // spans the whole domain covers the plot in either direction and would
         // prove nothing.
-        let batang_maju = maju.bar_rect(100.0, 10.0, 0.0, 10.0);
-        let batang_mundur = mundur.bar_rect(100.0, 10.0, 0.0, 10.0);
-        assert!((batang_maju.size.width - batang_mundur.size.width).abs() < 0.01);
-        assert!(batang_maju.min_x() < batang_mundur.min_x());
-        assert!((batang_mundur.max_x() - plot().max_x()).abs() < 0.01);
+        let bars_forward = forward.bar_rect(100.0, 10.0, 0.0, 10.0);
+        let bars_backward = backward.bar_rect(100.0, 10.0, 0.0, 10.0);
+        assert!((bars_forward.size.width - bars_backward.size.width).abs() < 0.01);
+        assert!(bars_forward.min_x() < bars_backward.min_x());
+        assert!((bars_backward.max_x() - plot().max_x()).abs() < 0.01);
         // The category axis of a horizontal chart is vertical, so it does not
         // move at all.
         assert_eq!(
-            maju.category.position(1, 1.0),
-            mundur.category.position(1, 1.0)
+            forward.category.position(1, 1.0),
+            backward.category.position(1, 1.0)
         );
     }
 
     #[test]
-    fn label_tick_ikut_berpindah_bersama_skalanya() {
+    fn tick_labels_move_together_with_their_scale() {
         // The ticks are built from the same scale as the marks, so mirroring is
         // impossible to get half-done: a label can never end up over a bar that
         // belongs to another category.
-        let d = data_kategori();
+        let d = category_data();
         let g = PlotGeometry::build_in(plot(), &spec(ChartKind::Bar), &d, true);
         for t in &g.category_ticks {
             let i = t.value as usize;
             assert!(
                 (t.position - g.category.position(i, d.x[i])).abs() < 1e-3,
-                "tick {i} lepas dari kategorinya"
+                "tick {i} is detached from its category"
             );
         }
         assert!(g.category_ticks[0].position > g.category_ticks[1].position);
     }
 
     #[test]
-    fn spec_default_masuk_akal_per_jenis() {
+    fn default_spec_is_sensible_for_each_kind() {
         assert!(ChartSpec::new(ChartKind::Bar).is_zero_based());
         assert!(!ChartSpec::new(ChartKind::Line).is_zero_based());
         assert!(!ChartSpec::new(ChartKind::Sparkline).grid);

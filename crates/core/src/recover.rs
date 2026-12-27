@@ -189,7 +189,7 @@ pub fn install_hook() {
             .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()));
         LAST_LOCATION.with(|slot| *slot.borrow_mut() = location.clone());
 
-        let report = PanicReport::new("panic", pesan_dari_info(info), location);
+        let report = PanicReport::new("panic", message_from_info(info), location);
         // A reporter that panics would recurse forever, so a poisoned lock is
         // treated as "no reporters" rather than unwrapped.
         if let Ok(list) = reporters().lock() {
@@ -248,7 +248,7 @@ pub fn clear_last_report() {
 }
 
 /// Read whatever message the payload holds.
-fn pesan_dari_payload(payload: &(dyn std::any::Any + Send)) -> String {
+fn message_from_payload(payload: &(dyn std::any::Any + Send)) -> String {
     if let Some(s) = payload.downcast_ref::<&str>() {
         return (*s).to_string();
     }
@@ -259,7 +259,7 @@ fn pesan_dari_payload(payload: &(dyn std::any::Any + Send)) -> String {
 }
 
 /// The same, from inside the hook (where the payload is behind `PanicHookInfo`).
-fn pesan_dari_info(info: &PanicHookInfo<'_>) -> String {
+fn message_from_info(info: &PanicHookInfo<'_>) -> String {
     let payload = info.payload();
     if let Some(s) = payload.downcast_ref::<&str>() {
         return (*s).to_string();
@@ -295,7 +295,7 @@ pub fn catch<R>(label: &str, f: impl FnOnce() -> R) -> Result<R, PanicReport> {
             CRASHES.fetch_add(1, Ordering::Relaxed);
             let report = PanicReport::new(
                 label,
-                pesan_dari_payload(payload.as_ref()),
+                message_from_payload(payload.as_ref()),
                 LAST_LOCATION.with(|slot| slot.borrow().clone()),
             );
             LAST_REPORT.with(|slot| *slot.borrow_mut() = Some(report.clone()));
@@ -386,86 +386,86 @@ mod tests {
     use silka_paint::Size;
 
     #[test]
-    fn catch_mengembalikan_nilai_saat_tidak_panik() {
+    fn catch_returns_the_value_when_nothing_panics() {
         assert_eq!(catch("ok", || 7u8), Ok(7));
     }
 
     #[test]
-    fn catch_menangkap_pesan_dan_label() {
+    fn catch_captures_the_message_and_the_label() {
         install_hook();
-        let report = catch("simpan", || panic!("file missing")).unwrap_err();
-        assert_eq!(report.label(), "simpan");
+        let report = catch("save", || panic!("file missing")).unwrap_err();
+        assert_eq!(report.label(), "save");
         assert!(report.message().contains("file missing"));
         assert!(
             report.location().is_some(),
-            "hook harus menyediakan lokasi yang payload tidak punya"
+            "the hook must provide the location the payload does not have"
         );
-        assert!(report.to_string().contains("simpan"));
+        assert!(report.to_string().contains("save"));
     }
 
     #[test]
     // The `None`+`expect()` here is the point of the test — it is `catch`'s
     // handling of a real `expect()` panic under scrutiny, not this value.
     #[allow(clippy::unnecessary_literal_unwrap)]
-    fn catch_menangkap_expect_yang_gagal() {
+    fn catch_captures_a_failed_expect() {
         install_hook();
-        let kosong: Option<u8> = None;
-        let report = catch("ambil", move || kosong.expect("nilai wajib ada")).unwrap_err();
-        assert!(report.message().contains("nilai wajib ada"));
+        let empty: Option<u8> = None;
+        let report = catch("take", move || empty.expect("the value must be present")).unwrap_err();
+        assert!(report.message().contains("the value must be present"));
     }
 
     #[test]
-    fn payload_aneh_tetap_punya_pesan() {
+    fn an_odd_payload_still_has_a_message() {
         install_hook();
-        let report = catch("aneh", || std::panic::panic_any(7u32)).unwrap_err();
+        let report = catch("odd", || std::panic::panic_any(7u32)).unwrap_err();
         assert!(!report.message().is_empty());
     }
 
     #[test]
-    fn hitungan_crash_bertambah() {
+    fn crash_count_increases() {
         install_hook();
-        let sebelum = crash_count();
-        let _ = catch("a", || panic!("satu"));
-        let _ = catch("b", || panic!("dua"));
-        assert!(crash_count() >= sebelum + 2);
+        let before = crash_count();
+        let _ = catch("a", || panic!("one"));
+        let _ = catch("b", || panic!("two"));
+        assert!(crash_count() >= before + 2);
     }
 
     #[test]
-    fn laporan_terakhir_bisa_dibersihkan() {
+    fn the_last_report_can_be_cleared() {
         install_hook();
-        let _ = catch("x", || panic!("sekali"));
+        let _ = catch("x", || panic!("once"));
         assert!(last_report().is_some());
         clear_last_report();
         assert!(last_report().is_none());
     }
 
     #[test]
-    fn batas_menggantikan_subtree_yang_rusak_saja() {
+    fn the_boundary_replaces_only_the_broken_subtree() {
         install_hook();
         let page = crate::view::column([
             guard_view("a", || fixed(100.0, 20.0).into()),
-            guard_view("b", || panic!("rusak")),
+            guard_view("b", || panic!("broken")),
             guard_view("c", || fixed(100.0, 20.0).into()),
         ]);
         let mut tree = RenderTree::new();
         reconcile(&mut tree, page);
         tree.layout(BoxConstraints::loose(Size::new(320.0, 200.0)));
-        let kolom = tree.children(tree.root())[0];
+        let column = tree.children(tree.root())[0];
         assert_eq!(
-            tree.children(kolom).len(),
+            tree.children(column).len(),
             3,
-            "tetangga tidak boleh ikut hilang"
+            "the neighbours must not disappear too"
         );
     }
 
     #[test]
-    fn fallback_aplikasi_dipakai_kalau_diberikan() {
+    fn the_application_fallback_is_used_when_given() {
         install_hook();
         let view = guard_view_or(
             "b",
-            || panic!("rusak"),
+            || panic!("broken"),
             |report| {
-                assert!(report.message().contains("rusak"));
+                assert!(report.message().contains("broken"));
                 fixed(42.0, 9.0).into()
             },
         );
@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn reporter_menerima_laporan() {
+    fn reporter_receives_the_report() {
         use std::sync::atomic::AtomicUsize;
         use std::sync::Arc;
 
@@ -487,17 +487,17 @@ mod tests {
         on_crash(move |_| {
             counter.fetch_add(1, Ordering::Relaxed);
         });
-        let _ = catch("lapor", || panic!("bang"));
+        let _ = catch("report", || panic!("bang"));
         assert!(seen.load(Ordering::Relaxed) >= 1);
     }
 
     #[test]
-    fn install_hook_idempoten() {
+    fn install_hook_is_idempotent() {
         // Two calls must not chain the hook twice, or one panic would be
         // reported twice for every extra call.
         install_hook();
         install_hook();
-        let _ = catch("sekali", || panic!("bang"));
+        let _ = catch("once", || panic!("bang"));
         assert!(last_report().is_some());
     }
 }

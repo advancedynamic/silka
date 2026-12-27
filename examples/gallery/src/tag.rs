@@ -20,65 +20,65 @@ use silka_core::view::{row, View};
 use silka_theme::Theme;
 use silka_widgets::{button_variant, tag, BadgeTone, ButtonVariant};
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Tag";
+pub const TITLE: &str = "Tag";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "A pill you can press: a filter that lights up, and \
+pub const CAPTION: &str = "A pill you can press: a filter that lights up, and \
     a label you can take off. Its shape is nearly identical to a badge, and \
     that is the trap — what separates them is not decoration but the contract: \
     role, tab stop, touch target, and spring.";
 
 /// The filter chips, in order.
-pub const PENYARING: [&str; 4] = ["All", "Unpaid", "Due date", "Paid"];
+pub const FILTER: [&str; 4] = ["All", "Unpaid", "Due date", "Paid"];
 /// The removable labels the page starts with.
 pub const LABEL: [&str; 3] = ["Urgent", "Long-standing client", "Birthday"];
 /// The chip that is deliberately unusable.
-pub const TERKUNCI: &str = "Archive (locked)";
+pub const LOCKED: &str = "Archive (locked)";
 /// The prefix of a cross's accessible name.
-pub const HAPUS: &str = "Delete";
+pub const DELETE: &str = "Delete";
 
 /// The name a cross announces itself with.
 ///
 /// Pure, and the one string this page owns: a cross that announced "×" would
 /// be three identical buttons to a screen reader.
-pub fn nama_hapus(label: &str) -> String {
-    format!("{HAPUS} {label}")
+pub fn delete_name(label: &str) -> String {
+    format!("{DELETE} {label}")
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
-    let terpilih = use_signal(|| 0usize);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
+    let selected = use_signal(|| 0usize);
     let label = use_signal(|| LABEL.map(String::from).to_vec());
 
-    kepala::halaman(
+    header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
-        [penyaring(terpilih), dapat_dicopot(label), mati(&t)],
+        TITLE,
+        CAPTION,
+        [filter(selected), removable(label), off(&t)],
     )
 }
 
 /// The filter row: exactly one chip on at a time.
-fn penyaring(terpilih: Signal<usize>) -> View {
-    component("penyaring-tag", move |cx| {
-        let t = kepala::mulai(cx);
-        let aktif = terpilih.get();
-        let chip = PENYARING.iter().enumerate().map(|(i, nama)| {
+fn filter(selected: Signal<usize>) -> View {
+    component("tag-filter", move |cx| {
+        let t = header::start(cx);
+        let active = selected.get();
+        let chip = FILTER.iter().enumerate().map(|(i, name)| {
             View::from(
-                tag(*nama)
-                    .key(*nama)
+                tag(*name)
+                    .key(*name)
                     .tone(BadgeTone::Accent)
-                    .selected(i == aktif)
-                    .on_select(move |_| terpilih.set(i)),
+                    .selected(i == active)
+                    .on_select(move |_| selected.set(i)),
             )
         });
 
-        kepala::spesimen(
+        header::specimen(
             &t,
             "Filters",
             [
@@ -88,36 +88,36 @@ fn penyaring(terpilih: Signal<usize>) -> View {
                         .cross(CrossAlign::Center)
                         .wrap(),
                 ),
-                kepala::catatan(&t, format!("Active: {}", PENYARING[aktif])),
+                header::notes(&t, format!("Active: {}", FILTER[active])),
             ],
         )
     })
 }
 
 /// The removable labels, plus the button that brings them back.
-fn dapat_dicopot(label: Signal<Vec<String>>) -> View {
+fn removable(label: Signal<Vec<String>>) -> View {
     component("label-tag", move |cx| {
-        let t = kepala::mulai(cx);
-        let sekarang = label.get();
+        let t = header::start(cx);
+        let now = label.get();
 
-        let chip: Vec<View> = sekarang
+        let chip: Vec<View> = now
             .iter()
-            .map(|nama| {
-                let untuk_hapus = nama.clone();
+            .map(|name| {
+                let for_delete = name.clone();
                 View::from(
-                    tag(nama.clone())
-                        .key(nama.clone())
+                    tag(name.clone())
+                        .key(name.clone())
                         .tone(BadgeTone::Warning)
-                        .remove_label(nama_hapus(nama))
+                        .remove_label(delete_name(name))
                         .on_remove(move || {
-                            label.update(|l| l.retain(|x| *x != untuk_hapus));
+                            label.update(|l| l.retain(|x| *x != for_delete));
                         }),
                 )
             })
             .collect();
 
-        let isi: Vec<View> = if chip.is_empty() {
-            vec![kepala::catatan(&t, "Every label has been taken off.")]
+        let content: Vec<View> = if chip.is_empty() {
+            vec![header::notes(&t, "Every label has been taken off.")]
         } else {
             vec![View::from(
                 row(chip)
@@ -127,27 +127,24 @@ fn dapat_dicopot(label: Signal<Vec<String>>) -> View {
             )]
         };
 
-        let mut anak = isi;
-        anak.push(View::from(
+        let mut child = content;
+        child.push(View::from(
             button_variant("Bring them all back", ButtonVariant::Secondary)
                 .on_press(move || label.set(LABEL.map(String::from).to_vec())),
         ));
 
-        kepala::spesimen(&t, "Removable", anak)
+        header::specimen(&t, "Removable", child)
     })
 }
 
 /// The chip that cannot be used — still announced, dimmed rather than hidden.
-fn mati(t: &Theme) -> View {
-    kepala::spesimen(
+fn off(t: &Theme) -> View {
+    header::specimen(
         t,
         "Unavailable",
         [View::from(
             row([View::from(
-                tag(TERKUNCI)
-                    .disabled(true)
-                    .selected(true)
-                    .on_select(|_| {}),
+                tag(LOCKED).disabled(true).selected(true).on_select(|_| {}),
             )])
             .main(MainAlign::Start)
             .cross(CrossAlign::Center),
@@ -169,23 +166,22 @@ mod tests {
     const VIEWPORT: Size = Size::new(880.0, 720.0);
 
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
@@ -193,89 +189,89 @@ mod tests {
     }
 
     #[test]
-    fn nama_silang_menyebut_apa_yang_dihapus() {
-        assert_eq!(nama_hapus("Urgent"), "Delete Urgent");
+    fn the_cross_name_says_what_is_deleted() {
+        assert_eq!(delete_name("Urgent"), "Delete Urgent");
     }
 
     #[test]
-    fn chip_adalah_tombol_bertoggle_dengan_target_sentuh_yang_cukup() {
+    fn a_chip_is_a_toggle_button_with_a_large_enough_touch_target() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
-        let e = pohon
-            .find_label(PENYARING[0])
-            .unwrap_or_else(|| panic!("{}", pohon.dump()));
+        let tree = ui.access_tree();
+        let e = tree
+            .find_label(FILTER[0])
+            .unwrap_or_else(|| panic!("{}", tree.dump()));
         assert_eq!(e.node.role, AccessRole::Button);
         assert_eq!(
             e.node.toggled,
             Some(AccessToggled::On),
-            "yang aktif menyala"
+            "the active one is on"
         );
         assert!(e.node.actions.contains(AccessActions::FOCUS));
         assert!(
             e.bounds.size.height >= silka_widgets::MIN_HIT_TARGET,
-            "target sentuh chip cuma {:?}",
+            "the touch target of the chip is only {:?}",
             e.bounds.size
         );
 
         // The disabled one is still announced — dimmed, not hidden (§3.8).
-        let terkunci = pohon.find_label(TERKUNCI).expect("tetap dibacakan");
-        assert!(terkunci.node.disabled);
-        assert!(!terkunci.node.actions.contains(AccessActions::CLICK));
+        let locked = tree.find_label(LOCKED).expect("is still announced");
+        assert!(locked.node.disabled);
+        assert!(!locked.node.actions.contains(AccessActions::CLICK));
     }
 
     #[test]
-    fn memilih_chip_lain_memindahkan_keadaan_menyala() {
+    fn choosing_another_chip_moves_the_on_state() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
 
-        let p = kotak(&ui, PENYARING[2]).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, FILTER[2]).center();
+        click(&mut ui, p);
         ui.frame();
 
-        let pohon = ui.access_tree();
+        let tree = ui.access_tree();
         assert_eq!(
-            pohon.find_label(PENYARING[2]).unwrap().node.toggled,
+            tree.find_label(FILTER[2]).unwrap().node.toggled,
             Some(AccessToggled::On)
         );
         assert_eq!(
-            pohon.find_label(PENYARING[0]).unwrap().node.toggled,
+            tree.find_label(FILTER[0]).unwrap().node.toggled,
             Some(AccessToggled::Off),
-            "penyaring adalah pilihan tunggal"
+            "the filter is a single choice"
         );
     }
 
     #[test]
-    fn silang_benar_benar_mencopot_labelnya() {
+    fn the_cross_really_removes_its_tag() {
         let mut ui = ui(Theme::tailwind(Appearance::Dark));
         ui.frame();
 
-        let p = kotak(&ui, &nama_hapus(LABEL[1])).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, &delete_name(LABEL[1])).center();
+        click(&mut ui, p);
         ui.frame();
 
-        let pohon = ui.access_tree();
+        let tree = ui.access_tree();
         assert!(
-            pohon.find_label(LABEL[1]).is_none(),
-            "label tidak jadi dicopot:\n{}",
-            pohon.dump()
+            tree.find_label(LABEL[1]).is_none(),
+            "the tag was not removed:\n{}",
+            tree.dump()
         );
         assert!(
-            pohon.find_label(LABEL[0]).is_some(),
-            "tetangganya ikut hilang"
+            tree.find_label(LABEL[0]).is_some(),
+            "its neighbour disappeared too"
         );
     }
 
     #[test]
-    fn halaman_terbangun_di_kedua_preset() {
+    fn the_page_builds_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let mut ui = ui(t);
                 ui.frame();
                 assert_eq!(ui.scene().clear_color(), t.color.background);
-                assert!(!ui.scene().is_empty(), "{preset:?}/{appearance:?}: kosong");
+                assert!(!ui.scene().is_empty(), "{preset:?}/{appearance:?}: empty");
             }
         }
     }

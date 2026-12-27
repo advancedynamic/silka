@@ -163,7 +163,7 @@ pub fn key_from_winit(key: &WinitKey) -> KeyCode {
             WinitNamed::ArrowRight => KeyCode::Named(NamedKey::ArrowRight),
             WinitNamed::ArrowUp => KeyCode::Named(NamedKey::ArrowUp),
             WinitNamed::ArrowDown => KeyCode::Named(NamedKey::ArrowDown),
-            lain => match fungsi_ke_nomor(*lain) {
+            other => match function_key_number(*other) {
                 Some(n) => KeyCode::Named(NamedKey::Function(n)),
                 None => KeyCode::Unidentified,
             },
@@ -178,7 +178,7 @@ pub fn key_from_winit(key: &WinitKey) -> KeyCode {
     }
 }
 
-fn fungsi_ke_nomor(named: WinitNamed) -> Option<u8> {
+fn function_key_number(named: WinitNamed) -> Option<u8> {
     Some(match named {
         WinitNamed::F1 => 1,
         WinitNamed::F2 => 2,
@@ -273,15 +273,15 @@ pub fn scroll_delta_from_winit(delta: MouseScrollDelta, scale_factor: f64) -> Sc
 ///     ScrollPhase::MomentumEnded,
 /// );
 /// ```
-pub fn scroll_phase_from_winit(phase: TouchPhase, roda: bool, setelah_ended: bool) -> ScrollPhase {
-    if roda {
+pub fn scroll_phase_from_winit(phase: TouchPhase, wheel: bool, after_ended: bool) -> ScrollPhase {
+    if wheel {
         return ScrollPhase::Wheel;
     }
     match phase {
         TouchPhase::Started => ScrollPhase::Began,
-        TouchPhase::Moved if setelah_ended => ScrollPhase::Momentum,
+        TouchPhase::Moved if after_ended => ScrollPhase::Momentum,
         TouchPhase::Moved => ScrollPhase::Changed,
-        TouchPhase::Ended if setelah_ended => ScrollPhase::MomentumEnded,
+        TouchPhase::Ended if after_ended => ScrollPhase::MomentumEnded,
         TouchPhase::Ended => ScrollPhase::Ended,
         TouchPhase::Cancelled => ScrollPhase::MomentumEnded,
     }
@@ -519,12 +519,12 @@ impl WinitInput {
     /// `WindowEvent::MouseWheel`.
     pub fn mouse_wheel(&mut self, delta: MouseScrollDelta, phase: TouchPhase) -> Option<Event> {
         let position = self.position?;
-        let roda = matches!(delta, MouseScrollDelta::LineDelta(..));
-        let scroll_phase = scroll_phase_from_winit(phase, roda, self.momentum);
+        let wheel = matches!(delta, MouseScrollDelta::LineDelta(..));
+        let scroll_phase = scroll_phase_from_winit(phase, wheel, self.momentum);
         // Once the finger is lifted, the next movement is OS inertia.
         self.momentum = match phase {
             TouchPhase::Started => false,
-            TouchPhase::Ended => !roda && !self.momentum,
+            TouchPhase::Ended => !wheel && !self.momentum,
             TouchPhase::Cancelled => false,
             TouchPhase::Moved => self.momentum,
         };
@@ -619,7 +619,7 @@ mod tests {
     }
 
     #[test]
-    fn modifier_dipetakan_lengkap() {
+    fn modifiers_are_fully_mapped() {
         let m = modifiers_from_winit(ModifiersState::SHIFT | ModifiersState::SUPER);
         assert!(m.contains(Modifiers::SHIFT));
         assert!(m.contains(Modifiers::META));
@@ -628,7 +628,7 @@ mod tests {
     }
 
     #[test]
-    fn tombol_mouse_dipetakan() {
+    fn mouse_buttons_are_mapped() {
         assert_eq!(button_from_winit(MouseButton::Left), PointerButton::Primary);
         assert_eq!(
             button_from_winit(MouseButton::Right),
@@ -641,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn tombol_bernama_dipetakan() {
+    fn named_keys_are_mapped() {
         assert_eq!(
             key_from_winit(&WinitKey::Named(WinitNamed::Tab)),
             KeyCode::Named(NamedKey::Tab)
@@ -659,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn karakter_dan_spasi() {
+    fn characters_and_space() {
         assert_eq!(
             key_from_winit(&WinitKey::Character("a".into())),
             KeyCode::Character('a')
@@ -677,17 +677,17 @@ mod tests {
     }
 
     #[test]
-    fn posisi_dibagi_scale_factor() {
+    fn position_is_divided_by_the_scale_factor() {
         let mut i = input();
         let Event::Pointer(e) = i.cursor_moved(PhysicalPosition::new(200.0, 100.0)) else {
-            panic!("harus event penunjuk");
+            panic!("must be a pointer event");
         };
         assert_eq!(
             e.position,
             Point::new(100.0, 50.0),
-            "poin logis, bukan piksel"
+            "logical points, not pixels"
         );
-        assert_eq!(e.phase, PointerPhase::Enter, "sentuhan pertama = masuk");
+        assert_eq!(e.phase, PointerPhase::Enter, "the first touch = enter");
 
         let Event::Pointer(e) = i.cursor_moved(PhysicalPosition::new(220.0, 100.0)) else {
             panic!()
@@ -696,12 +696,12 @@ mod tests {
     }
 
     #[test]
-    fn tombol_tanpa_posisi_diabaikan() {
+    fn a_button_without_a_position_is_ignored() {
         let mut i = input();
         assert!(
             i.mouse_input(ElementState::Pressed, MouseButton::Left)
                 .is_none(),
-            "klik sebelum kursor pernah terlihat akan mendarat di tempat yang salah"
+            "a click before the cursor was ever seen would land in the wrong place"
         );
         i.cursor_moved(PhysicalPosition::new(20.0, 20.0));
         assert!(i
@@ -710,43 +710,44 @@ mod tests {
     }
 
     #[test]
-    fn tombol_yang_ditahan_terlacak() {
+    fn a_held_button_is_tracked() {
         let mut i = input();
         i.cursor_moved(PhysicalPosition::new(20.0, 20.0));
-        let Some(Event::Pointer(tekan)) = i.mouse_input(ElementState::Pressed, MouseButton::Left)
+        let Some(Event::Pointer(press)) = i.mouse_input(ElementState::Pressed, MouseButton::Left)
         else {
             panic!()
         };
-        assert_eq!(tekan.phase, PointerPhase::Down);
-        assert_eq!(tekan.button, Some(PointerButton::Primary));
-        assert!(tekan.buttons.contains(PointerButton::Primary));
+        assert_eq!(press.phase, PointerPhase::Down);
+        assert_eq!(press.button, Some(PointerButton::Primary));
+        assert!(press.buttons.contains(PointerButton::Primary));
 
-        let Some(Event::Pointer(lepas)) = i.mouse_input(ElementState::Released, MouseButton::Left)
+        let Some(Event::Pointer(release)) =
+            i.mouse_input(ElementState::Released, MouseButton::Left)
         else {
             panic!()
         };
-        assert_eq!(lepas.phase, PointerPhase::Up);
-        assert!(lepas.buttons.is_empty());
+        assert_eq!(release.phase, PointerPhase::Up);
+        assert!(release.buttons.is_empty());
     }
 
     #[test]
-    fn kehilangan_fokus_membatalkan_bukan_melepas() {
+    fn losing_focus_cancels_instead_of_releasing() {
         let mut i = input();
         i.cursor_moved(PhysicalPosition::new(20.0, 20.0));
         assert!(
             i.cancel().is_none(),
-            "tanpa tombol ditahan tidak ada apa-apa"
+            "without a held button nothing happens"
         );
         i.mouse_input(ElementState::Pressed, MouseButton::Left);
         let Some(Event::Pointer(e)) = i.cancel() else {
-            panic!("tombol yang ditahan harus dibatalkan")
+            panic!("the held button must be cancelled")
         };
         assert_eq!(e.phase, PointerPhase::Cancel);
-        assert!(i.cancel().is_none(), "sekali saja");
+        assert!(i.cancel().is_none(), "only once");
     }
 
     #[test]
-    fn keluar_window_melepas_posisi() {
+    fn leaving_the_window_clears_the_position() {
         let mut i = input();
         assert!(i.cursor_left().is_none());
         i.cursor_moved(PhysicalPosition::new(20.0, 20.0));
@@ -758,17 +759,17 @@ mod tests {
     }
 
     #[test]
-    fn roda_dan_trackpad_dibedakan() {
+    fn wheel_and_trackpad_are_told_apart() {
         let mut i = input();
         i.cursor_moved(PhysicalPosition::new(20.0, 20.0));
 
-        let Some(Event::Scroll(roda)) =
+        let Some(Event::Scroll(wheel)) =
             i.mouse_wheel(MouseScrollDelta::LineDelta(0.0, -3.0), TouchPhase::Moved)
         else {
             panic!()
         };
-        assert_eq!(roda.delta, ScrollDelta::Lines { x: 0.0, y: -3.0 });
-        assert_eq!(roda.phase, ScrollPhase::Wheel);
+        assert_eq!(wheel.delta, ScrollDelta::Lines { x: 0.0, y: -3.0 });
+        assert_eq!(wheel.phase, ScrollPhase::Wheel);
 
         let Some(Event::Scroll(trackpad)) = i.mouse_wheel(
             MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -20.0)),
@@ -782,46 +783,46 @@ mod tests {
     }
 
     #[test]
-    fn momentum_os_ditandai_setelah_gesture_selesai() {
+    fn os_momentum_is_flagged_after_the_gesture_ends() {
         let mut i = input();
         i.cursor_moved(PhysicalPosition::new(20.0, 20.0));
         let pixel = MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -10.0));
 
-        let fase = |e: Option<Event>| match e {
+        let phase = |e: Option<Event>| match e {
             Some(Event::Scroll(s)) => s.phase,
-            _ => panic!("harus guliran"),
+            _ => panic!("must be a scroll"),
         };
         assert_eq!(
-            fase(i.mouse_wheel(pixel, TouchPhase::Started)),
+            phase(i.mouse_wheel(pixel, TouchPhase::Started)),
             ScrollPhase::Began
         );
         assert_eq!(
-            fase(i.mouse_wheel(pixel, TouchPhase::Moved)),
+            phase(i.mouse_wheel(pixel, TouchPhase::Moved)),
             ScrollPhase::Changed
         );
         assert_eq!(
-            fase(i.mouse_wheel(pixel, TouchPhase::Ended)),
+            phase(i.mouse_wheel(pixel, TouchPhase::Ended)),
             ScrollPhase::Ended
         );
         // The finger is already lifted: the rest is OS-owned inertia — our
         // scroll physics must not simulate it again.
         assert_eq!(
-            fase(i.mouse_wheel(pixel, TouchPhase::Moved)),
+            phase(i.mouse_wheel(pixel, TouchPhase::Moved)),
             ScrollPhase::Momentum
         );
         assert_eq!(
-            fase(i.mouse_wheel(pixel, TouchPhase::Ended)),
+            phase(i.mouse_wheel(pixel, TouchPhase::Ended)),
             ScrollPhase::MomentumEnded
         );
         // The next gesture starts clean.
         assert_eq!(
-            fase(i.mouse_wheel(pixel, TouchPhase::Started)),
+            phase(i.mouse_wheel(pixel, TouchPhase::Started)),
             ScrollPhase::Began
         );
     }
 
     #[test]
-    fn ime_dipetakan_satu_lawan_satu() {
+    fn ime_maps_one_to_one() {
         assert_eq!(ime_from_winit(Ime::Enabled), ImeEvent::Enabled);
         assert_eq!(
             ime_from_winit(Ime::Preedit("にほ".into(), Some((0, 6)))),
@@ -838,7 +839,7 @@ mod tests {
     }
 
     #[test]
-    fn modifier_menempel_ke_event_berikutnya() {
+    fn modifiers_attach_to_the_next_event() {
         let mut i = input();
         i.modifiers_changed(winit::event::Modifiers::from(ModifiersState::SHIFT));
         i.cursor_moved(PhysicalPosition::new(20.0, 20.0));
@@ -857,14 +858,14 @@ mod tests {
     }
 
     #[test]
-    fn area_ime_tidak_pernah_berukuran_nol() {
+    fn the_ime_area_never_has_zero_size() {
         let (pos, size) = ime_area_to_winit(Rect::new(10.0, 20.0, 0.0, 0.0));
         assert_eq!((pos.x, pos.y), (10.0, 20.0));
         assert!(size.width >= 1.0 && size.height >= 1.0);
     }
 
     #[test]
-    fn kursor_dipetakan_ke_winit() {
+    fn cursors_are_mapped_to_winit() {
         assert_eq!(
             cursor_to_winit(CursorIcon::Text),
             winit::window::CursorIcon::Text

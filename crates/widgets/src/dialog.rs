@@ -7,15 +7,15 @@
 //! use silka_widgets::{dialog_in, overlay_layer, Fonts};
 //!
 //! # let rt = Runtime::new();
-//! # let terbuka = rt.signal(true);
+//! # let is_open = rt.signal(true);
 //! # let f = Fonts::bundled_only();
 //! # let t = Theme::cupertino(Appearance::Dark);
 //! overlay_layer(fixed(800.0, 600.0).background(t.color.background)).overlay(
 //!     dialog_in(&f, &t, "Save changes?")
 //!         .message("Unsaved changes will be lost.")
-//!         .open(terbuka.get())
-//!         .cancel("Cancel", move || terbuka.set(false))
-//!         .confirm("Save", move || terbuka.set(false)),
+//!         .open(is_open.get())
+//!         .cancel("Cancel", move || is_open.set(false))
+//!         .confirm("Save", move || is_open.set(false)),
 //! );
 //! ```
 //!
@@ -180,7 +180,7 @@ impl ButtonOrder {
     pub fn resolved(self) -> Self {
         match self {
             ButtonOrder::Platform => ButtonOrder::PLATFORM,
-            lain => lain,
+            other => other,
         }
     }
 
@@ -194,12 +194,12 @@ impl ButtonOrder {
     /// ```
     /// use silka_widgets::dialog::{action, ButtonOrder};
     ///
-    /// let urut = ButtonOrder::ConfirmLast.arrange(vec![
+    /// let sort = ButtonOrder::ConfirmLast.arrange(vec![
     ///     action("Save").confirm(),
     ///     action("Cancel").cancel(),
     /// ]);
-    /// let nama: Vec<&str> = urut.iter().map(|a| a.label()).collect();
-    /// assert_eq!(nama, ["Cancel", "Save"]);
+    /// let name: Vec<&str> = sort.iter().map(|a| a.label()).collect();
+    /// assert_eq!(name, ["Cancel", "Save"]);
     /// ```
     pub fn arrange(self, actions: Vec<DialogAction>) -> Vec<DialogAction> {
         // One rule, not two: split into three role groups, then concatenate
@@ -208,29 +208,29 @@ impl ButtonOrder {
         // stays its reading order on both platforms. (Reversing the whole
         // vector would also swap two "other" buttons that should stay
         // side by side in the order they were written.)
-        let mut lainnya: Vec<DialogAction> = Vec::new();
-        let mut batal: Vec<DialogAction> = Vec::new();
-        let mut utama: Vec<DialogAction> = Vec::new();
+        let mut others: Vec<DialogAction> = Vec::new();
+        let mut cancel: Vec<DialogAction> = Vec::new();
+        let mut main_axis: Vec<DialogAction> = Vec::new();
         for a in actions {
             match a.kind {
-                ActionKind::Plain => lainnya.push(a),
-                ActionKind::Cancel => batal.push(a),
-                ActionKind::Confirm | ActionKind::Destructive => utama.push(a),
+                ActionKind::Plain => others.push(a),
+                ActionKind::Cancel => cancel.push(a),
+                ActionKind::Confirm | ActionKind::Destructive => main_axis.push(a),
             }
         }
 
         let mut out: Vec<DialogAction> =
-            Vec::with_capacity(lainnya.len() + batal.len() + utama.len());
+            Vec::with_capacity(others.len() + cancel.len() + main_axis.len());
         if self.resolved() == ButtonOrder::ConfirmFirst {
             // Windows: `[Default] [Cancel] [other…]`.
-            out.append(&mut utama);
-            out.append(&mut batal);
-            out.append(&mut lainnya);
+            out.append(&mut main_axis);
+            out.append(&mut cancel);
+            out.append(&mut others);
         } else {
             // macOS/GNOME: `[other…] [Cancel] [Default]`.
-            out.append(&mut lainnya);
-            out.append(&mut batal);
-            out.append(&mut utama);
+            out.append(&mut others);
+            out.append(&mut cancel);
+            out.append(&mut main_axis);
         }
         out
     }
@@ -432,10 +432,10 @@ impl RenderNode for DialogPanel {
         if ctx.child_count() == 0 {
             return constraints.smallest();
         }
-        let anak = ctx.child(0);
-        let ukuran = ctx.layout_child(anak, constraints);
-        ctx.place_child(anak, Point::ZERO);
-        constraints.constrain(ukuran)
+        let child = ctx.child(0);
+        let size = ctx.layout_child(child, constraints);
+        ctx.place_child(child, Point::ZERO);
+        constraints.constrain(size)
     }
 
     fn access(&self, node: &mut AccessNode) {
@@ -537,7 +537,7 @@ impl ViewNode for DialogPanelProps {
 /// }
 /// ```
 pub fn activate_default(tree: &mut RenderTree) -> bool {
-    let Some(panel) = panel_teratas(tree) else {
+    let Some(panel) = topmost_panel(tree) else {
         return false;
     };
     tree.node_mut_ref::<DialogPanel>(panel)
@@ -545,7 +545,7 @@ pub fn activate_default(tree: &mut RenderTree) -> bool {
 }
 
 /// The dialog panel belonging to the topmost open overlay.
-fn panel_teratas(tree: &RenderTree) -> Option<NodeId> {
+fn topmost_panel(tree: &RenderTree) -> Option<NodeId> {
     crate::overlay::entries(tree)
         .into_iter()
         .rev()
@@ -553,16 +553,16 @@ fn panel_teratas(tree: &RenderTree) -> Option<NodeId> {
             tree.node_ref::<OverlayEntry>(*id)
                 .is_some_and(|o| o.open && o.is_visible())
         })
-        .find_map(|id| cari_panel(tree, id))
+        .find_map(|id| find_panel(tree, id))
 }
 
-fn cari_panel(tree: &RenderTree, akar: NodeId) -> Option<NodeId> {
-    if tree.node_ref::<DialogPanel>(akar).is_some() {
-        return Some(akar);
+fn find_panel(tree: &RenderTree, root: NodeId) -> Option<NodeId> {
+    if tree.node_ref::<DialogPanel>(root).is_some() {
+        return Some(root);
     }
-    tree.children(akar)
+    tree.children(root)
         .iter()
-        .find_map(|anak| cari_panel(tree, *anak))
+        .find_map(|child| find_panel(tree, *child))
 }
 
 // ---------------------------------------------------------------------------
@@ -846,15 +846,15 @@ impl DialogBuilder {
     /// The panel: title, message, extra content, then the button row.
     fn panel(&mut self) -> View {
         let t = &self.theme;
-        let mut isi: Vec<View> = vec![self.header()];
-        if let Some(konten) = self.content.take() {
-            isi.push(konten);
+        let mut content: Vec<View> = vec![self.header()];
+        if let Some(body) = self.content.take() {
+            content.push(body);
         }
         if !self.actions.is_empty() {
-            isi.push(self.tombol());
+            content.push(self.button());
         }
 
-        let kartu = column(isi)
+        let card = column(content)
             .spacing(t.space(5.0))
             .cross(CrossAlign::Stretch)
             .padding(Insets::all(t.space(5.0)))
@@ -869,25 +869,25 @@ impl DialogBuilder {
         // The width is clamped to the available space by
         // `BoxConstraints::enforce`, so a window narrower than the dialog
         // still lays out correctly.
-        let kotak = constrained(
+        let bounds = constrained(
             BoxConstraints::new(self.width, self.width, 0.0, f32::INFINITY),
-            kartu,
+            card,
         );
 
         Builder::new(DialogPanelProps {
             open: self.open,
             default_action: self.default_action(),
         })
-        .child(kotak)
+        .child(bounds)
         .into()
     }
 
     /// Title + message.
     fn header(&self) -> View {
         let t = &self.theme;
-        let mut baris: Vec<View> = Vec::with_capacity(2);
-        baris.push(
-            gaya(text_in(&self.fonts, &self.title), t.typography.headline)
+        let mut row: Vec<View> = Vec::with_capacity(2);
+        row.push(
+            style(text_in(&self.fonts, &self.title), t.typography.headline)
                 .weight(FontWeight::SEMIBOLD)
                 .color(t.color.label)
                 // The title is announced once, from the dialog node — not
@@ -895,23 +895,23 @@ impl DialogBuilder {
                 .role(AccessRole::Container)
                 .into(),
         );
-        if let Some(pesan) = &self.message {
-            baris.push(
-                gaya(text_in(&self.fonts, pesan), t.typography.body)
+        if let Some(message) = &self.message {
+            row.push(
+                style(text_in(&self.fonts, message), t.typography.body)
                     .color(t.color.secondary_label)
                     .into(),
             );
         }
-        column(baris)
+        column(row)
             .spacing(t.space(2.0))
             .cross(CrossAlign::Stretch)
             .into()
     }
 
     /// The button row in the platform's visual order.
-    fn tombol(&self) -> View {
+    fn button(&self) -> View {
         let t = &self.theme;
-        let tombol: Vec<View> = self
+        let button: Vec<View> = self
             .arranged()
             .into_iter()
             .map(|a| {
@@ -923,7 +923,7 @@ impl DialogBuilder {
                 b.into()
             })
             .collect();
-        row(tombol)
+        row(button)
             // Dialog buttons align to the end of the row on all three
             // operating systems; only their order differs (`ButtonOrder`). In
             // RTL the row mirrors itself.
@@ -936,8 +936,8 @@ impl DialogBuilder {
 }
 
 /// Apply a typography token to a piece of text.
-fn gaya(teks: Text, style: TypeStyle) -> Text {
-    teks.size(style.size)
+fn style(text: Text, style: TypeStyle) -> Text {
+    text.size(style.size)
         .line_height(style.line_height)
         .tracking(style.tracking)
         .weight(FontWeight(style.weight))

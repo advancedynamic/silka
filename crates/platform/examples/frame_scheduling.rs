@@ -25,14 +25,14 @@ use silka_paint::Scene;
 use silka_platform::{window, PlatformError};
 
 /// How long the pulse runs before the window goes completely still again.
-const DURASI_ANIMASI: Duration = Duration::from_secs(3);
+const ANIMATION_DURATION: Duration = Duration::from_secs(3);
 
 fn main() -> Result<(), PlatformError> {
     window("silka — frame scheduling")
         .size(720.0, 480.0)
         .on_frame(|frame| {
             let t = frame.elapsed();
-            if t >= DURASI_ANIMASI {
+            if t >= ANIMATION_DURATION {
                 // No further frame requested → the window goes to sleep.
                 return Scene::new(frame.theme().color.background);
             }
@@ -41,13 +41,13 @@ fn main() -> Result<(), PlatformError> {
             // caller will be a spring that has not reached its target (§3.5).
             frame.request_animation_frame();
 
-            let fase = (t.as_secs_f32() * 2.0).sin() * 0.5 + 0.5;
+            let phase = (t.as_secs_f32() * 2.0).sin() * 0.5 + 0.5;
             Scene::new(
                 frame
                     .theme()
                     .color
                     .background
-                    .lerp(frame.theme().color.accent, fase * 0.35),
+                    .lerp(frame.theme().color.accent, phase * 0.35),
             )
         })
         // Summarise every 30 frames so even a short pulse is visible.

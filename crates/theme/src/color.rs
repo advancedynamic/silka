@@ -330,30 +330,30 @@ mod tests {
     use crate::{Appearance, Preset, Theme};
 
     #[test]
-    fn nama_token_unik_dan_tidak_kosong() {
-        let mut nama: Vec<&str> = ColorToken::ALL.iter().map(|t| t.name()).collect();
-        assert_eq!(nama.len(), ColorToken::ALL.len());
-        nama.sort_unstable();
-        let sebelum = nama.len();
-        nama.dedup();
-        assert_eq!(nama.len(), sebelum, "ada nama token kembar");
-        assert!(nama.iter().all(|n| !n.is_empty()));
+    fn token_names_are_unique_and_not_empty() {
+        let mut name: Vec<&str> = ColorToken::ALL.iter().map(|t| t.name()).collect();
+        assert_eq!(name.len(), ColorToken::ALL.len());
+        name.sort_unstable();
+        let before = name.len();
+        name.dedup();
+        assert_eq!(name.len(), before, "there are duplicate token names");
+        assert!(name.iter().all(|n| !n.is_empty()));
     }
 
     #[test]
-    fn get_dan_set_konsisten_untuk_setiap_token() {
+    fn get_and_set_agree_for_every_token() {
         let mut c = Theme::default().color;
         for token in ColorToken::ALL {
-            let baru = Color::hex(0x123456);
-            c.set(token, baru);
-            assert_eq!(c.get(token), baru, "{}", token.name());
+            let new = Color::hex(0x123456);
+            c.set(token, new);
+            assert_eq!(c.get(token), new, "{}", token.name());
         }
     }
 
     #[test]
-    fn set_hanya_menyentuh_satu_token() {
-        let asal = Theme::default().color;
-        let mut c = asal;
+    fn set_touches_only_one_token() {
+        let origin = Theme::default().color;
+        let mut c = origin;
         c.set(ColorToken::Accent, Color::hex(0xFF00FF));
         for token in ColorToken::ALL {
             if token == ColorToken::Accent {
@@ -361,26 +361,26 @@ mod tests {
             }
             assert_eq!(
                 c.get(token),
-                asal.get(token),
-                "{} ikut berubah",
+                origin.get(token),
+                "{} changed too",
                 token.name()
             );
         }
     }
 
     #[test]
-    fn map_menyentuh_semua_token() {
-        let asal = Theme::default().color;
-        let semua_hitam = asal.map(|_, _| Color::BLACK);
+    fn map_touches_every_token() {
+        let origin = Theme::default().color;
+        let all_black = origin.map(|_, _| Color::BLACK);
         for token in ColorToken::ALL {
-            assert_eq!(semua_hitam.get(token), Color::BLACK, "{}", token.name());
+            assert_eq!(all_black.get(token), Color::BLACK, "{}", token.name());
         }
         // The identity stays the identity.
-        assert_eq!(asal.map(|_, c| c), asal);
+        assert_eq!(origin.map(|_, c| c), origin);
     }
 
     #[test]
-    fn tidak_ada_token_yang_lupa_diisi_preset() {
+    fn no_token_is_left_unfilled_by_a_preset() {
         // "Forgot to fill it in" usually shows up as a fully transparent color
         // or as debug magenta. Every token must be a real color (except the
         // scrim, which is semi-transparent by definition).
@@ -391,7 +391,7 @@ mod tests {
                     let c = t.color.get(token);
                     assert!(
                         c.a > 0.0,
-                        "{preset:?}/{appearance:?}: {} transparan penuh",
+                        "{preset:?}/{appearance:?}: {} is fully transparent",
                         token.name()
                     );
                 }

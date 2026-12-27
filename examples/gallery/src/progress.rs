@@ -21,106 +21,106 @@ use silka_core::view::{column, row, View};
 use silka_theme::Theme;
 use silka_widgets::{button, button_variant, progress_bar, progress_circle, ButtonVariant};
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Progress";
+pub const TITLE: &str = "Progress";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "Two shapes of the same sentence: \"this is going \
+pub const CAPTION: &str = "Two shapes of the same sentence: \"this is going \
     to take a while\". The one that knows its fraction says so; the one that \
     does not know does not pretend to — and both are one node, so switching \
     between them loses none of what is already animating.";
 
 /// The a11y name of the determinate bar.
-pub const NAMA_BAR: &str = "Importing invoices";
+pub const PROGRESS_BAR_NAME: &str = "Importing invoices";
 /// The a11y name of the determinate ring.
-pub const NAMA_LINGKARAN: &str = "Uploading attachments";
+pub const CIRCLE_NAME: &str = "Uploading attachments";
 /// The a11y name of the indicator that flips between the two states.
-pub const NAMA_TUKAR: &str = "Connecting to the server";
+pub const SWAP_NAME: &str = "Connecting to the server";
 /// The button that adds a quarter to the progress.
-pub const TOMBOL_MAJU: &str = "+25%";
+pub const ADVANCE_BUTTON: &str = "+25%";
 /// The button that puts everything back to zero.
-pub const TOMBOL_ULANG: &str = "Retry";
+pub const REPEAT_BUTTON: &str = "Retry";
 /// The button that turns the unknown fraction into a known one.
-pub const TOMBOL_SAMBUNG: &str = "Connect";
+pub const CONNECT_BUTTON: &str = "Connect";
 
-/// How much one press of [`TOMBOL_MAJU`] adds.
-pub const LANGKAH: f32 = 0.25;
+/// How much one press of [`ADVANCE_BUTTON`] adds.
+pub const STEP: f32 = 0.25;
 
 /// The next value after a press: clamped, and wrapping back to zero once full.
 ///
 /// A pure function, and the only rule this page owns — which is why it is
 /// tested directly rather than through a window.
-pub fn maju(sekarang: f32) -> f32 {
-    let berikut = sekarang + LANGKAH;
-    if berikut > 1.0 + f32::EPSILON {
+pub fn forward(now: f32) -> f32 {
+    let following = now + STEP;
+    if following > 1.0 + f32::EPSILON {
         0.0
     } else {
-        berikut.clamp(0.0, 1.0)
+        following.clamp(0.0, 1.0)
     }
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
-    let nilai = use_signal(|| 0.35f32);
-    let tersambung = use_signal(|| false);
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
+    let value = use_signal(|| 0.35f32);
+    let joined = use_signal(|| false);
 
-    kepala::halaman(
+    header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
-        [indikator(nilai, tersambung), kendali(&t, nilai, tersambung)],
+        TITLE,
+        CAPTION,
+        [indicator(value, joined), control_panel(&t, value, joined)],
     )
 }
 
 /// The three indicators, in their own component: pressing a button rebuilds
 /// this and nothing else (§2.5).
-fn indikator(nilai: Signal<f32>, tersambung: Signal<bool>) -> View {
-    component("indikator-progress", move |cx| {
-        let t = kepala::mulai(cx);
-        let v = nilai.get();
+fn indicator(value: Signal<f32>, joined: Signal<bool>) -> View {
+    component("progress-indicator", move |cx| {
+        let t = header::start(cx);
+        let v = value.get();
 
-        let bar = progress_bar(v).label(NAMA_BAR);
-        let ring = progress_circle(v).label(NAMA_LINGKARAN);
+        let bar = progress_bar(v).label(PROGRESS_BAR_NAME);
+        let ring = progress_circle(v).label(CIRCLE_NAME);
         // One node, two states: the fraction only exists once the connection
         // does.
-        let tukar = if tersambung.get() {
-            progress_circle(v).label(NAMA_TUKAR)
+        let swap = if joined.get() {
+            progress_circle(v).label(SWAP_NAME)
         } else {
-            progress_circle(0.0).indeterminate().label(NAMA_TUKAR)
+            progress_circle(0.0).indeterminate().label(SWAP_NAME)
         };
 
-        kepala::spesimen(
+        header::specimen(
             &t,
             "Bar, ring, and the one that does not know yet",
             [
                 View::from(bar),
                 View::from(
-                    row([View::from(ring), View::from(tukar)])
+                    row([View::from(ring), View::from(swap)])
                         .spacing(t.space(6.0))
                         .cross(CrossAlign::Center),
                 ),
-                kepala::catatan(&t, format!("Value: {}%", (v * 100.0).round() as i32)),
+                header::notes(&t, format!("Value: {}%", (v * 100.0).round() as i32)),
             ],
         )
     })
 }
 
 /// The buttons that drive it.
-fn kendali(t: &Theme, nilai: Signal<f32>, tersambung: Signal<bool>) -> View {
+fn control_panel(t: &Theme, value: Signal<f32>, joined: Signal<bool>) -> View {
     column([View::from(
         row([
-            View::from(button(TOMBOL_MAJU).on_press(move || nilai.update(|v| *v = maju(*v)))),
+            View::from(button(ADVANCE_BUTTON).on_press(move || value.update(|v| *v = forward(*v)))),
             View::from(
-                button_variant(TOMBOL_ULANG, ButtonVariant::Secondary)
-                    .on_press(move || nilai.set(0.0)),
+                button_variant(REPEAT_BUTTON, ButtonVariant::Secondary)
+                    .on_press(move || value.set(0.0)),
             ),
             View::from(
-                button_variant(TOMBOL_SAMBUNG, ButtonVariant::Secondary)
-                    .on_press(move || tersambung.update(|s| *s = !*s)),
+                button_variant(CONNECT_BUTTON, ButtonVariant::Secondary)
+                    .on_press(move || joined.update(|s| *s = !*s)),
             ),
         ])
         .spacing(t.space(3.0))
@@ -145,14 +145,13 @@ mod tests {
     const VIEWPORT: Size = Size::new(820.0, 720.0);
 
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
@@ -163,21 +162,21 @@ mod tests {
     /// loops for as long as it is on screen. The clock is made up because a
     /// test loop runs in microseconds and a real `dt` would leave the springs
     /// standing still (§3.5).
-    fn pompa(ui: &mut AppRuntime, n: usize) {
-        let mut jam = Instant::now();
+    fn pump(ui: &mut AppRuntime, n: usize) {
+        let mut clock = Instant::now();
         for _ in 0..n {
-            ui.animate_at(jam, silka_widgets::advance);
+            ui.animate_at(clock, silka_widgets::advance);
             ui.frame();
-            jam += Duration::from_micros(8_333);
+            clock += Duration::from_micros(8_333);
         }
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
@@ -185,67 +184,71 @@ mod tests {
     }
 
     #[test]
-    fn maju_menaikkan_lalu_kembali_ke_nol_setelah_penuh() {
-        assert_eq!(maju(0.0), 0.25);
-        assert_eq!(maju(0.75), 1.0);
+    fn advance_raises_the_value_and_returns_to_zero_once_full() {
+        assert_eq!(forward(0.0), 0.25);
+        assert_eq!(forward(0.75), 1.0);
         // Full plus a step is not 125%: it is the start of the next round.
-        assert_eq!(maju(1.0), 0.0);
+        assert_eq!(forward(1.0), 0.0);
     }
 
     #[test]
-    fn yang_tahu_pecahannya_menyebutkannya_dan_yang_tidak_tahu_diam() {
+    fn a_known_fraction_is_announced_and_an_unknown_one_stays_silent() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
-        for nama in [NAMA_BAR, NAMA_LINGKARAN, NAMA_TUKAR] {
-            let e = pohon
-                .find_label(nama)
-                .unwrap_or_else(|| panic!("{nama} hilang:\n{}", pohon.dump()));
-            assert_eq!(e.node.role, AccessRole::ProgressIndicator, "{nama}");
+        let tree = ui.access_tree();
+        for name in [PROGRESS_BAR_NAME, CIRCLE_NAME, SWAP_NAME] {
+            let e = tree
+                .find_label(name)
+                .unwrap_or_else(|| panic!("{name} is missing:\n{}", tree.dump()));
+            assert_eq!(e.node.role, AccessRole::ProgressIndicator, "{name}");
         }
         assert!(
-            pohon.find_label(NAMA_BAR).unwrap().node.value.is_some(),
-            "pecahan yang diketahui harus diucapkan"
+            tree.find_label(PROGRESS_BAR_NAME)
+                .unwrap()
+                .node
+                .value
+                .is_some(),
+            "a known fraction must be spoken"
         );
         assert!(
-            pohon.find_label(NAMA_TUKAR).unwrap().node.value.is_none(),
-            "pecahan yang tidak diketahui tidak boleh dikarang"
+            tree.find_label(SWAP_NAME).unwrap().node.value.is_none(),
+            "an unknown fraction must not be invented"
         );
     }
 
     #[test]
-    fn menekan_tombol_benar_benar_menggerakkan_nilainya() {
+    fn pressing_the_button_really_moves_the_value() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
 
-        let p = kotak(&ui, TOMBOL_MAJU).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, ADVANCE_BUTTON).center();
+        click(&mut ui, p);
         ui.frame();
         assert!(
             silka_widgets::progress::is_animating(ui.tree()),
-            "nilai baru harus dikejar dengan spring, bukan dilompati"
+            "a new value must be chased with a spring, not jumped to"
         );
 
         // …and it arrives.
-        pompa(&mut ui, 240);
-        let nilai = ui
+        pump(&mut ui, 240);
+        let value = ui
             .access_tree()
-            .find_label(NAMA_BAR)
+            .find_label(PROGRESS_BAR_NAME)
             .and_then(|e| e.node.value.clone())
-            .expect("bar menyebutkan nilainya");
-        assert_eq!(nilai, "60%", "0.35 + 0.25 = 0.60");
+            .expect("the bar states its value");
+        assert_eq!(value, "60%", "0.35 + 0.25 = 0.60");
     }
 
     #[test]
-    fn halaman_terbangun_dan_diam_di_kedua_preset() {
+    fn the_page_builds_and_goes_idle_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let mut ui = ui(t);
                 ui.frame();
                 assert_eq!(ui.scene().clear_color(), t.color.background);
-                assert!(!ui.scene().is_empty(), "{preset:?}/{appearance:?}: kosong");
+                assert!(!ui.scene().is_empty(), "{preset:?}/{appearance:?}: empty");
             }
         }
     }

@@ -1028,7 +1028,7 @@ mod tests {
     use crate::menu::shortcut;
 
     #[test]
-    fn kode_huruf_macos_memang_tidak_berurutan() {
+    fn macos_letter_codes_really_are_out_of_order() {
         // The single most surprising table in this file, and the reason it is
         // a table: A is 0, S is 1, D is 2.
         assert_eq!(macos_key_code(&KeyCode::Character('a')), Some(0x00));
@@ -1038,7 +1038,7 @@ mod tests {
     }
 
     #[test]
-    fn huruf_besar_dan_kecil_sama_saja() {
+    fn uppercase_and_lowercase_are_the_same() {
         // A shortcut is a key, not a character: ⌘⇧S is the S key with shift.
         assert_eq!(
             macos_key_code(&KeyCode::Character('S')),
@@ -1051,7 +1051,7 @@ mod tests {
     }
 
     #[test]
-    fn setiap_huruf_dan_angka_punya_kode_di_dua_platform() {
+    fn every_letter_and_digit_has_a_code_on_both_platforms() {
         for c in "abcdefghijklmnopqrstuvwxyz0123456789".chars() {
             let key = KeyCode::Character(c);
             assert!(macos_key_code(&key).is_some(), "macOS: {c}");
@@ -1060,7 +1060,7 @@ mod tests {
     }
 
     #[test]
-    fn tabel_macos_tidak_punya_kode_ganda() {
+    fn the_macos_table_has_no_duplicate_codes() {
         // A duplicated code means two different shortcuts registering as one.
         let mut codes: Vec<u32> = MACOS_CHARACTERS.iter().map(|(_, c)| *c).collect();
         codes.sort_unstable();
@@ -1070,7 +1070,7 @@ mod tests {
     }
 
     #[test]
-    fn tabel_oem_windows_tidak_punya_kode_ganda() {
+    fn the_windows_oem_table_has_no_duplicate_codes() {
         let mut codes: Vec<u32> = WINDOWS_OEM.iter().map(|(_, c)| *c).collect();
         codes.sort_unstable();
         let before = codes.len();
@@ -1079,7 +1079,7 @@ mod tests {
     }
 
     #[test]
-    fn tombol_fungsi_dipetakan_di_dua_platform() {
+    fn function_keys_are_mapped_on_both_platforms() {
         assert_eq!(
             macos_key_code(&KeyCode::Named(NamedKey::Function(1))),
             Some(0x7A)
@@ -1107,7 +1107,7 @@ mod tests {
     }
 
     #[test]
-    fn modifier_windows_selalu_membawa_norepeat() {
+    fn windows_modifiers_always_carry_norepeat() {
         // Without it, a held hotkey fires at the keyboard repeat rate — thirty
         // command palettes instead of one.
         let flags = windows_modifier_flags(Modifiers::NONE);
@@ -1116,7 +1116,7 @@ mod tests {
     }
 
     #[test]
-    fn modifier_carbon_dipetakan_satu_satu() {
+    fn carbon_modifiers_map_one_to_one() {
         assert_eq!(macos_modifier_mask(Modifiers::NONE), 0);
         assert_eq!(macos_modifier_mask(Modifiers::META), CMD_KEY);
         assert_eq!(
@@ -1127,7 +1127,7 @@ mod tests {
     }
 
     #[test]
-    fn hotkey_tanpa_modifier_ditolak() {
+    fn a_hotkey_without_a_modifier_is_rejected() {
         let m = hotkeys();
         assert_eq!(
             m.validate(&shortcut(Modifiers::NONE, KeyCode::Character('k'))),
@@ -1139,7 +1139,7 @@ mod tests {
     }
 
     #[test]
-    fn tombol_yang_tidak_bisa_dipetakan_ditolak() {
+    fn an_unmappable_key_is_rejected() {
         let m = hotkeys();
         assert_eq!(
             m.validate(&shortcut(Modifiers::COMMAND, KeyCode::Unidentified)),
@@ -1148,7 +1148,7 @@ mod tests {
     }
 
     #[test]
-    fn id_dimulai_dari_satu_supaya_nol_tetap_berarti_kosong() {
+    fn ids_start_at_one_so_zero_still_means_empty() {
         let mut m = hotkeys();
         let id = m.add(
             "app.open",
@@ -1159,7 +1159,7 @@ mod tests {
     }
 
     #[test]
-    fn id_tidak_dipakai_ulang_setelah_dihapus() {
+    fn ids_are_not_reused_after_removal() {
         // Reusing an id would deliver a stale OS callback to the wrong action.
         let mut m = hotkeys();
         let a = m.add("a", shortcut(Modifiers::COMMAND, KeyCode::Character('a')));
@@ -1172,7 +1172,7 @@ mod tests {
     }
 
     #[test]
-    fn konflik_terdeteksi_sebelum_os_ditanya() {
+    fn a_conflict_is_detected_before_the_os_is_asked() {
         let mut m = hotkeys();
         m.add("a", shortcut(Modifiers::COMMAND, KeyCode::Character('k')));
         let same = shortcut(Modifiers::COMMAND, KeyCode::Character('k'));
@@ -1182,35 +1182,32 @@ mod tests {
     }
 
     #[test]
-    fn set_yang_salah_ditolak_sebelum_os_ditanya() {
+    fn an_invalid_set_is_rejected_before_the_os_is_asked() {
         // Whatever the platform, an invalid set never reaches the OS — which
         // is what makes these assertions meaningful on a build with no backend
         // as well as on one with a backend.
-        let mut kosong_modifier = hotkeys();
-        kosong_modifier.add("a", shortcut(Modifiers::NONE, KeyCode::Character('k')));
+        let mut no_modifiers = hotkeys();
+        no_modifiers.add("a", shortcut(Modifiers::NONE, KeyCode::Character('k')));
         assert_eq!(
-            kosong_modifier.register().err(),
+            no_modifiers.register().err(),
             Some(HotkeyError::NoModifiers)
         );
 
-        let mut tak_terpetakan = hotkeys();
-        tak_terpetakan.add("a", shortcut(Modifiers::COMMAND, KeyCode::Unidentified));
-        assert_eq!(
-            tak_terpetakan.register().err(),
-            Some(HotkeyError::UnmappableKey)
-        );
+        let mut unmapped = hotkeys();
+        unmapped.add("a", shortcut(Modifiers::COMMAND, KeyCode::Unidentified));
+        assert_eq!(unmapped.register().err(), Some(HotkeyError::UnmappableKey));
 
-        let mut ganda = hotkeys();
-        ganda.add("a", shortcut(Modifiers::COMMAND, KeyCode::Character('k')));
-        ganda.add("b", shortcut(Modifiers::COMMAND, KeyCode::Character('k')));
+        let mut duplicate = hotkeys();
+        duplicate.add("a", shortcut(Modifiers::COMMAND, KeyCode::Character('k')));
+        duplicate.add("b", shortcut(Modifiers::COMMAND, KeyCode::Character('k')));
         assert_eq!(
-            ganda.register().err(),
+            duplicate.register().err(),
             Some(HotkeyError::Duplicate("b".into()))
         );
     }
 
     #[test]
-    fn kombinasi_kembar_dalam_satu_set_ditolak() {
+    fn duplicate_combinations_in_one_set_are_rejected() {
         // The OS identifies a hotkey by the combination itself, so the second
         // one would either be refused or reported under the first one's name.
         let mut m = hotkeys();
@@ -1231,17 +1228,17 @@ mod tests {
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     #[test]
-    fn linux_menolak_dengan_alasan() {
+    fn linux_refuses_with_a_reason() {
         let mut m = hotkeys();
         m.add("a", shortcut(Modifiers::COMMAND, KeyCode::Character('k')));
         match m.register() {
-            Err(HotkeyError::Unsupported(alasan)) => assert!(alasan.contains("Wayland")),
-            lain => panic!("harusnya Unsupported, dapat {lain:?}"),
+            Err(HotkeyError::Unsupported(reason)) => assert!(reason.contains("Wayland")),
+            other => panic!("should be Unsupported, got {other:?}"),
         }
     }
 
     #[test]
-    fn pencarian_rute_memetakan_nomor_os_ke_aksi() {
+    fn route_lookup_maps_an_os_number_to_an_action() {
         // The pure half of the callback: a number from the OS turns back into
         // the action name the application wrote.
         let routes = vec![
@@ -1256,14 +1253,14 @@ mod tests {
                 action: "app.palette".into(),
             },
         ];
-        let a = lookup(&routes, 22, HotkeyState::Pressed).expect("rute ketemu");
+        let a = lookup(&routes, 22, HotkeyState::Pressed).expect("the route is found");
         assert!(a.is("app.palette"));
         assert_eq!(a.id(), HotkeyId::from_raw(2));
         assert!(a.is_pressed());
 
-        let lepas = lookup(&routes, 11, HotkeyState::Released).expect("rute ketemu");
-        assert!(!lepas.is_pressed());
-        assert_eq!(lepas.state(), HotkeyState::Released);
+        let release = lookup(&routes, 11, HotkeyState::Released).expect("the route is found");
+        assert!(!release.is_pressed());
+        assert_eq!(release.state(), HotkeyState::Released);
 
         // An id nobody registered is silence, not a panic: the OS can deliver
         // an event for a hotkey that was given back a microsecond ago.
@@ -1271,25 +1268,25 @@ mod tests {
     }
 
     #[test]
-    fn rute_hilang_lagi_setelah_dilepas() {
+    fn a_route_disappears_again_once_released() {
         // The behaviour `HotkeyRegistration`'s Drop relies on. The raw ids are
         // unique to this test because the table is process-wide and the test
         // binary runs threads in parallel.
         let routes = vec![Route {
             raw: 0xF00D_0001,
             id: HotkeyId::from_raw(9),
-            action: "uji.rute".into(),
+            action: "test.route".into(),
         }];
         remember(&routes);
-        let a = activation_from_raw(0xF00D_0001, HotkeyState::Pressed).expect("terdaftar");
-        assert!(a.is("uji.rute"));
+        let a = activation_from_raw(0xF00D_0001, HotkeyState::Pressed).expect("registered");
+        assert!(a.is("test.route"));
 
         forget(&routes);
         assert!(activation_from_raw(0xF00D_0001, HotkeyState::Pressed).is_none());
     }
 
     #[test]
-    fn aktivasi_membaca_seperti_menu() {
+    fn activation_reads_like_a_menu() {
         let a = HotkeyActivation::new(
             HotkeyId::from_raw(4),
             "app.quick_open",
@@ -1302,7 +1299,7 @@ mod tests {
     }
 
     #[test]
-    fn manajer_kosong_mengaku_kosong() {
+    fn an_empty_manager_admits_it_is_empty() {
         let m = hotkeys();
         assert!(m.is_empty());
         assert_eq!(m.len(), 0);

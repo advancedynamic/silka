@@ -168,7 +168,7 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
-    fn membuka_jalur_membuka_setiap_leluhurnya() {
+    fn opening_a_path_opens_each_of_its_ancestors() {
         let rt = Runtime::new();
         let ex = Explorer::new(&rt, PathBuf::from("/tmp/root"));
         reveal(&ex, &PathBuf::from("/tmp/root/a/b"));
@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn lintasan_di_luar_akar_tidak_memindahkan_sidebar() {
+    fn a_path_outside_the_root_does_not_move_the_sidebar() {
         let rt = Runtime::new();
         let ex = Explorer::new(&rt, PathBuf::from("/tmp/root"));
         reveal(&ex, &PathBuf::from("/somewhere/else"));
@@ -196,7 +196,7 @@ mod tests {
     }
 
     #[test]
-    fn baris_cabang_dan_daun_punya_ikon_yang_berbeda() {
+    fn branch_and_leaf_rows_have_different_icons() {
         let branch = TreeRow {
             key: 1,
             label: "Pictures".into(),

@@ -528,48 +528,51 @@ mod tests {
     use super::*;
 
     #[test]
-    fn spacing_masuk_ke_sumbu_utama_saja() {
-        let mut kolom = ContainerStyle::flex(Axis::Vertical);
-        kolom.set_spacing(12.0);
-        assert_eq!((kolom.gap_x, kolom.gap_y), (0.0, 12.0));
+    fn spacing_goes_to_the_main_axis_only() {
+        let mut column = ContainerStyle::flex(Axis::Vertical);
+        column.set_spacing(12.0);
+        assert_eq!((column.gap_x, column.gap_y), (0.0, 12.0));
 
-        let mut baris = ContainerStyle::flex(Axis::Horizontal);
-        baris.set_spacing(12.0);
-        assert_eq!((baris.gap_x, baris.gap_y), (12.0, 0.0));
+        let mut row = ContainerStyle::flex(Axis::Horizontal);
+        row.set_spacing(12.0);
+        assert_eq!((row.gap_x, row.gap_y), (12.0, 0.0));
     }
 
     #[test]
-    fn spacing_grid_mengisi_kedua_sumbu() {
+    fn grid_spacing_fills_both_axes() {
         let mut g = ContainerStyle::grid();
         g.set_spacing(8.0);
         assert_eq!((g.gap_x, g.gap_y), (8.0, 8.0));
-        assert_eq!(g.cross, CrossAlign::Stretch, "sel grid mengisi penuh");
+        assert_eq!(g.cross, CrossAlign::Stretch, "a grid cell fills completely");
     }
 
     #[test]
-    fn item_bawaan_tidak_tumbuh_dan_tidak_menyusut() {
+    fn a_default_item_neither_grows_nor_shrinks() {
         let s = ItemStyle::DEFAULT;
         assert_eq!(s.grow, 0.0);
-        assert_eq!(s.shrink, 0.0, "rasa Flutter: anak Row tidak mengempis");
+        assert_eq!(
+            s.shrink, 0.0,
+            "the Flutter feel: a Row child does not deflate"
+        );
         assert!(s.basis.is_none());
     }
 
     #[test]
-    fn repeat_menghasilkan_track_identik() {
+    fn repeat_produces_identical_tracks() {
         let t = repeat(3, Track::fr(1.0));
         assert_eq!(t.len(), 3);
         assert!(t.iter().all(|x| *x == Track::fr(1.0)));
     }
 
     #[test]
-    fn track_fr_adalah_minmax_auto_fr() {
+    fn an_fr_track_is_minmax_auto_fr() {
         let t = Track::fr(2.0);
         assert_eq!(t.min, TrackMin::Auto);
         assert_eq!(t.max, TrackMax::Fraction(2.0));
     }
 
     #[test]
-    fn grid_span_punya_bentuk_pendek() {
+    fn grid_span_has_a_short_form() {
         assert_eq!(GridSpan::span(2).end, GridLine::Span(2));
         assert_eq!(GridSpan::line(3).start, GridLine::Line(3));
         assert_eq!(
@@ -582,13 +585,13 @@ mod tests {
     }
 
     #[test]
-    fn skala_spacing_empat_poin() {
+    fn the_spacing_scale_is_four_points() {
         assert_eq!(SPACING_UNIT, 4.0);
         assert_eq!(SPACING_UNIT * 3.0, 12.0);
     }
 
     #[test]
-    fn fallback_sepakat_dengan_unit_setiap_preset() {
+    fn the_fallback_agrees_with_the_unit_of_every_preset() {
         // The constant is only a fallback; if a preset ever moved off 4pt, a
         // view built without a theme would silently disagree with one built
         // inside `with_theme`.

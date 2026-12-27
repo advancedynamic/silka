@@ -38,10 +38,10 @@ use super::{SelectHandler, SelectIntent};
 /// commands and no rotation. The triangle is therefore built out of narrowing
 /// horizontal bars; five is already smooth enough at 8pt, and **reversing the
 /// order of their widths** is its open/close animation.
-const BILAH: usize = 5;
+const STRIP: usize = 5;
 
 /// Longest pause between typeahead keystrokes before the buffer is forgotten.
-const JEDA_KETIK: Duration = Duration::from_millis(900);
+const TYPING_PAUSE: Duration = Duration::from_millis(900);
 
 // ---------------------------------------------------------------------------
 // Style
@@ -138,12 +138,12 @@ impl SelectTriggerStyle {
     /// always sits at the **end** of the line, so under RTL it moves to the
     /// left without a single value being recomputed in the view layer.
     pub fn insets(&self, rtl: bool) -> Insets {
-        let ruang = self.gap + self.indicator;
+        let space = self.gap + self.indicator;
         let mut i = self.padding;
         if rtl {
-            i.left += ruang;
+            i.left += space;
         } else {
-            i.right += ruang;
+            i.right += space;
         }
         i
     }
@@ -181,8 +181,8 @@ pub struct SelectTrigger {
     rtl: bool,
 
     /// The typeahead buffer and when its last letter arrived.
-    ketikan: String,
-    ketikan_pada: Duration,
+    typed: String,
+    typed_at: Duration,
 }
 
 impl SelectTrigger {
@@ -210,8 +210,8 @@ impl SelectTrigger {
             pressed: false,
             focused: false,
             rtl: false,
-            ketikan: String::new(),
-            ketikan_pada: Duration::ZERO,
+            typed: String::new(),
+            typed_at: Duration::ZERO,
         }
     }
 
@@ -293,19 +293,19 @@ impl SelectTrigger {
     ///
     /// Called by [`crate::motion::advance`], one place for the whole tree.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let mut bergeser = false;
+        let mut shifted = false;
         let bg0 = self.bg.position();
         tick.advance(&mut self.bg);
-        bergeser |= self.bg.position() != bg0;
+        shifted |= self.bg.position() != bg0;
 
         let r0 = self.ring_t.position();
         tick.advance(&mut self.ring_t);
-        bergeser |= self.ring_t.position() != r0;
+        shifted |= self.ring_t.position() != r0;
 
         let o0 = self.open_t.position();
         tick.advance(&mut self.open_t);
-        bergeser |= self.open_t.position() != o0;
-        bergeser
+        shifted |= self.open_t.position() != o0;
+        shifted
     }
 
     /// Settle every motion instantly (tests, snapshots, reduced-motion).
@@ -320,7 +320,7 @@ impl SelectTrigger {
     /// The handler is **cloned out first**: it almost always writes a signal,
     /// and a signal write may trigger anything — what it may not do is run
     /// while this node is still borrowed `&mut`.
-    fn kirim(&mut self, intent: SelectIntent) {
+    fn send(&mut self, intent: SelectIntent) {
         if let Some(h) = self.on_intent.clone() {
             h.emit(intent);
         }
@@ -329,7 +329,7 @@ impl SelectTrigger {
     /// Ask for the popup, and for its anchor to be corrected by the frame pass.
     fn request_open(&mut self, bounds: Rect) {
         self.anchor_pending = true;
-        self.kirim(SelectIntent::Open(self.anchor_box(bounds)));
+        self.send(SelectIntent::Open(self.anchor_box(bounds)));
     }
 
     /// Publish the anchor in layer coordinates, once per opening.
@@ -339,7 +339,7 @@ impl SelectTrigger {
 
     /// Send the anchor the frame pass worked out.
     pub(crate) fn send_anchor(&mut self, rect: Rect) {
-        self.kirim(SelectIntent::Anchor(rect));
+        self.send(SelectIntent::Anchor(rect));
     }
 
     /// Move the highlight `delta` steps, clamped to the valid range.
@@ -347,23 +347,23 @@ impl SelectTrigger {
     /// The highlight is also kept on the node, not merely sent out: two arrow
     /// keys arriving before the next frame must produce two steps, not the
     /// same step twice.
-    fn geser_sorotan(&mut self, delta: i32) {
+    fn move_highlight(&mut self, delta: i32) {
         let n = self.options.len();
         if n == 0 {
             return;
         }
-        let baru = (self.highlight as i64 + delta as i64).clamp(0, n as i64 - 1) as usize;
-        self.sorot(baru);
+        let new = (self.highlight as i64 + delta as i64).clamp(0, n as i64 - 1) as usize;
+        self.set_highlight(new);
     }
 
-    fn sorot(&mut self, index: usize) {
+    fn set_highlight(&mut self, index: usize) {
         let n = self.options.len();
         if n == 0 {
             return;
         }
         let index = index.min(n - 1);
         self.highlight = index;
-        self.kirim(SelectIntent::Highlight(index));
+        self.send(SelectIntent::Highlight(index));
     }
 
     /// Find the option matching the letter just typed.
@@ -371,22 +371,22 @@ impl SelectTrigger {
     /// The rules match native menus: consecutive letters pile up into one
     /// prefix while the gaps stay short, and a prefix that matches nothing
     /// falls back to the last letter alone instead of just sitting there.
-    fn typeahead(&mut self, c: char, waktu: Duration) -> Option<usize> {
+    fn typeahead(&mut self, c: char, time: Duration) -> Option<usize> {
         if c.is_control() {
             return None;
         }
-        if waktu.saturating_sub(self.ketikan_pada) > JEDA_KETIK {
-            self.ketikan.clear();
+        if time.saturating_sub(self.typed_at) > TYPING_PAUSE {
+            self.typed.clear();
         }
-        self.ketikan_pada = waktu;
-        self.ketikan.extend(c.to_lowercase());
-        if let Some(i) = cari_awalan(&self.options, &self.ketikan) {
+        self.typed_at = time;
+        self.typed.extend(c.to_lowercase());
+        if let Some(i) = find_prefix(&self.options, &self.typed) {
             return Some(i);
         }
-        if self.ketikan.chars().count() > 1 {
-            self.ketikan.clear();
-            self.ketikan.extend(c.to_lowercase());
-            return cari_awalan(&self.options, &self.ketikan);
+        if self.typed.chars().count() > 1 {
+            self.typed.clear();
+            self.typed.extend(c.to_lowercase());
+            return find_prefix(&self.options, &self.typed);
         }
         None
     }
@@ -409,16 +409,16 @@ impl SelectTrigger {
     }
 }
 
-/// Index of the first option starting with `awalan` (case-insensitive).
+/// Index of the first option starting with `prefix` (case-insensitive).
 ///
 /// A pure function, so typeahead can be tested without a single event.
-pub fn cari_awalan(options: &[String], awalan: &str) -> Option<usize> {
-    if awalan.is_empty() {
+pub fn find_prefix(options: &[String], prefix: &str) -> Option<usize> {
+    if prefix.is_empty() {
         return None;
     }
     options
         .iter()
-        .position(|o| o.to_lowercase().starts_with(awalan))
+        .position(|o| o.to_lowercase().starts_with(prefix))
 }
 
 /// Width of bar `index` of the indicator triangle at open progress `progress`.
@@ -426,8 +426,8 @@ pub fn cari_awalan(options: &[String], awalan: &str) -> Option<usize> {
 /// A pure function: at `progress` 0 the topmost bar is the widest (pointing
 /// down), at 1 it is the other way round (pointing up).
 pub fn bar_width(width: f32, index: usize, progress: f32) -> f32 {
-    let t = if BILAH > 1 {
-        index as f32 / (BILAH - 1) as f32
+    let t = if STRIP > 1 {
+        index as f32 / (STRIP - 1) as f32
     } else {
         0.0
     };
@@ -447,19 +447,19 @@ impl RenderNode for SelectTrigger {
             return constraints.constrain(Size::new(self.style.min_width, self.style.min_height));
         }
         let child = ctx.child(0);
-        let isi = ctx.layout_child(child, constraints.deflate(insets).loosen());
+        let content = ctx.layout_child(child, constraints.deflate(insets).loosen());
         let size = constraints.constrain(Size::new(
-            (isi.width + insets.horizontal()).max(self.style.min_width),
-            (isi.height + insets.vertical()).max(self.style.min_height),
+            (content.width + insets.horizontal()).max(self.style.min_width),
+            (content.height + insets.vertical()).max(self.style.min_height),
         ));
         // The label aligns to the start of the line, and stays vertically
         // centered even when the box is forced up to the HIG hit target height.
         let x = if self.rtl {
-            (size.width - insets.right - isi.width).max(insets.left)
+            (size.width - insets.right - content.width).max(insets.left)
         } else {
             insets.left
         };
-        let y = ((size.height - isi.height) / 2.0).max(0.0);
+        let y = ((size.height - content.height) / 2.0).max(0.0);
         ctx.place_child(child, Point::new(x, y));
         size
     }
@@ -468,8 +468,8 @@ impl RenderNode for SelectTrigger {
         let bounds = crate::button::drawn_rect(ctx.local_bounds(), self.style.drawn_height);
         let bg = self.bg.position();
         let border = self.style.border_for(self.disabled);
-        let ada_border = self.style.border_width > 0.0 && border.a > 0.0;
-        if bg.a > 0.0 || ada_border || self.style.shadows.is_visible() {
+        let has_border = self.style.border_width > 0.0 && border.a > 0.0;
+        if bg.a > 0.0 || has_border || self.style.shadows.is_visible() {
             let quad = Quad::new(bounds)
                 .background(bg)
                 .corners(self.style.corners)
@@ -480,16 +480,16 @@ impl RenderNode for SelectTrigger {
         // The focus ring is drawn **outside** the node's box so it never covers
         // the label (the AppKit habit), and it grows on a spring.
         let ring = self.ring_t.position().clamp(0.0, 1.0);
-        let tebal = self.style.focus_ring_width * ring;
-        if tebal > 0.0 && self.style.focus_ring.a > 0.0 {
-            let luar = bounds.deflate(Insets::all(-tebal));
+        let thickness = self.style.focus_ring_width * ring;
+        if thickness > 0.0 && self.style.focus_ring.a > 0.0 {
+            let outer = bounds.deflate(Insets::all(-thickness));
             let corners = Corners::new(
-                CornerRadii::all(self.style.corners.radii.max() + tebal),
+                CornerRadii::all(self.style.corners.radii.max() + thickness),
                 self.style.corners.style,
             );
             ctx.quad(
-                Quad::new(luar).corners(corners).border(
-                    tebal,
+                Quad::new(outer).corners(corners).border(
+                    thickness,
                     self.style
                         .focus_ring
                         .with_alpha(self.style.focus_ring.a * ring),
@@ -501,23 +501,23 @@ impl RenderNode for SelectTrigger {
 
         // Indicator triangle: flips direction on a spring as the popup
         // opens/closes.
-        let kotak = self.indicator_rect(bounds);
-        let warna = self.style.indicator_color;
-        if warna.a > 0.0 && kotak.size.width > 0.0 {
+        let area_box = self.indicator_rect(bounds);
+        let color = self.style.indicator_color;
+        if color.a > 0.0 && area_box.size.width > 0.0 {
             let p = self.open_t.position();
-            let tinggi_bilah = kotak.size.height / BILAH as f32;
-            let bentuk = Corners::uniform(tinggi_bilah / 2.0, self.style.corners.style);
-            for i in 0..BILAH {
-                let w = bar_width(kotak.size.width, i, p);
+            let bar_height = area_box.size.height / STRIP as f32;
+            let shape = Corners::uniform(bar_height / 2.0, self.style.corners.style);
+            for i in 0..STRIP {
+                let w = bar_width(area_box.size.width, i, p);
                 if w < 0.5 {
                     continue;
                 }
-                let x = kotak.min_x() + (kotak.size.width - w) / 2.0;
-                let y = kotak.min_y() + i as f32 * tinggi_bilah;
+                let x = area_box.min_x() + (area_box.size.width - w) / 2.0;
+                let y = area_box.min_y() + i as f32 * bar_height;
                 ctx.quad(
-                    Quad::new(Rect::new(x, y, w, tinggi_bilah))
-                        .background(warna)
-                        .corners(bentuk),
+                    Quad::new(Rect::new(x, y, w, bar_height))
+                        .background(color)
+                        .corners(shape),
                 );
             }
         }
@@ -576,7 +576,7 @@ impl RenderNode for SelectTrigger {
             return;
         }
 
-        let sebelum = (self.hovered, self.pressed, self.focused);
+        let before = (self.hovered, self.pressed, self.focused);
         match event {
             Event::Pointer(p) => match p.phase {
                 PointerPhase::Enter => self.hovered = true,
@@ -590,17 +590,17 @@ impl RenderNode for SelectTrigger {
                     ctx.handled();
                 }
                 PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                    let di_dalam = self.style.corners.contains(ctx.size(), ctx.local());
-                    let aktif = self.pressed && di_dalam;
+                    let inside = self.style.corners.contains(ctx.size(), ctx.local());
+                    let active = self.pressed && inside;
                     self.pressed = false;
                     ctx.release_pointer();
                     ctx.handled();
-                    if aktif {
+                    if active {
                         // Retarget first, then send: the handler is free to
                         // rebuild this node right away.
                         self.retarget();
                         if self.open {
-                            self.kirim(SelectIntent::Close);
+                            self.send(SelectIntent::Close);
                         } else {
                             // The trigger's global rect = the popup's anchor.
                             // A node never knows its own position within the
@@ -614,58 +614,58 @@ impl RenderNode for SelectTrigger {
             },
 
             Event::Key(k) if k.is_pressed() => {
-                let polos = k.modifiers.is_empty();
-                let boleh_ketik = polos || k.modifiers.is_exactly(Modifiers::SHIFT);
+                let plain = k.modifiers.is_empty();
+                let may_type = plain || k.modifiers.is_exactly(Modifiers::SHIFT);
                 let n = self.options.len();
                 match &k.code {
-                    KeyCode::Named(NamedKey::Escape) if self.open && polos => {
+                    KeyCode::Named(NamedKey::Escape) if self.open && plain => {
                         ctx.handled();
-                        self.kirim(SelectIntent::Close);
+                        self.send(SelectIntent::Close);
                     }
-                    KeyCode::Named(NamedKey::Enter) | KeyCode::Named(NamedKey::Space) if polos => {
+                    KeyCode::Named(NamedKey::Enter) | KeyCode::Named(NamedKey::Space) if plain => {
                         ctx.handled();
                         if self.open {
-                            self.kirim(SelectIntent::Commit(self.highlight));
+                            self.send(SelectIntent::Commit(self.highlight));
                         } else {
                             self.retarget();
                             self.request_open(ctx.bounds());
                         }
                     }
-                    KeyCode::Named(NamedKey::ArrowDown) if polos => {
+                    KeyCode::Named(NamedKey::ArrowDown) if plain => {
                         ctx.handled();
                         if self.open {
-                            self.geser_sorotan(1);
+                            self.move_highlight(1);
                         } else {
                             self.request_open(ctx.bounds());
                         }
                     }
-                    KeyCode::Named(NamedKey::ArrowUp) if polos => {
+                    KeyCode::Named(NamedKey::ArrowUp) if plain => {
                         ctx.handled();
                         if self.open {
-                            self.geser_sorotan(-1);
+                            self.move_highlight(-1);
                         } else {
                             self.request_open(ctx.bounds());
                         }
                     }
-                    KeyCode::Named(NamedKey::Home) if self.open && polos => {
+                    KeyCode::Named(NamedKey::Home) if self.open && plain => {
                         ctx.handled();
-                        self.sorot(0);
+                        self.set_highlight(0);
                     }
-                    KeyCode::Named(NamedKey::End) if self.open && polos && n > 0 => {
+                    KeyCode::Named(NamedKey::End) if self.open && plain && n > 0 => {
                         ctx.handled();
-                        self.sorot(n - 1);
+                        self.set_highlight(n - 1);
                     }
-                    KeyCode::Character(c) if boleh_ketik => {
+                    KeyCode::Character(c) if may_type => {
                         let c = *c;
                         if let Some(i) = self.typeahead(c, k.time) {
                             ctx.handled();
                             if self.open {
-                                self.sorot(i);
+                                self.set_highlight(i);
                             } else {
                                 // Menu closed: typing selects outright, just
                                 // like a macOS pop-up button.
                                 self.highlight = i;
-                                self.kirim(SelectIntent::Commit(i));
+                                self.send(SelectIntent::Commit(i));
                             }
                         }
                     }
@@ -683,7 +683,7 @@ impl RenderNode for SelectTrigger {
             _ => {}
         }
 
-        if (self.hovered, self.pressed, self.focused) != sebelum {
+        if (self.hovered, self.pressed, self.focused) != before {
             self.retarget();
             ctx.request_paint();
             // Without this the next frame never arrives and the springs freeze
@@ -744,7 +744,7 @@ impl ViewNode for SelectTriggerProps {
             .expect("same view type means same render node type");
         let mut dirty = Dirty::NONE;
 
-        let keadaan_berubah =
+        let state_changed =
             n.style != self.style || n.open != self.open || n.disabled != self.disabled;
         if n.style != self.style {
             // Padding and minimum sizes are in here too, so a preset or density
@@ -769,7 +769,7 @@ impl ViewNode for SelectTriggerProps {
                 n.hovered = false;
             }
         }
-        if keadaan_berubah {
+        if state_changed {
             // New colors are **approached**, not jumped to: even a theme swap
             // travels on a spring.
             n.retarget();

@@ -37,44 +37,44 @@ use silka_theme::Theme;
 use silka_widgets::{active_fonts, button, button_variant, slider, text, ButtonVariant};
 
 /// The page title.
-pub const JUDUL: &str = "Spring";
+pub const TITLE: &str = "Spring";
 
 /// The width of the playground, in spacing steps.
-const LEBAR_LANGKAH: f32 = 120.0;
+const STEP_WIDTH: f32 = 120.0;
 
 /// The a11y name (and slider label) of the duration control.
-pub const DURASI: &str = "Duration";
+pub const DURATION: &str = "Duration";
 /// The a11y name of the bounce control.
 pub const BOUNCE: &str = "Bounce";
 /// The button that sends every puck to the far end.
-pub const KIRIM: &str = "Throw to the end";
+pub const SEND: &str = "Throw to the end";
 /// The button that sends every puck home.
-pub const PULANG: &str = "Back";
+pub const BACK_HOME: &str = "Back";
 /// The button that sends every puck to the middle.
-pub const TENGAH: &str = "To the middle";
+pub const CENTER: &str = "To the middle";
 
 /// The smallest and largest duration the slider offers, in seconds.
-const DURASI_MIN: f32 = 0.1;
-const DURASI_MAKS: f32 = 1.5;
+const DURATION_MIN: f32 = 0.1;
+const DURATION_MAX: f32 = 1.5;
 /// The bounce range: negative is over-damped (creeps in), positive overshoots.
 const BOUNCE_MIN: f32 = -0.4;
-const BOUNCE_MAKS: f32 = 0.7;
+const BOUNCE_MAX: f32 = 0.7;
 
 /// Default position of the pucks: near the start, but not glued to the edge.
-const AWAL: f32 = 0.04;
+const INITIAL: f32 = 0.04;
 
 /// One lane of the playground: a name and the spring that drives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Lajur {
+pub struct Lane {
     /// The label shown above the lane — also its a11y name.
-    pub nama: &'static str,
+    pub name: &'static str,
     /// Which of the four springs it runs.
-    pub jenis: Jenis,
+    pub kind: Kind,
 }
 
 /// Which spring a lane runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Jenis {
+pub enum Kind {
     /// [`Spring::smooth`] — the framework default: no overshoot at all.
     Smooth,
     /// [`Spring::snappy`] — short, with a hint of overshoot.
@@ -82,26 +82,26 @@ pub enum Jenis {
     /// [`Spring::bouncy`] — the playful one.
     Bouncy,
     /// The one the sliders control.
-    Sendiri,
+    Own,
 }
 
 /// The four lanes, top to bottom.
-pub const LAJUR: [Lajur; 4] = [
-    Lajur {
-        nama: "smooth",
-        jenis: Jenis::Smooth,
+pub const LANE: [Lane; 4] = [
+    Lane {
+        name: "smooth",
+        kind: Kind::Smooth,
     },
-    Lajur {
-        nama: "snappy",
-        jenis: Jenis::Snappy,
+    Lane {
+        name: "snappy",
+        kind: Kind::Snappy,
     },
-    Lajur {
-        nama: "bouncy",
-        jenis: Jenis::Bouncy,
+    Lane {
+        name: "bouncy",
+        kind: Kind::Bouncy,
     },
-    Lajur {
-        nama: "custom",
-        jenis: Jenis::Sendiri,
+    Lane {
+        name: "custom",
+        kind: Kind::Own,
     },
 ];
 
@@ -110,29 +110,29 @@ pub const LAJUR: [Lajur; 4] = [
 /// Deliberately *not* the same string as the caption printed above it: two
 /// nodes sharing a name are two nodes a screen reader cannot tell apart — and
 /// two nodes a test cannot tell apart either.
-pub fn nama_lajur(l: Lajur) -> String {
-    format!("lane {}", l.nama)
+pub fn lane_name(l: Lane) -> String {
+    format!("lane {}", l.name)
 }
 
-impl Jenis {
-    /// The spring for this lane; `durasi`/`bounce` only matter to
-    /// [`Jenis::Sendiri`].
-    pub fn spring(self, durasi: f32, bounce: f32) -> Spring {
+impl Kind {
+    /// The spring for this lane; `duration`/`bounce` only matter to
+    /// [`Kind::Own`].
+    pub fn spring(self, duration: f32, bounce: f32) -> Spring {
         match self {
-            Jenis::Smooth => Spring::smooth(),
-            Jenis::Snappy => Spring::snappy(),
-            Jenis::Bouncy => Spring::bouncy(),
-            Jenis::Sendiri => Spring::new(durasi, bounce),
+            Kind::Smooth => Spring::smooth(),
+            Kind::Snappy => Spring::snappy(),
+            Kind::Bouncy => Spring::bouncy(),
+            Kind::Own => Spring::new(duration, bounce),
         }
     }
 
     /// The lane's colour — a token, never a literal (§2.6).
-    pub fn warna(self, t: &Theme) -> Color {
+    pub fn color(self, t: &Theme) -> Color {
         match self {
-            Jenis::Smooth => t.color.accent,
-            Jenis::Snappy => t.color.success,
-            Jenis::Bouncy => t.color.warning,
-            Jenis::Sendiri => t.color.destructive,
+            Kind::Smooth => t.color.accent,
+            Kind::Snappy => t.color.success,
+            Kind::Bouncy => t.color.warning,
+            Kind::Own => t.color.destructive,
         }
     }
 }
@@ -142,7 +142,7 @@ impl Jenis {
 /// The whole point of the duration/bounce API is that stiffness and damping
 /// are **consequences**; printing them next to the sliders is what makes that
 /// visible instead of merely claimed.
-pub fn ringkasan(spring: Spring) -> String {
+pub fn summary(spring: Spring) -> String {
     format!(
         "duration {:.2} s · bounce {:+.2} · stiffness {:.0} · damping {:.0} · ratio {:.2}",
         spring.duration(),
@@ -162,29 +162,29 @@ pub fn ringkasan(spring: Spring) -> String {
 /// The title and the prose are read in the root scope; the target and the
 /// spring parameters are read one level down, so dragging a slider rebuilds
 /// the playground and the readout — not the page (§2.5).
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
     // The target is owned by the **application**, exactly like a checkbox's
     // value: the node owns the motion, never the destination.
-    let target = use_signal(|| AWAL);
-    let durasi = use_signal(|| 0.5f32);
+    let target = use_signal(|| INITIAL);
+    let duration = use_signal(|| 0.5f32);
     let bounce = use_signal(|| 0.2f32);
 
     column([
-        crate::kepala::pembuka(
+        crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "Four lanes, one shared destination. Click anywhere on a lane \
                  — then click again across from it before the puck arrives: it \
                  reverses while carrying its velocity rather than starting over \
                  from zero. Drag to keep the target moving.",
         ),
-        arena(target, durasi, bounce),
-        kendali(target, durasi, bounce),
+        arena(target, duration, bounce),
+        control_panel(target, duration, bounce),
     ])
     .spacing(t.space(4.0))
     .main(MainAlign::Start)
@@ -194,40 +194,35 @@ pub fn halaman(cx: &BuildCtx) -> View {
 }
 
 /// The four lanes as **one component**: the only place the target is read.
-fn arena(target: Signal<f32>, durasi: Signal<f32>, bounce: Signal<f32>) -> View {
+fn arena(target: Signal<f32>, duration: Signal<f32>, bounce: Signal<f32>) -> View {
     component("arena-spring", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let tujuan = target.get();
-        let d = durasi.get();
+        let destination = target.get();
+        let d = duration.get();
         let b = bounce.get();
 
-        let mut anak: Vec<View> = Vec::with_capacity(LAJUR.len() * 2);
-        for l in LAJUR {
-            anak.push(
-                text(l.nama)
+        let mut child: Vec<View> = Vec::with_capacity(LANE.len() * 2);
+        for l in LANE {
+            child.push(
+                text(l.name)
                     .size(t.typography.caption1.size)
                     .color(t.color.tertiary_label)
                     .single_line()
                     .into(),
             );
-            anak.push(
-                lintasan(&t, l.jenis.spring(d, b), l.jenis.warna(&t))
-                    .key(l.nama)
-                    .label(nama_lajur(l))
-                    .target(tujuan)
+            child.push(
+                track(&t, l.kind.spring(d, b), l.kind.color(&t))
+                    .key(l.name)
+                    .label(lane_name(l))
+                    .target(destination)
                     .on_target(move |v| target.set(v))
                     .into(),
             );
         }
 
         constrained(
-            BoxConstraints::new(
-                t.space(LEBAR_LANGKAH),
-                t.space(LEBAR_LANGKAH),
-                0.0,
-                f32::INFINITY,
-            ),
-            column(anak)
+            BoxConstraints::new(t.space(STEP_WIDTH), t.space(STEP_WIDTH), 0.0, f32::INFINITY),
+            column(child)
                 .spacing(t.space(1.0))
                 .cross(CrossAlign::Stretch)
                 .padding(Insets::all(t.space(3.0)))
@@ -240,15 +235,15 @@ fn arena(target: Signal<f32>, durasi: Signal<f32>, bounce: Signal<f32>) -> View 
 }
 
 /// The sliders, the buttons, and the readout derived from them.
-fn kendali(target: Signal<f32>, durasi: Signal<f32>, bounce: Signal<f32>) -> View {
-    component("kendali-spring", move |cx| {
+fn control_panel(target: Signal<f32>, duration: Signal<f32>, bounce: Signal<f32>) -> View {
+    component("spring-controls", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let d = durasi.get();
+        let d = duration.get();
         let b = bounce.get();
 
-        let baris_durasi = row([
+        let duration_row = row([
             View::from(
-                text(DURASI)
+                text(DURATION)
                     .size(t.typography.body_size)
                     .color(t.color.secondary_label)
                     .single_line(),
@@ -256,16 +251,16 @@ fn kendali(target: Signal<f32>, durasi: Signal<f32>, bounce: Signal<f32>) -> Vie
             View::from(constrained(
                 BoxConstraints::new(t.space(60.0), t.space(60.0), 0.0, f32::INFINITY),
                 slider(d)
-                    .range(DURASI_MIN..=DURASI_MAKS)
+                    .range(DURATION_MIN..=DURATION_MAX)
                     .step(0.05)
-                    .label(DURASI)
-                    .on_change(move |v| durasi.set(v)),
+                    .label(DURATION)
+                    .on_change(move |v| duration.set(v)),
             )),
         ])
         .spacing(t.space(3.0))
         .cross(CrossAlign::Center);
 
-        let baris_bounce = row([
+        let bounce_row = row([
             View::from(
                 text(BOUNCE)
                     .size(t.typography.body_size)
@@ -275,7 +270,7 @@ fn kendali(target: Signal<f32>, durasi: Signal<f32>, bounce: Signal<f32>) -> Vie
             View::from(constrained(
                 BoxConstraints::new(t.space(60.0), t.space(60.0), 0.0, f32::INFINITY),
                 slider(b)
-                    .range(BOUNCE_MIN..=BOUNCE_MAKS)
+                    .range(BOUNCE_MIN..=BOUNCE_MAX)
                     .step(0.05)
                     .label(BOUNCE)
                     .on_change(move |v| bounce.set(v)),
@@ -284,28 +279,29 @@ fn kendali(target: Signal<f32>, durasi: Signal<f32>, bounce: Signal<f32>) -> Vie
         .spacing(t.space(3.0))
         .cross(CrossAlign::Center);
 
-        let tombol = row([
-            View::from(button(KIRIM).on_press(move || target.set(1.0))),
+        let button_view = row([
+            View::from(button(SEND).on_press(move || target.set(1.0))),
             View::from(
-                button_variant(PULANG, ButtonVariant::Secondary).on_press(move || target.set(0.0)),
+                button_variant(BACK_HOME, ButtonVariant::Secondary)
+                    .on_press(move || target.set(0.0)),
             ),
             View::from(
-                button_variant(TENGAH, ButtonVariant::Secondary).on_press(move || target.set(0.5)),
+                button_variant(CENTER, ButtonVariant::Secondary).on_press(move || target.set(0.5)),
             ),
         ])
         .spacing(t.space(3.0))
         .cross(CrossAlign::Center);
 
         column([
-            View::from(baris_durasi),
-            View::from(baris_bounce),
+            View::from(duration_row),
+            View::from(bounce_row),
             View::from(
-                text(ringkasan(Spring::new(d, b)))
+                text(summary(Spring::new(d, b)))
                     .size(t.typography.footnote.size)
                     .color(t.color.tertiary_label)
                     .single_line(),
             ),
-            View::from(tombol),
+            View::from(button_view),
         ])
         .spacing(t.space(3.0))
         .cross(CrossAlign::Start)
@@ -319,48 +315,48 @@ fn kendali(target: Signal<f32>, durasi: Signal<f32>, bounce: Signal<f32>) -> Vie
 
 /// Every measurement and colour a lane draws with — all of them tokens.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct GayaLintasan {
+pub struct TrackStyle {
     /// Height of the whole lane.
-    pub tinggi: f32,
+    pub height: f32,
     /// Thickness of the rail the puck slides along.
-    pub tebal: f32,
+    pub thickness: f32,
     /// Diameter of the puck.
     pub puck: f32,
     /// Free space at both ends, so an overshoot stays inside the box instead
     /// of being clipped at the edge — the overshoot is the thing worth seeing.
-    pub tepi: f32,
+    pub edge: f32,
     /// The rail's colour.
     pub rel: Color,
     /// The rail's hairline.
-    pub batas: Color,
+    pub limit: Color,
     /// Hairline width.
-    pub lebar_batas: f32,
+    pub limit_width: f32,
     /// The colour of the target marker.
-    pub penanda: Color,
+    pub marker: Color,
     /// Corner geometry of the rail (a pill).
     pub corners_rel: Corners,
     /// Corner geometry of the puck (a circle).
     pub corners_puck: Corners,
     /// The puck's layered shadow.
-    pub bayangan: ShadowPair,
+    pub shadow: ShadowPair,
 }
 
-impl GayaLintasan {
+impl TrackStyle {
     /// Resolve the style from the active theme.
     pub fn from_theme(t: &Theme) -> Self {
         let puck = t.space(6.0);
         Self {
-            tinggi: puck + t.space(2.0),
-            tebal: t.space(1.5),
+            height: puck + t.space(2.0),
+            thickness: t.space(1.5),
             puck,
-            tepi: t.space(2.0),
+            edge: t.space(2.0),
             rel: t.color.surface_sunken,
-            batas: t.color.separator,
-            lebar_batas: t.space(0.25),
-            penanda: t.color.tertiary_label,
+            limit: t.color.separator,
+            limit_width: t.space(0.25),
+            marker: t.color.tertiary_label,
             corners_rel: t.corners(t.radius.full),
             corners_puck: t.corners(t.radius.full),
-            bayangan: t.shadow.sm,
+            shadow: t.shadow.sm,
         }
     }
 }
@@ -380,8 +376,8 @@ impl TargetCallback {
     }
 
     /// Run it with the fraction the pointer landed on.
-    pub fn call(&self, fraksi: f32) {
-        (self.0)(fraksi)
+    pub fn call(&self, fraction: f32) {
+        (self.0)(fraction)
     }
 }
 
@@ -400,75 +396,75 @@ impl core::fmt::Debug for TargetCallback {
 
 /// One lane: a rail, a target marker, and a puck driven by a spring.
 #[derive(Debug)]
-pub struct LintasanSpring {
-    nilai: SpringValue<f32>,
-    warna: Color,
-    gaya: GayaLintasan,
+pub struct TrackSpring {
+    value: SpringValue<f32>,
+    color: Color,
+    style: TrackStyle,
     label: Option<String>,
-    ukuran: Size,
+    size: Size,
     on_target: Option<TargetCallback>,
     /// True between `Down` and `Up`: a `Move` only counts as scrubbing while
     /// the finger is genuinely down (the same rule the slider follows).
-    menyeret: bool,
+    dragging: bool,
 }
 
-impl LintasanSpring {
+impl TrackSpring {
     /// The puck's current position, `0.0` at the start and `1.0` at the end.
     ///
     /// It may leave that range while a bouncy spring overshoots — which is
-    /// exactly why the lane reserves [`GayaLintasan::tepi`] at both ends.
-    pub fn posisi(&self) -> f32 {
-        self.nilai.position()
+    /// exactly why the lane reserves [`TrackStyle::edge`] at both ends.
+    pub fn position(&self) -> f32 {
+        self.value.position()
     }
 
     /// Where the puck is heading.
     pub fn target(&self) -> f32 {
-        self.nilai.target()
+        self.value.target()
     }
 
     /// The spring currently driving it.
     pub fn spring(&self) -> Spring {
-        self.nilai.spring()
+        self.value.spring()
     }
 
     /// True while the puck is still moving.
     pub fn is_animating(&self) -> bool {
-        self.nilai.is_animating()
+        self.value.is_animating()
     }
 
     /// Advance by one frame; true when the drawn position changed.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let sebelum = self.nilai.position();
-        tick.advance(&mut self.nilai);
-        self.nilai.position() != sebelum
+        let before = self.value.position();
+        tick.advance(&mut self.value);
+        self.value.position() != before
     }
 
     /// The travel band: where the puck's left edge may sit.
-    fn rentang(&self) -> (f32, f32) {
-        let kiri = self.gaya.tepi;
-        let kanan = (self.ukuran.width - self.gaya.puck - self.gaya.tepi).max(kiri);
-        (kiri, kanan)
+    fn span(&self) -> (f32, f32) {
+        let left = self.style.edge;
+        let right = (self.size.width - self.style.puck - self.style.edge).max(left);
+        (left, right)
     }
 
     /// The puck's rectangle for a given fraction.
-    fn puck_rect(&self, fraksi: f32) -> Rect {
-        let (kiri, kanan) = self.rentang();
-        let x = kiri + (kanan - kiri) * fraksi;
-        let y = ((self.ukuran.height - self.gaya.puck) * 0.5).max(0.0);
-        Rect::new(x, y, self.gaya.puck, self.gaya.puck)
+    fn puck_rect(&self, fraction: f32) -> Rect {
+        let (left, right) = self.span();
+        let x = left + (right - left) * fraction;
+        let y = ((self.size.height - self.style.puck) * 0.5).max(0.0);
+        Rect::new(x, y, self.style.puck, self.style.puck)
     }
 
     /// The fraction a pointer at `local` is asking for.
     ///
     /// The puck's **centre** follows the finger, so the point under the cursor
     /// is the point the puck lands on — the same rule as a slider thumb.
-    pub fn fraksi_dari(&self, local: Point) -> f32 {
-        let (kiri, kanan) = self.rentang();
-        let lebar = kanan - kiri;
-        if lebar <= 0.0 {
+    pub fn fraction_from(&self, local: Point) -> f32 {
+        let (left, right) = self.span();
+        let width = right - left;
+        if width <= 0.0 {
             return 0.0;
         }
-        ((local.x - self.gaya.puck * 0.5 - kiri) / lebar).clamp(0.0, 1.0)
+        ((local.x - self.style.puck * 0.5 - left) / width).clamp(0.0, 1.0)
     }
 
     /// Report the fraction under the pointer to the application.
@@ -476,12 +472,12 @@ impl LintasanSpring {
     /// The lane never writes its own target: it asks, the application decides,
     /// and the new value comes back as props. That is what keeps every lane in
     /// step with a single signal (§2.5).
-    fn pilih_target(&mut self, ctx: &mut EventCtx<'_>) {
-        let fraksi = self.fraksi_dari(ctx.local());
+    fn pick_target(&mut self, ctx: &mut EventCtx<'_>) {
+        let fraction = self.fraction_from(ctx.local());
         // The callback is copied out before it runs: it writes a signal, and
         // that write schedules a frame through this very node.
         if let Some(cb) = self.on_target.clone() {
-            cb.call(fraksi);
+            cb.call(fraction);
         }
         ctx.request_animation();
         ctx.request_paint();
@@ -489,61 +485,61 @@ impl LintasanSpring {
     }
 }
 
-impl RenderNode for LintasanSpring {
+impl RenderNode for TrackSpring {
     fn type_name(&self) -> &'static str {
-        "LintasanSpring"
+        "TrackSpring"
     }
 
     fn layout(&mut self, _ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         // As wide as it is allowed to be, as tall as the style says: the width
         // is the playground, so it must not shrink to its content.
-        let lebar = if constraints.max_width.is_finite() {
+        let width = if constraints.max_width.is_finite() {
             constraints.max_width
         } else {
-            self.gaya.puck * 8.0
+            self.style.puck * 8.0
         };
-        self.ukuran = constraints.constrain(Size::new(lebar, self.gaya.tinggi));
-        self.ukuran
+        self.size = constraints.constrain(Size::new(width, self.style.height));
+        self.size
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        let g = self.gaya;
+        let g = self.style;
         let size = ctx.size();
         if size.is_empty() {
             return;
         }
 
         // The rail.
-        let y = ((size.height - g.tebal) * 0.5).max(0.0);
-        let rel = Rect::new(0.0, y, size.width, g.tebal);
+        let y = ((size.height - g.thickness) * 0.5).max(0.0);
+        let rel = Rect::new(0.0, y, size.width, g.thickness);
         ctx.quad(
             Quad::new(rel)
                 .background(g.rel)
                 .corners(g.corners_rel.clamp_to(rel.size))
-                .border(g.lebar_batas, g.batas),
+                .border(g.limit_width, g.limit),
         );
 
         // Where the puck is heading — a hairline, so the distance still to
         // cover is visible while it is being covered.
-        let tanda = self.puck_rect(self.target().clamp(0.0, 1.0));
-        let lebar_tanda = g.lebar_batas * 2.0;
+        let mark = self.puck_rect(self.target().clamp(0.0, 1.0));
+        let mark_width = g.limit_width * 2.0;
         ctx.quad(
             Quad::new(Rect::new(
-                tanda.center().x - lebar_tanda * 0.5,
+                mark.center().x - mark_width * 0.5,
                 0.0,
-                lebar_tanda,
+                mark_width,
                 size.height,
             ))
-            .background(g.penanda),
+            .background(g.marker),
         );
 
         // The puck itself.
-        let puck = self.puck_rect(self.posisi());
+        let puck = self.puck_rect(self.position());
         ctx.shadowed(
             Quad::new(puck)
-                .background(self.warna)
+                .background(self.color)
                 .corners(g.corners_puck.clamp_to(puck.size)),
-            g.bayangan,
+            g.shadow,
         );
     }
 
@@ -553,7 +549,7 @@ impl RenderNode for LintasanSpring {
         // is the honest choice — the same one `silka-chart` makes.
         node.role = AccessRole::Image;
         node.label.clone_from(&self.label);
-        node.value = Some(ringkasan(self.spring()));
+        node.value = Some(summary(self.spring()));
     }
 
     fn hit_behavior(&self) -> HitBehavior {
@@ -564,16 +560,16 @@ impl RenderNode for LintasanSpring {
         let Event::Pointer(p) = event else { return };
         match p.phase {
             PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
-                self.menyeret = true;
+                self.dragging = true;
                 ctx.capture_pointer();
-                self.pilih_target(ctx);
+                self.pick_target(ctx);
             }
             // Dragging keeps writing the target: the spring is asked to chase
             // a moving destination, which is the clearest demonstration that
             // retargeting is not a special case.
-            PointerPhase::Move if self.menyeret => self.pilih_target(ctx),
-            PointerPhase::Up | PointerPhase::Cancel if self.menyeret => {
-                self.menyeret = false;
+            PointerPhase::Move if self.dragging => self.pick_target(ctx),
+            PointerPhase::Up | PointerPhase::Cancel if self.dragging => {
+                self.dragging = false;
                 ctx.release_pointer();
                 ctx.handled();
             }
@@ -586,53 +582,53 @@ impl RenderNode for LintasanSpring {
 // View
 // ---------------------------------------------------------------------------
 
-/// A lane's props — the view form of [`LintasanSpring`].
+/// A lane's props — the view form of [`TrackSpring`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct LintasanProps {
+pub struct TrackProps {
     target: f32,
     spring: Spring,
-    warna: Color,
-    gaya: GayaLintasan,
+    color: Color,
+    style: TrackStyle,
     label: Option<String>,
     on_target: Option<TargetCallback>,
 }
 
-impl ViewNode for LintasanProps {
+impl ViewNode for TrackProps {
     fn build(&self) -> Box<dyn RenderNode> {
-        Box::new(LintasanSpring {
+        Box::new(TrackSpring {
             // A fresh lane starts **at** its target: a page that has just been
             // opened must not animate in from nowhere.
-            nilai: SpringValue::new(self.target).with_spring(self.spring),
-            warna: self.warna,
-            gaya: self.gaya,
+            value: SpringValue::new(self.target).with_spring(self.spring),
+            color: self.color,
+            style: self.style,
             label: self.label.clone(),
-            ukuran: Size::ZERO,
+            size: Size::ZERO,
             on_target: self.on_target.clone(),
-            menyeret: false,
+            dragging: false,
         })
     }
 
     fn update(&self, node: &mut dyn RenderNode) -> Dirty {
         let n = node
-            .downcast_mut::<LintasanSpring>()
-            .expect("tipe view sama berarti tipe render node sama");
+            .downcast_mut::<TrackSpring>()
+            .expect("the same view type means the same render node type");
         let mut dirty = Dirty::NONE;
 
-        if n.nilai.spring() != self.spring {
-            n.nilai.set_spring(self.spring);
+        if n.value.spring() != self.spring {
+            n.value.set_spring(self.spring);
         }
         // The heart of the page: a new target **retargets** the spring, it
         // does not restart it. Position and velocity survive.
-        if n.nilai.target() != self.target {
-            n.nilai.set_target(self.target);
+        if n.value.target() != self.target {
+            n.value.set_target(self.target);
             dirty |= Dirty::PAINT | Dirty::ANIMATION;
         }
-        if n.warna != self.warna {
-            n.warna = self.warna;
+        if n.color != self.color {
+            n.color = self.color;
             dirty |= Dirty::PAINT;
         }
-        if n.gaya != self.gaya {
-            n.gaya = self.gaya;
+        if n.style != self.style {
+            n.style = self.style;
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
         if n.label != self.label {
@@ -645,19 +641,19 @@ impl ViewNode for LintasanProps {
 
 /// A lane builder — a Dart-style constructor (§2.5).
 #[derive(Debug)]
-pub struct LintasanBuilder {
-    props: LintasanProps,
+pub struct TrackBuilder {
+    props: TrackProps,
     key: Option<silka_core::signals::Key>,
 }
 
-/// One lane of the playground, driven by `spring` and painted in `warna`.
-pub fn lintasan(theme: &Theme, spring: Spring, warna: Color) -> LintasanBuilder {
-    LintasanBuilder {
-        props: LintasanProps {
-            target: AWAL,
+/// One lane of the playground, driven by `spring` and painted in `color`.
+pub fn track(theme: &Theme, spring: Spring, color: Color) -> TrackBuilder {
+    TrackBuilder {
+        props: TrackProps {
+            target: INITIAL,
             spring,
-            warna,
-            gaya: GayaLintasan::from_theme(theme),
+            color,
+            style: TrackStyle::from_theme(theme),
             label: None,
             on_target: None,
         },
@@ -665,7 +661,7 @@ pub fn lintasan(theme: &Theme, spring: Spring, warna: Color) -> LintasanBuilder 
     }
 }
 
-impl LintasanBuilder {
+impl TrackBuilder {
     /// This lane's identity among its siblings.
     pub fn key(mut self, key: impl Into<silka_core::signals::Key>) -> Self {
         self.key = Some(key.into());
@@ -691,14 +687,14 @@ impl LintasanBuilder {
     }
 
     /// Override the resolved style.
-    pub fn style(mut self, gaya: GayaLintasan) -> Self {
-        self.props.gaya = gaya;
+    pub fn style(mut self, style: TrackStyle) -> Self {
+        self.props.style = style;
         self
     }
 }
 
-impl From<LintasanBuilder> for View {
-    fn from(b: LintasanBuilder) -> View {
+impl From<TrackBuilder> for View {
+    fn from(b: TrackBuilder) -> View {
         let mut builder = Builder::new(b.props);
         if let Some(key) = b.key {
             builder = builder.key(key);
@@ -711,10 +707,10 @@ impl From<LintasanBuilder> for View {
 // Animation pump
 // ---------------------------------------------------------------------------
 
-fn semua(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+fn all(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
     out.push(id);
-    for anak in tree.children(id) {
-        semua(tree, *anak, out);
+    for child in tree.children(id) {
+        all(tree, *child, out);
     }
 }
 
@@ -725,20 +721,20 @@ fn semua(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
 /// application still calls **one** function per frame (§3.5). Only pixels
 /// change — a puck moves inside its own lane, so nothing is laid out again.
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
-    let mut daftar = Vec::new();
-    semua(tree, tree.root(), &mut daftar);
+    let mut list = Vec::new();
+    all(tree, tree.root(), &mut list);
 
     let mut dirty = Dirty::NONE;
-    for id in daftar {
-        let hasil = tree
-            .node_mut_ref::<LintasanSpring>(id)
+    for id in list {
+        let result = tree
+            .node_mut_ref::<TrackSpring>(id)
             .map(|l| (l.advance(tick), l.is_animating()));
-        if let Some((bergeser, bergerak)) = hasil {
-            if bergeser {
+        if let Some((shifted, moving)) = result {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
         }
@@ -761,24 +757,23 @@ mod tests {
     const FRAME: Duration = Duration::from_micros(8_333);
 
     fn ui(theme: Theme) -> AppRuntime {
-        let mut ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
+        let mut ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
         ui.frame();
         ui
     }
 
-    fn tema() -> Theme {
+    fn theme() -> Theme {
         Theme::cupertino(Appearance::Dark)
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn ketuk(ui: &mut AppRuntime, p: Point) {
+    fn tap(ui: &mut AppRuntime, p: Point) {
         for e in [
             PointerEvent::new(PointerPhase::Move, p, Duration::ZERO),
             PointerEvent::new(PointerPhase::Down, p, Duration::from_millis(8))
@@ -792,47 +787,47 @@ mod tests {
     }
 
     /// The first lane's node, straight out of the render tree.
-    fn lajur_pertama(ui: &AppRuntime) -> (NodeId, f32, f32) {
-        let mut daftar = Vec::new();
-        semua(ui.tree(), ui.tree().root(), &mut daftar);
-        for id in daftar {
-            if let Some(l) = ui.tree().node_ref::<LintasanSpring>(id) {
-                return (id, l.posisi(), l.target());
+    fn first_lane(ui: &AppRuntime) -> (NodeId, f32, f32) {
+        let mut list = Vec::new();
+        all(ui.tree(), ui.tree().root(), &mut list);
+        for id in list {
+            if let Some(l) = ui.tree().node_ref::<TrackSpring>(id) {
+                return (id, l.position(), l.target());
             }
         }
-        panic!("tidak ada lajur spring di pohon");
+        panic!("there are no spring lanes in the tree");
     }
 
     #[test]
-    fn spring_preset_berbeda_per_lajur() {
-        assert_eq!(Jenis::Smooth.spring(0.5, 0.2), Spring::smooth());
-        assert_eq!(Jenis::Snappy.spring(0.5, 0.2), Spring::snappy());
-        assert_eq!(Jenis::Bouncy.spring(0.5, 0.2), Spring::bouncy());
+    fn each_lane_has_a_different_spring_preset() {
+        assert_eq!(Kind::Smooth.spring(0.5, 0.2), Spring::smooth());
+        assert_eq!(Kind::Snappy.spring(0.5, 0.2), Spring::snappy());
+        assert_eq!(Kind::Bouncy.spring(0.5, 0.2), Spring::bouncy());
         // Only the fourth lane listens to the sliders.
-        assert_eq!(Jenis::Sendiri.spring(0.8, 0.4), Spring::new(0.8, 0.4));
+        assert_eq!(Kind::Own.spring(0.8, 0.4), Spring::new(0.8, 0.4));
     }
 
     #[test]
-    fn ringkasan_diturunkan_dari_spring_bukan_diketik_ulang() {
+    fn the_summary_is_derived_from_the_spring_not_retyped() {
         let s = Spring::new(0.5, 0.0);
-        let teks = ringkasan(s);
-        assert!(teks.contains("duration 0.50"), "{teks}");
+        let text = summary(s);
+        assert!(text.contains("duration 0.50"), "{text}");
         assert!(
-            teks.contains(&format!("{:.0}", s.stiffness())),
-            "kekakuan tidak ikut nilai spring: {teks}"
+            text.contains(&format!("{:.0}", s.stiffness())),
+            "the stiffness does not follow the spring value: {text}"
         );
         // Bounce 0 means critically damped: ratio 1, no overshoot.
         assert!(!s.overshoots());
     }
 
     #[test]
-    fn halaman_menggambar_keempat_lajur() {
-        let ui = ui(tema());
-        for l in LAJUR {
+    fn the_page_draws_all_four_lanes() {
+        let ui = ui(theme());
+        for l in LANE {
             assert!(
-                ui.access_tree().find_label(&nama_lajur(l)).is_some(),
-                "lajur '{}' tidak ada di pohon a11y",
-                l.nama
+                ui.access_tree().find_label(&lane_name(l)).is_some(),
+                "lane '{}' is not in the a11y tree",
+                l.name
             );
         }
         assert!(ui
@@ -843,115 +838,134 @@ mod tests {
     }
 
     #[test]
-    fn klik_di_lajur_memindahkan_target_semua_lajur() {
-        let mut ui = ui(tema());
-        let lajur = kotak(&ui, &nama_lajur(LAJUR[0]));
+    fn a_click_on_a_lane_moves_the_target_of_every_lane() {
+        let mut ui = ui(theme());
+        let lane = bounds(&ui, &lane_name(LANE[0]));
         // Far right — the target must follow the finger, not a fixed step.
-        ketuk(
+        tap(
             &mut ui,
-            Point::new(lajur.origin.x + lajur.size.width - 4.0, lajur.center().y),
+            Point::new(lane.origin.x + lane.size.width - 4.0, lane.center().y),
         );
 
-        let (_, _, target) = lajur_pertama(&ui);
+        let (_, _, target) = first_lane(&ui);
         assert!(
             target > 0.9,
-            "target seharusnya di ujung kanan, bukan {target}"
+            "the target should be at the right end, not {target}"
         );
     }
 
     #[test]
-    fn puck_bergerak_lalu_berhenti_sendiri() {
-        let mut ui = ui(tema());
-        let lajur = kotak(&ui, &nama_lajur(LAJUR[0]));
-        ketuk(&mut ui, Point::new(lajur.center().x, lajur.center().y));
+    fn the_puck_moves_and_then_stops_by_itself() {
+        let mut ui = ui(theme());
+        let lane = bounds(&ui, &lane_name(LANE[0]));
+        tap(&mut ui, Point::new(lane.center().x, lane.center().y));
 
         // A simulated clock, never `Instant::now()`: back-to-back frames in a
         // test are microseconds apart, and a spring asked to advance by zero
         // seconds does exactly what it is told (§9.5). The very first frame of
         // any burst is the one that *starts* the clock, so it carries `dt = 0`
         // by design — the movement begins on the second one.
-        let mut jam = std::time::Instant::now();
-        jam += FRAME;
-        let _ = ui.animate_at(jam, advance);
+        let mut clock = std::time::Instant::now();
+        clock += FRAME;
+        let _ = ui.animate_at(clock, advance);
         ui.frame();
-        let (_, awal, _) = lajur_pertama(&ui);
+        let (_, initial, _) = first_lane(&ui);
 
-        jam += FRAME;
-        let _ = ui.animate_at(jam, advance);
+        clock += FRAME;
+        let _ = ui.animate_at(clock, advance);
         ui.frame();
-        let (_, setelah_satu_frame, _) = lajur_pertama(&ui);
+        let (_, after_one_frame, _) = first_lane(&ui);
         assert!(
-            setelah_satu_frame > awal,
-            "puck tidak bergerak sama sekali ({awal} → {setelah_satu_frame})"
+            after_one_frame > initial,
+            "the puck did not move at all ({initial} → {after_one_frame})"
         );
 
         // …and the rest of the frames prove it stops on its own, which is what
         // lets the GPU sleep (§3.5).
         for _ in 0..600 {
-            jam += FRAME;
-            let dirty = ui.animate_at(jam, advance);
+            clock += FRAME;
+            let dirty = ui.animate_at(clock, advance);
             ui.frame();
             if dirty.is_empty() {
-                let (_, posisi, target) = lajur_pertama(&ui);
+                let (_, position, target) = first_lane(&ui);
                 assert!(
-                    (posisi - target).abs() < 0.01,
-                    "berhenti jauh dari target: {posisi} vs {target}"
+                    (position - target).abs() < 0.01,
+                    "it stopped far from the target: {position} vs {target}"
                 );
                 return;
             }
         }
-        panic!("spring tidak pernah settle");
+        panic!("the spring never settles");
     }
 
     #[test]
-    fn target_baru_tidak_mengulang_dari_nol() {
+    fn a_new_target_does_not_restart_from_zero() {
         // Retargeting mid-flight is the page's whole claim: after a first
         // frame the puck has left the start, and a new target must continue
         // from where it is rather than teleport back.
         let mut n = SpringValue::new(0.0f32).with_spring(Spring::smooth());
         n.set_target(1.0);
         n.advance(Duration::from_millis(60), Motion::Full);
-        let tengah = n.position();
-        assert!(tengah > 0.0 && tengah < 1.0, "posisi antara: {tengah}");
+        let center = n.position();
+        assert!(
+            center > 0.0 && center < 1.0,
+            "in-between position: {center}"
+        );
 
         n.set_target(0.0);
-        assert_eq!(n.position(), tengah, "retarget tidak boleh memindah posisi");
-        assert!(n.velocity() > 0.0, "kecepatan harus terbawa, bukan dibuang");
-    }
-
-    #[test]
-    fn gerak_dikurangi_menghapus_pantulan() {
-        let bouncy = Spring::bouncy();
-        assert!(bouncy.overshoots(), "spring bouncy harus melewati target");
+        assert_eq!(
+            n.position(),
+            center,
+            "a retarget must not move the position"
+        );
         assert!(
-            !Motion::Reduced.spring(bouncy).overshoots(),
-            "dengan reduce motion, spring tidak boleh memantul lagi"
+            n.velocity() > 0.0,
+            "the velocity must be carried over, not discarded"
         );
     }
 
     #[test]
-    fn fraksi_mengikuti_titik_di_bawah_kursor() {
-        let t = tema();
-        let gaya = GayaLintasan::from_theme(&t);
-        let n = LintasanSpring {
-            nilai: SpringValue::new(0.0),
-            warna: t.color.accent,
-            gaya,
-            label: None,
-            ukuran: Size::new(400.0, gaya.tinggi),
-            on_target: None,
-            menyeret: false,
-        };
-        let (kiri, kanan) = n.rentang();
-        assert_eq!(n.fraksi_dari(Point::new(kiri + gaya.puck * 0.5, 0.0)), 0.0);
-        assert_eq!(n.fraksi_dari(Point::new(kanan + gaya.puck * 0.5, 0.0)), 1.0);
-        // Outside the band it clamps instead of running off the rail.
-        assert_eq!(n.fraksi_dari(Point::new(-999.0, 0.0)), 0.0);
-        assert_eq!(n.fraksi_dari(Point::new(9_999.0, 0.0)), 1.0);
+    fn reduced_motion_removes_the_bounce() {
+        let bouncy = Spring::bouncy();
+        assert!(
+            bouncy.overshoots(),
+            "a bouncy spring must overshoot the target"
+        );
+        assert!(
+            !Motion::Reduced.spring(bouncy).overshoots(),
+            "with reduce motion, the spring must no longer bounce"
+        );
     }
 
     #[test]
-    fn benar_di_kedua_preset() {
+    fn the_fraction_follows_the_point_under_the_cursor() {
+        let t = theme();
+        let style = TrackStyle::from_theme(&t);
+        let n = TrackSpring {
+            value: SpringValue::new(0.0),
+            color: t.color.accent,
+            style,
+            label: None,
+            size: Size::new(400.0, style.height),
+            on_target: None,
+            dragging: false,
+        };
+        let (left, right) = n.span();
+        assert_eq!(
+            n.fraction_from(Point::new(left + style.puck * 0.5, 0.0)),
+            0.0
+        );
+        assert_eq!(
+            n.fraction_from(Point::new(right + style.puck * 0.5, 0.0)),
+            1.0
+        );
+        // Outside the band it clamps instead of running off the rail.
+        assert_eq!(n.fraction_from(Point::new(-999.0, 0.0)), 0.0);
+        assert_eq!(n.fraction_from(Point::new(9_999.0, 0.0)), 1.0);
+    }
+
+    #[test]
+    fn correct_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -959,7 +973,7 @@ mod tests {
                 assert_eq!(ui.scene().clear_color(), t.color.background);
                 // Every colour on the page is a token, so the lane colours
                 // must differ between the two presets exactly as the tokens do.
-                assert_eq!(Jenis::Smooth.warna(&t), t.color.accent);
+                assert_eq!(Kind::Smooth.color(&t), t.color.accent);
             }
         }
     }

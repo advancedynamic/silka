@@ -27,38 +27,29 @@
 //! - the parts that **read** a signal are their own [`component`], so pressing
 //!   a checkbox rebuilds the list and nothing else (§2.5).
 
-use silka_core::app::{component, BuildCtx, ScaleFactor};
-use silka_core::signals::{use_signal, Key, Signal};
-use silka_core::tree::BoxConstraints;
-use silka_core::view::{constrained, div, expanded, View};
-use silka_platform::{run_app_with, window, PlatformError};
-use silka_theme::{ColorToken, Density, FontToken, Preset, ShadowToken, Theme};
-use silka_widgets::{
-    active_fonts, advance, button, button_variant, checkbox, install_fonts, text, text_field,
-    ButtonVariant, Fonts,
-};
+use silka::prelude::*;
 
-use model::Tugas;
+use model::Task;
 
 /// The window title.
-pub const NAMA_APLIKASI: &str = "Todo — silka";
+pub const APP_NAME: &str = "Todo — silka";
 /// The heading inside the card.
-pub const JUDUL: &str = "Tugas hari ini";
+pub const TITLE: &str = "Today's tasks";
 /// The a11y name of the "new task" field — what a screen reader announces, and
 /// what the tests type into.
-pub const KOLOM_BARU: &str = "Tugas baru";
+pub const NEW_TASK: &str = "New task";
 /// The label of the add button.
-pub const TOMBOL_TAMBAH: &str = "Increment";
+pub const ADD_BUTTON: &str = "Add";
 /// The label of the per-row delete button.
-pub const TOMBOL_HAPUS: &str = "Delete";
+pub const DELETE_BUTTON: &str = "Delete";
 /// The label of the button that clears every finished task.
-pub const TOMBOL_BERSIHKAN: &str = "Bersihkan yang selesai";
+pub const CLEAR_DONE_BUTTON: &str = "Clear completed";
 /// What the card says while the list is empty.
-pub const KOSONG: &str = "Belum ada tugas. Tulis satu di atas, lalu tekan Enter.";
+pub const EMPTY: &str = "No tasks yet. Write one above, then press Enter.";
 
 /// The card's width, in steps of the 4pt spacing scale (§2.6): never a raw
 /// pixel count, so a preset with a different unit moves it along.
-const LEBAR_KARTU: f32 = 120.0;
+const CARD_WIDTH: f32 = 120.0;
 
 // ---------------------------------------------------------------------------
 // The model: plain Rust, no framework in sight
@@ -72,32 +63,28 @@ const LEBAR_KARTU: f32 = 120.0;
 pub mod model {
     /// One task.
     #[derive(Debug, Clone, PartialEq, Eq)]
-    pub struct Tugas {
+    pub struct Task {
         /// Stable identity — this is what the view uses as its key, so a
         /// deleted row never makes its neighbours lose their state.
         pub id: u64,
         /// What the user typed.
-        pub judul: String,
+        pub title: String,
         /// Ticked or not.
-        pub selesai: bool,
+        pub done: bool,
     }
 
     /// The list the app opens with — a tutorial whose first screen is empty
     /// teaches nothing about lists.
-    pub fn contoh() -> Vec<Tugas> {
-        [
-            "Baca dokumen tutorial",
-            "Jalankan cargo run",
-            "Ganti preset",
-        ]
-        .into_iter()
-        .enumerate()
-        .map(|(i, judul)| Tugas {
-            id: i as u64 + 1,
-            judul: judul.to_string(),
-            selesai: i == 0,
-        })
-        .collect()
+    pub fn example() -> Vec<Task> {
+        ["Read the tutorial", "Run cargo run", "Change the preset"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, title)| Task {
+                id: i as u64 + 1,
+                title: title.to_string(),
+                done: i == 0,
+            })
+            .collect()
     }
 
     /// The next free id: one past the largest currently on the list.
@@ -106,56 +93,56 @@ pub mod model {
     /// tasks that exist right now**, because that is what a key identifies. An
     /// id freed by deleting the last task does come back around, and nothing
     /// notices: the old row was destroyed a frame earlier.
-    pub fn id_berikutnya(daftar: &[Tugas]) -> u64 {
-        daftar.iter().map(|t| t.id).max().unwrap_or(0) + 1
+    pub fn next_id(list: &[Task]) -> u64 {
+        list.iter().map(|t| t.id).max().unwrap_or(0) + 1
     }
 
     /// Append a task, ignoring blank input.
     ///
     /// Returns `true` when something was actually added — that is the signal
     /// the caller uses to decide whether to clear the input field.
-    pub fn tambah(daftar: &mut Vec<Tugas>, judul: &str) -> bool {
-        let judul = judul.trim();
-        if judul.is_empty() {
+    pub fn add(list: &mut Vec<Task>, title: &str) -> bool {
+        let title = title.trim();
+        if title.is_empty() {
             return false;
         }
-        let id = id_berikutnya(daftar);
-        daftar.push(Tugas {
+        let id = next_id(list);
+        list.push(Task {
             id,
-            judul: judul.to_string(),
-            selesai: false,
+            title: title.to_string(),
+            done: false,
         });
         true
     }
 
     /// Tick or untick one task.
-    pub fn setel_selesai(daftar: &mut [Tugas], id: u64, selesai: bool) {
-        if let Some(t) = daftar.iter_mut().find(|t| t.id == id) {
-            t.selesai = selesai;
+    pub fn set_done(list: &mut [Task], id: u64, done: bool) {
+        if let Some(t) = list.iter_mut().find(|t| t.id == id) {
+            t.done = done;
         }
     }
 
     /// Remove one task.
-    pub fn hapus(daftar: &mut Vec<Tugas>, id: u64) {
-        daftar.retain(|t| t.id != id);
+    pub fn delete(list: &mut Vec<Task>, id: u64) {
+        list.retain(|t| t.id != id);
     }
 
     /// Remove every finished task.
-    pub fn bersihkan(daftar: &mut Vec<Tugas>) {
-        daftar.retain(|t| !t.selesai);
+    pub fn clear_done(list: &mut Vec<Task>) {
+        list.retain(|t| !t.done);
     }
 
     /// How many tasks are ticked.
-    pub fn jumlah_selesai(daftar: &[Tugas]) -> usize {
-        daftar.iter().filter(|t| t.selesai).count()
+    pub fn done_count(list: &[Task]) -> usize {
+        list.iter().filter(|t| t.done).count()
     }
 
     /// The line shown at the bottom of the card.
-    pub fn ringkasan(daftar: &[Tugas]) -> String {
-        if daftar.is_empty() {
-            return "Tidak ada tugas".to_string();
+    pub fn summary(list: &[Task]) -> String {
+        if list.is_empty() {
+            return "No tasks".to_string();
         }
-        format!("{} dari {} selesai", jumlah_selesai(daftar), daftar.len())
+        format!("{} of {} done", done_count(list), list.len())
     }
 }
 
@@ -163,55 +150,15 @@ pub mod model {
 // main: one window, one view tree
 // ---------------------------------------------------------------------------
 
-fn main() -> Result<(), PlatformError> {
-    // One text engine for the whole application: scanning system fonts is
-    // expensive and the glyph atlas has to be shared, so the same glyph is
-    // never rasterised twice (§3.3).
-    let fonts = Fonts::new();
-    // One line, once: from here on every constructor finds the engine by
-    // itself, which is what lets the view below read like Dart (§2.5).
-    install_fonts(&fonts);
-
-    let config = window(NAMA_APLIKASI)
-        .size(520.0, 640.0)
-        .min_size(380.0, 420.0)
-        .preset(preset_dari_argumen(std::env::args().skip(1)))
-        // Drawn at the size of the native windows beside it.
-        .density(Density::Compact)
-        // Without an argument the app follows OS dark mode live
-        // (INTEGRASI-NATIVE §6).
-        .follow_system_appearance()
-        // The one line that hands the glyph atlas to the backend; without it
-        // every label renders blank.
-        .glyphs(fonts.shared());
-
-    // `advance` ticks every widget's springs once per frame. The event loop
-    // still sleeps as soon as they settle — animation does not break the
-    // "render only when dirty" promise (§3.5).
-    run_app_with(config, aplikasi, advance)
+fn main() -> silka::Result {
+    window().theme_args().run(application)
 }
 
-/// `--preset tailwind` picks the other first-party preset (§2.7).
+/// The window, described once: `main` opens it, the tests drive it without one.
 ///
-/// A free function so the argument rule can be unit tested; `main` itself
-/// cannot be.
-pub fn preset_dari_argumen(args: impl Iterator<Item = String>) -> Preset {
-    let args: Vec<String> = args.collect();
-    let mut i = 0;
-    let mut preset = Preset::Cupertino;
-    while i < args.len() {
-        if args[i] == "--preset" {
-            if let Some(v) = args.get(i + 1) {
-                preset = match v.as_str() {
-                    "tailwind" | "shadcn" => Preset::Tailwind,
-                    _ => Preset::Cupertino,
-                };
-                i += 1;
-            }
-        }
-        i += 1;
-    }
-    preset
+/// Fonts, springs, the screen's scale and the OS dark mode are [`app`]'s job.
+fn window() -> silka::App {
+    app(APP_NAME).size(520.0, 640.0).min_size(380.0, 420.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -220,31 +167,20 @@ pub fn preset_dari_argumen(args: impl Iterator<Item = String>) -> Preset {
 
 /// The whole application, as one view tree.
 ///
-/// Read in the root scope: theme and scale factor. Everything that changes
-/// while the app runs is read **below** this, inside components, so typing a
-/// letter never rebuilds the page.
-pub fn aplikasi(cx: &BuildCtx) -> View {
-    let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-    // Text is rasterised at the real screen resolution; the logical sizes
-    // below never change with it (§3.3).
-    let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
-    active_fonts().set_scale_factor(dpi.get());
-
+/// Everything that changes while the app runs is read **below** this, inside
+/// components, so typing a letter never rebuilds the page.
+pub fn application(_cx: &BuildCtx) -> View {
     // Two pieces of state, and that is the entire application state.
-    let daftar = use_signal(model::contoh);
-    let masukan = use_signal(String::new);
+    let list = use_signal(model::example);
+    let input = use_signal(String::new);
 
+    let width = active_theme().space(CARD_WIDTH);
     div()
         .items_center()
         .p_8()
         .child(constrained(
-            BoxConstraints::new(
-                t.space(LEBAR_KARTU),
-                t.space(LEBAR_KARTU),
-                0.0,
-                f32::INFINITY,
-            ),
-            kartu(daftar, masukan),
+            BoxConstraints::new(width, width, 0.0, f32::INFINITY),
+            card(list, input),
         ))
         .into()
 }
@@ -255,7 +191,7 @@ pub fn aplikasi(cx: &BuildCtx) -> View {
 /// `ShadowToken::Md`); the ambient theme turns it into a number while the view
 /// is being built, which is why the same code is correct in both presets and in
 /// both appearances (§2.6, §2.7).
-fn kartu(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) -> View {
+fn card(list: Signal<Vec<Task>>, input: Signal<String>) -> View {
     div()
         .gap_5()
         .p_6()
@@ -265,39 +201,39 @@ fn kartu(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) -> View {
         .border_color(ColorToken::Separator)
         .elevation(ShadowToken::Md)
         .child(
-            text(JUDUL)
+            text(TITLE)
                 .font(FontToken::Title2)
                 .text_color(ColorToken::Label)
                 .single_line(),
         )
-        .child(formulir(daftar, masukan))
-        .child(isi(daftar))
-        .child(kaki(daftar))
+        .child(form(list, input))
+        .child(content(list))
+        .child(footer(list))
         .into()
 }
 
 /// The input row, as **its own component**.
 ///
-/// It is the only place `masukan` is read, so a keystroke rebuilds this row and
+/// It is the only place `input` is read, so a keystroke rebuilds this row and
 /// nothing else. The field keeps its caret, its selection, and its IME
 /// composition across those rebuilds because its [`Key`] is stable (§2.5).
-fn formulir(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) -> View {
-    component("formulir", move |_cx| {
+fn form(list: Signal<Vec<Task>>, input: Signal<String>) -> View {
+    component("form", move |_cx| {
         div()
             .flex()
             .items_center()
             .gap_3()
             .child(expanded(
-                text_field(masukan.get())
-                    .key("baru")
-                    .label(KOLOM_BARU)
-                    .placeholder("Apa yang mau dikerjakan?")
-                    .on_change(move |s| masukan.set(s.to_string()))
+                text_field(input.get())
+                    .key("new")
+                    .label(NEW_TASK)
+                    .placeholder("What needs doing?")
+                    .on_change(move |s| input.set(s.to_string()))
                     // Enter adds the task — the keyboard is not a second-class
                     // citizen (`KOMPONEN.md` Definition of Done).
-                    .on_submit(move |_| kirim(daftar, masukan)),
+                    .on_submit(move |_| submit(list, input)),
             ))
-            .child(button(TOMBOL_TAMBAH).on_press(move || kirim(daftar, masukan)))
+            .child(button(ADD_BUTTON).on_press(move || submit(list, input)))
             .into()
     })
 }
@@ -305,14 +241,14 @@ fn formulir(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) -> View {
 /// The task rows, as **their own component**: ticking a box rebuilds this list
 /// and leaves the input field — and whatever is being typed into it —
 /// untouched.
-fn isi(daftar: Signal<Vec<Tugas>>) -> View {
-    component("isi", move |_cx| {
-        let tugas = daftar.get();
-        if tugas.is_empty() {
+fn content(list: Signal<Vec<Task>>) -> View {
+    component("content", move |_cx| {
+        let task = list.get();
+        if task.is_empty() {
             return div()
                 .py_4()
                 .child(
-                    text(KOSONG)
+                    text(EMPTY)
                         .text_base()
                         .text_color(ColorToken::TertiaryLabel),
                 )
@@ -320,7 +256,7 @@ fn isi(daftar: Signal<Vec<Tugas>>) -> View {
         }
         div()
             .gap_1()
-            .children(tugas.iter().map(|tg| baris(daftar, tg)))
+            .children(task.iter().map(|tg| row(list, tg)))
             .into()
     })
 }
@@ -330,11 +266,11 @@ fn isi(daftar: Signal<Vec<Tugas>>) -> View {
 /// The key is the task's id, not its position — that is what keeps the widget
 /// state (a half-finished spring, the focus ring) attached to the *task* when a
 /// row above it is deleted.
-fn baris(daftar: Signal<Vec<Tugas>>, tugas: &Tugas) -> View {
-    let id = tugas.id;
-    let kunci = Key::num(id as i64);
+fn row(list: Signal<Vec<Task>>, task: &Task) -> View {
+    let id = task.id;
+    let key = Key::num(id as i64);
     div()
-        .key(kunci.clone())
+        .key(key.clone())
         .flex()
         .items_center()
         .gap_2()
@@ -342,39 +278,39 @@ fn baris(daftar: Signal<Vec<Tugas>>, tugas: &Tugas) -> View {
             // The label belongs to the checkbox: clicking the words toggles the
             // box, and a screen reader announces the task once, not twice
             // (§3.8).
-            checkbox(tugas.judul.clone())
-                .key(kunci)
-                .checked(tugas.selesai)
-                .on_toggle(move |on| daftar.update(|d| model::setel_selesai(d, id, on))),
+            checkbox(task.title.clone())
+                .key(key)
+                .checked(task.done)
+                .on_toggle(move |on| list.update(|d| model::set_done(d, id, on))),
         ))
         .child(
-            button_variant(TOMBOL_HAPUS, ButtonVariant::Ghost)
+            button_variant(DELETE_BUTTON, ButtonVariant::Ghost)
                 .key(Key::num(-(id as i64) - 1))
-                .on_press(move || daftar.update(|d| model::hapus(d, id))),
+                .on_press(move || list.update(|d| model::delete(d, id))),
         )
         .into()
 }
 
 /// The footer: the count on the left, the cleanup button on the right.
-fn kaki(daftar: Signal<Vec<Tugas>>) -> View {
-    component("kaki", move |_cx| {
-        let tugas = daftar.get();
-        let ada_selesai = model::jumlah_selesai(&tugas) > 0;
+fn footer(list: Signal<Vec<Task>>) -> View {
+    component("footer", move |_cx| {
+        let task = list.get();
+        let any_done = model::done_count(&task) > 0;
         div()
             .flex()
             .items_center()
             .justify_between()
             .gap_3()
             .child(
-                text(model::ringkasan(&tugas))
+                text(model::summary(&task))
                     .text_sm()
                     .text_color(ColorToken::SecondaryLabel)
                     .single_line(),
             )
             .child(
-                button_variant(TOMBOL_BERSIHKAN, ButtonVariant::Secondary)
-                    .disabled(!ada_selesai)
-                    .on_press(move || daftar.update(model::bersihkan)),
+                button_variant(CLEAR_DONE_BUTTON, ButtonVariant::Secondary)
+                    .disabled(!any_done)
+                    .on_press(move || list.update(model::clear_done)),
             )
             .into()
     })
@@ -385,10 +321,10 @@ fn kaki(daftar: Signal<Vec<Tugas>>) -> View {
 /// `peek()` rather than `get()` on purpose: this runs inside an event handler,
 /// not inside a build, so there is no scope to subscribe — and reading without
 /// tracking makes that explicit.
-fn kirim(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) {
-    let judul = masukan.peek();
-    if daftar.update(|d| model::tambah(d, &judul)) {
-        masukan.set(String::new());
+fn submit(list: Signal<Vec<Task>>, input: Signal<String>) {
+    let title = input.peek();
+    if list.update(|d| model::add(d, &title)) {
+        input.set(String::new());
     }
 }
 
@@ -399,241 +335,167 @@ fn kirim(daftar: Signal<Vec<Tugas>>, masukan: Signal<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use silka_core::app::AppRuntime;
-    use silka_core::input::{
-        Event, KeyCode, KeyEvent, NamedKey, PointerButton, PointerEvent, PointerPhase,
-    };
-    use silka_paint::{Point, Rect, Size};
-    use silka_platform::headless_app;
-    use silka_theme::Appearance;
-    use std::time::Duration;
-
-    const VIEWPORT: Size = Size::new(520.0, 640.0);
+    use silka::core::NamedKey;
+    use silka::testing::Simulator;
 
     // -- the model, without a window ----------------------------------------
 
     #[test]
-    fn tambah_mengabaikan_masukan_kosong() {
+    fn add_ignores_empty_input() {
         let mut d = Vec::new();
-        assert!(!model::tambah(&mut d, "   "));
-        assert!(!model::tambah(&mut d, ""));
+        assert!(!model::add(&mut d, "   "));
+        assert!(!model::add(&mut d, ""));
         assert!(d.is_empty());
     }
 
     #[test]
-    fn tambah_memangkas_spasi_dan_memberi_id_baru() {
+    fn add_trims_whitespace_and_assigns_a_new_id() {
         let mut d = Vec::new();
-        assert!(model::tambah(&mut d, "  beli kopi  "));
-        assert!(model::tambah(&mut d, "tulis tutorial"));
-        assert_eq!(d[0].judul, "beli kopi");
+        assert!(model::add(&mut d, "  buy coffee  "));
+        assert!(model::add(&mut d, "write tutorial"));
+        assert_eq!(d[0].title, "buy coffee");
         assert_eq!(d[0].id, 1);
         assert_eq!(d[1].id, 2);
-        assert!(!d[0].selesai);
+        assert!(!d[0].done);
     }
 
     #[test]
-    fn id_selalu_unik_di_antara_tugas_yang_hidup() {
+    fn ids_are_always_unique_among_live_tasks() {
         let mut d = Vec::new();
-        for judul in ["a", "b", "c"] {
-            model::tambah(&mut d, judul);
+        for title in ["a", "b", "c"] {
+            model::add(&mut d, title);
         }
         // Delete from the middle: the next id still has to clear the largest
         // one still on the list, or two rows would share a key.
-        model::hapus(&mut d, 2);
-        model::tambah(&mut d, "d");
+        model::delete(&mut d, 2);
+        model::add(&mut d, "d");
         assert_eq!(d.iter().map(|t| t.id).collect::<Vec<_>>(), vec![1, 3, 4]);
 
-        let mut unik: Vec<u64> = d.iter().map(|t| t.id).collect();
-        unik.sort_unstable();
-        unik.dedup();
-        assert_eq!(unik.len(), d.len(), "setiap tugas hidup punya id sendiri");
+        let mut unique: Vec<u64> = d.iter().map(|t| t.id).collect();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(unique.len(), d.len(), "every live task has its own id");
     }
 
     #[test]
-    fn centang_dan_bersihkan() {
-        let mut d = model::contoh();
-        let semula = d.len();
-        model::setel_selesai(&mut d, 2, true);
-        assert_eq!(model::jumlah_selesai(&d), 2);
-        model::bersihkan(&mut d);
-        assert_eq!(d.len(), semula - 2);
-        assert_eq!(model::jumlah_selesai(&d), 0);
+    fn check_and_clear() {
+        let mut d = model::example();
+        let originally = d.len();
+        model::set_done(&mut d, 2, true);
+        assert_eq!(model::done_count(&d), 2);
+        model::clear_done(&mut d);
+        assert_eq!(d.len(), originally - 2);
+        assert_eq!(model::done_count(&d), 0);
     }
 
     #[test]
-    fn ringkasan_membaca_wajar() {
-        assert_eq!(model::ringkasan(&[]), "Tidak ada tugas");
-        let d = model::contoh();
-        assert_eq!(model::ringkasan(&d), format!("1 dari {} selesai", d.len()));
-    }
-
-    #[test]
-    fn preset_dipilih_lewat_argumen() {
-        let p = |args: &[&str]| preset_dari_argumen(args.iter().map(|s| s.to_string()));
-        assert_eq!(p(&[]), Preset::Cupertino);
-        assert_eq!(p(&["--preset", "tailwind"]), Preset::Tailwind);
-        assert_eq!(p(&["--preset", "shadcn"]), Preset::Tailwind);
-        assert_eq!(p(&["--preset", "ngawur"]), Preset::Cupertino);
-        assert_eq!(p(&["--preset"]), Preset::Cupertino);
+    fn summary_reads_naturally() {
+        assert_eq!(model::summary(&[]), "No tasks");
+        let d = model::example();
+        assert_eq!(model::summary(&d), format!("1 of {} done", d.len()));
     }
 
     // -- the app, still without a window ------------------------------------
 
-    /// A deterministic text engine: with no system fonts, results do not depend
-    /// on whichever fonts happen to be installed on the CI machine (§9.5).
-    fn fonts() -> Fonts {
-        Fonts::bundled_only()
-    }
-
-    /// The app assembled **exactly the way `run_app_with` does it**.
-    fn ui(theme: Theme, fonts: &Fonts) -> AppRuntime {
-        // The deterministic engine becomes *the* engine for this thread, so the
-        // constructors under test resolve to the same atlas the assertions read.
-        install_fonts(fonts);
-        headless_app(theme, aplikasi).sized(VIEWPORT.width, VIEWPORT.height)
-    }
-
-    /// A node's rectangle **according to the accessibility tree** — so the tests
-    /// click exactly where a screen reader announces (§3.8).
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
-            .bounds
-    }
-
-    fn ada(ui: &AppRuntime, label: &str) -> bool {
-        ui.access_tree().find_label(label).is_some()
-    }
-
-    /// One full click through the input layer: move, press, release.
-    fn klik(ui: &mut AppRuntime, titik: Point) {
-        for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
-                .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
-                .button(PointerButton::Primary),
-        ] {
-            ui.dispatch(&Event::Pointer(e));
-        }
-    }
-
-    fn klik_label(ui: &mut AppRuntime, label: &str) {
-        let p = kotak(ui, label).center();
-        klik(ui, p);
-        ui.frame();
-    }
-
-    fn ketik(ui: &mut AppRuntime, teks: &str) {
-        for (i, c) in teks.chars().enumerate() {
-            ui.dispatch(&Event::Key(KeyEvent::pressed(
-                KeyCode::Character(c),
-                Duration::from_millis(i as u64 * 10),
-            )));
-        }
-        ui.frame();
+    /// The window `main` opens, driven without one.
+    fn ui(theme: Theme) -> Simulator {
+        window()
+            .window(|w| w.theme(theme))
+            .test(application)
+            .size(520.0, 640.0)
     }
 
     #[test]
-    fn kartu_menampilkan_judul_setiap_tugas() {
-        let f = fonts();
-        let mut ui = ui(Theme::cupertino(Appearance::Dark), &f);
+    fn the_card_shows_the_title_of_every_task() {
+        let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        for t in model::contoh() {
-            assert!(ada(&ui, &t.judul), "tugas {:?} tidak tampil", t.judul);
+        for t in model::example() {
+            assert!(ui.has_label(&t.title), "task {:?} is not shown", t.title);
         }
-        assert!(ada(&ui, JUDUL));
-        assert!(ada(&ui, KOLOM_BARU), "kolom masukan punya nama a11y");
-        assert!(ada(&ui, TOMBOL_TAMBAH));
-        assert!(ui.is_idle(), "halaman diam tidak menyisakan pekerjaan");
+        assert!(ui.has_label(TITLE));
+        assert!(ui.has_label(NEW_TASK), "the input field has an a11y name");
+        assert!(ui.has_label(ADD_BUTTON));
+        assert!(ui.ui().is_idle(), "an idle page leaves no work behind");
     }
 
     #[test]
-    fn mengetik_lalu_enter_menambah_tugas() {
-        let f = fonts();
-        let mut ui = ui(Theme::cupertino(Appearance::Light), &f);
+    fn typing_then_enter_adds_a_task() {
+        let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
 
-        klik_label(&mut ui, KOLOM_BARU);
-        ketik(&mut ui, "beli kopi");
-        ui.dispatch(&Event::Key(KeyEvent::pressed(
-            KeyCode::Named(NamedKey::Enter),
-            Duration::from_millis(200),
-        )));
-        ui.frame();
+        ui.click_label(NEW_TASK).settle();
+        ui.type_text("buy coffee");
+        ui.key(NamedKey::Enter).settle();
 
-        assert!(ada(&ui, "beli kopi"), "tugas baru muncul di daftar");
-        assert!(ada(&ui, "1 dari 4 selesai"), "daftar bertambah satu");
+        assert!(
+            ui.has_label("buy coffee"),
+            "the new task appears in the list"
+        );
+        assert!(ui.has_label("1 of 4 done"), "the list grew by one");
 
         // The field emptied itself, so a second Enter adds nothing at all.
-        ui.dispatch(&Event::Key(KeyEvent::pressed(
-            KeyCode::Named(NamedKey::Enter),
-            Duration::from_millis(300),
-        )));
-        ui.frame();
-        assert!(ada(&ui, "1 dari 4 selesai"), "kolom sudah kosong lagi");
+        ui.key(NamedKey::Enter).settle();
+        assert!(ui.has_label("1 of 4 done"), "the field is empty again");
     }
 
     #[test]
-    fn tombol_tambah_melakukan_hal_yang_sama_dengan_enter() {
-        let f = fonts();
-        let mut ui = ui(Theme::tailwind(Appearance::Light), &f);
+    fn the_add_button_does_the_same_as_enter() {
+        let mut ui = ui(Theme::tailwind(Appearance::Light));
         ui.frame();
 
-        klik_label(&mut ui, KOLOM_BARU);
-        ketik(&mut ui, "tulis dokumen");
-        klik_label(&mut ui, TOMBOL_TAMBAH);
-        assert!(ada(&ui, "tulis dokumen"));
+        ui.click_label(NEW_TASK).settle();
+        ui.type_text("write documentation");
+        ui.click_label(ADD_BUTTON).settle();
+        assert!(ui.has_label("write documentation"));
     }
 
     #[test]
-    fn mencentang_dan_menghapus_lewat_klik() {
-        let f = fonts();
-        let mut ui = ui(Theme::cupertino(Appearance::Dark), &f);
+    fn checking_and_deleting_by_click() {
+        let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let awal = model::contoh();
-        let kedua = awal[1].judul.clone();
+        let initial = model::example();
+        let second = initial[1].title.clone();
 
         // One of the three sample tasks starts ticked.
-        assert!(ada(&ui, "1 dari 3 selesai"));
+        assert!(ui.has_label("1 of 3 done"));
 
-        klik_label(&mut ui, &kedua);
-        assert!(ada(&ui, "2 dari 3 selesai"), "centang terbaca di ringkasan");
+        ui.click_label(&second).settle();
+        assert!(
+            ui.has_label("2 of 3 done"),
+            "the check is reflected in the summary"
+        );
 
-        klik_label(&mut ui, TOMBOL_BERSIHKAN);
-        assert!(!ada(&ui, &kedua), "tugas selesai ikut dibersihkan");
-        assert!(ada(&ui, "0 dari 1 selesai"));
+        ui.click_label(CLEAR_DONE_BUTTON).settle();
+        assert!(!ui.has_label(&second), "the completed task is cleared too");
+        assert!(ui.has_label("0 of 1 done"));
 
         // Deleting the last one empties the card.
-        klik_label(&mut ui, TOMBOL_HAPUS);
-        assert!(ada(&ui, KOSONG), "kartu kosong punya kalimatnya sendiri");
+        ui.click_label(DELETE_BUTTON).settle();
+        assert!(ui.has_label(EMPTY), "an empty card has its own sentence");
     }
 
     #[test]
-    fn warna_selalu_datang_dari_token_di_kedua_preset() {
+    fn colors_always_come_from_tokens_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let f = fonts();
-                let mut ui = ui(t, &f);
+                let mut ui = ui(t);
                 ui.frame();
                 assert_eq!(ui.scene().clear_color(), t.color.background);
 
-                let warna: Vec<_> = ui
+                let color: Vec<_> = ui
                     .scene()
                     .commands()
                     .iter()
                     .filter_map(|c| match c {
-                        silka_paint::Command::GlyphRun(r) => Some(r.color),
+                        silka::paint::Command::GlyphRun(r) => Some(r.color),
                         _ => None,
                     })
                     .collect();
-                assert!(!warna.is_empty(), "kartu tanpa teks sama sekali");
-                for w in warna {
+                assert!(!color.is_empty(), "the card has no text at all");
+                for w in color {
                     assert!(
                         w == t.color.label
                             || w == t.color.secondary_label
@@ -641,7 +503,7 @@ mod tests {
                             || w == t.color.disabled_label
                             || w == t.color.accent
                             || w == t.color.on_accent,
-                        "warna teks lepas dari token: {w:?} ({preset:?} {appearance:?})"
+                        "text color is not from a token: {w:?} ({preset:?} {appearance:?})"
                     );
                 }
             }
@@ -649,24 +511,25 @@ mod tests {
     }
 
     #[test]
-    fn ganti_theme_tidak_menghapus_state() {
-        let f = fonts();
-        let mut ui = ui(Theme::cupertino(Appearance::Light), &f);
+    fn a_theme_change_does_not_erase_state() {
+        let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
 
-        klik_label(&mut ui, KOLOM_BARU);
-        ketik(&mut ui, "bertahan");
-        klik_label(&mut ui, TOMBOL_TAMBAH);
-        assert!(ada(&ui, "bertahan"));
+        ui.click_label(NEW_TASK).settle();
+        ui.type_text("survivor");
+        ui.click_label(ADD_BUTTON).settle();
+        assert!(ui.has_label("survivor"));
 
-        let gelap = Theme::tailwind(Appearance::Dark);
-        ui.env::<Signal<Theme>>()
-            .expect("run_app menitipkan theme")
-            .set(gelap);
-        ui.set_clear_color(gelap.color.background);
-        ui.frame();
+        let dark = Theme::tailwind(Appearance::Dark);
+        let theme = ThemeControl::in_app(ui.ui());
+        theme.set_preset(dark.preset);
+        theme.set_appearance(Some(dark.appearance));
+        ui.settle();
 
-        assert!(ada(&ui, "bertahan"), "state hidup melewati ganti preset");
-        assert_eq!(ui.scene().clear_color(), gelap.color.background);
+        assert!(
+            ui.has_label("survivor"),
+            "the state survives a preset change"
+        );
+        assert_eq!(theme.theme().color, dark.color);
     }
 }

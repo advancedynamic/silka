@@ -4,13 +4,13 @@
 //! # use silka_chart::{line_chart_in, format::NumberFormat};
 //! # use silka_widgets::Fonts;
 //! # use silka_theme::{Appearance, Theme};
-//! # struct Tx { tanggal: f64, nilai: f64 }
+//! # struct Tx { date: f64, value: f64 }
 //! # let fonts = Fonts::bundled_only();
 //! # let theme = Theme::cupertino(Appearance::Dark);
-//! # let data = vec![Tx { tanggal: 20_000.0, nilai: 12.0 }, Tx { tanggal: 20_030.0, nilai: 18.0 }];
+//! # let data = vec![Tx { date: 20_000.0, value: 12.0 }, Tx { date: 20_030.0, value: 18.0 }];
 //! line_chart_in(&fonts, &theme, data)
-//!     .x(|d: &Tx| d.tanggal)
-//!     .y(|d: &Tx| d.nilai)
+//!     .x(|d: &Tx| d.date)
+//!     .y(|d: &Tx| d.value)
 //!     .time()
 //!     .legend(true)
 //!     .animated(true);
@@ -118,23 +118,23 @@ impl ViewNode for ChartProps {
         // rebuild owned.
         n.on_hover = self.on_hover.clone();
 
-        let data_berubah = n.data != self.data;
-        let spec_berubah = n.spec != self.spec;
-        let style_berubah = n.style != self.style || n.fonts != self.fonts;
-        if !data_berubah && !spec_berubah && !style_berubah {
+        let data_changed = n.data != self.data;
+        let spec_changed = n.spec != self.spec;
+        let style_changed = n.style != self.style || n.fonts != self.fonts;
+        if !data_changed && !spec_changed && !style_changed {
             return Dirty::NONE;
         }
 
         n.spec = self.spec.clone();
         n.style = self.style.clone();
         n.fonts = self.fonts.clone();
-        if data_berubah {
+        if data_changed {
             n.data = self.data.clone();
             // `false` = this is a data *change*, so every value springs from
             // where it already is, carrying its velocity, instead of restarting
             // from the baseline (§3.5).
             n.sync_springs(false);
-        } else if spec_berubah {
+        } else if spec_changed {
             n.sync_springs(false);
         }
         n.invalidate();
@@ -1050,37 +1050,37 @@ mod tests {
     use std::cell::RefCell;
 
     struct Tx {
-        hari: f64,
-        nilai: f64,
-        biaya: f64,
-        nama: &'static str,
+        day: f64,
+        value: f64,
+        cost: f64,
+        name: &'static str,
     }
 
     fn data() -> Vec<Tx> {
         vec![
             Tx {
-                hari: 0.0,
-                nilai: 10.0,
-                biaya: 4.0,
-                nama: "Jan",
+                day: 0.0,
+                value: 10.0,
+                cost: 4.0,
+                name: "Jan",
             },
             Tx {
-                hari: 31.0,
-                nilai: 24.0,
-                biaya: 9.0,
-                nama: "Feb",
+                day: 31.0,
+                value: 24.0,
+                cost: 9.0,
+                name: "Feb",
             },
             Tx {
-                hari: 59.0,
-                nilai: 18.0,
-                biaya: 6.0,
-                nama: "Mar",
+                day: 59.0,
+                value: 18.0,
+                cost: 6.0,
+                name: "Mar",
             },
             Tx {
-                hari: 90.0,
-                nilai: 30.0,
-                biaya: 11.0,
-                nama: "Apr",
+                day: 90.0,
+                value: 30.0,
+                cost: 11.0,
+                name: "Apr",
             },
         ]
     }
@@ -1089,10 +1089,10 @@ mod tests {
         (Fonts::bundled_only(), Theme::cupertino(Appearance::Dark))
     }
 
-    fn pohon(view: impl Into<View>, ukuran: Size) -> RenderTree {
+    fn sample_tree(view: impl Into<View>, size: Size) -> RenderTree {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, view);
-        tree.layout(BoxConstraints::tight(ukuran));
+        tree.layout(BoxConstraints::tight(size));
         tree
     }
 
@@ -1102,14 +1102,14 @@ mod tests {
     }
 
     #[test]
-    fn rantai_gaya_dart_menghasilkan_deret_yang_benar() {
+    fn the_dart_style_chain_produces_the_right_series() {
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             silka_core::view::column([View::from(
                 line_chart_in(&f, &t, data())
-                    .x(|d: &Tx| d.hari)
-                    .y_named("Pendapatan", |d: &Tx| d.nilai)
-                    .y_named("Biaya", |d: &Tx| d.biaya)
+                    .x(|d: &Tx| d.day)
+                    .y_named("Revenue", |d: &Tx| d.value)
+                    .y_named("Cost", |d: &Tx| d.cost)
                     .time()
                     .legend(true),
             )]),
@@ -1119,28 +1119,28 @@ mod tests {
             .node_ref::<ChartBox>(tree.children(tree.children(tree.root())[0])[0])
             .expect("node chart");
         assert_eq!(node.data().series.len(), 2);
-        assert_eq!(node.data().series[0].name, "Pendapatan");
+        assert_eq!(node.data().series[0].name, "Revenue");
         assert_eq!(node.data().series[0].values, vec![10.0, 24.0, 18.0, 30.0]);
         assert_eq!(node.data().x, vec![0.0, 31.0, 59.0, 90.0]);
     }
 
     #[test]
-    fn tanpa_x_posisi_adalah_indeks() {
+    fn without_x_the_position_is_the_index() {
         let (f, t) = env();
-        let tree = pohon(
-            bar_chart_in(&f, &t, data()).y(|d: &Tx| d.nilai),
+        let tree = sample_tree(
+            bar_chart_in(&f, &t, data()).y(|d: &Tx| d.value),
             Size::new(400.0, 300.0),
         );
         assert_eq!(chart(&tree).data().x, vec![0.0, 1.0, 2.0, 3.0]);
     }
 
     #[test]
-    fn deret_tanpa_nama_diberi_nomor_urut() {
+    fn unnamed_series_get_a_sequence_number() {
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             line_chart_in(&f, &t, data())
-                .y(|d: &Tx| d.nilai)
-                .y(|d: &Tx| d.biaya),
+                .y(|d: &Tx| d.value)
+                .y(|d: &Tx| d.cost),
             Size::new(400.0, 300.0),
         );
         let d = chart(&tree).data();
@@ -1149,25 +1149,25 @@ mod tests {
     }
 
     #[test]
-    fn nilai_kosong_menjadi_lubang_bukan_nol() {
+    fn empty_values_become_gaps_not_zero() {
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             line_chart_in(&f, &t, data())
-                .y_opt("Sebagian", |d: &Tx| (d.nilai > 15.0).then_some(d.nilai)),
+                .y_opt("Partial", |d: &Tx| (d.value > 15.0).then_some(d.value)),
             Size::new(400.0, 300.0),
         );
         let s = &chart(&tree).data().series[0];
-        assert_eq!(s.value(0), None, "10 di bawah ambang → lubang");
+        assert_eq!(s.value(0), None, "10 is below the threshold → a gap");
         assert_eq!(s.value(1), Some(24.0));
     }
 
     #[test]
-    fn legend_satu_deret_dimatikan_diam_diam() {
+    fn a_single_series_legend_is_quietly_turned_off() {
         // A one-entry legend is noise the title already covers.
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             line_chart_in(&f, &t, data())
-                .y(|d: &Tx| d.nilai)
+                .y(|d: &Tx| d.value)
                 .legend(true),
             Size::new(400.0, 300.0),
         );
@@ -1177,78 +1177,78 @@ mod tests {
     }
 
     #[test]
-    fn chart_mengisi_kotak_yang_diberikan() {
+    fn the_chart_fills_the_box_it_is_given() {
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             bar_chart_in(&f, &t, data())
-                .y(|d: &Tx| d.nilai)
-                .x_label(|d: &Tx| d.nama.to_string()),
+                .y(|d: &Tx| d.value)
+                .x_label(|d: &Tx| d.name.to_string()),
             Size::new(500.0, 320.0),
         );
         let id = tree.children(tree.root())[0];
         assert_eq!(tree.size(id), Size::new(500.0, 320.0));
-        let g = chart(&tree).geometry().expect("geometri");
+        let g = chart(&tree).geometry().expect("geometry");
         // The plot lives inside the node, with room left for the axes.
         assert!(
             g.plot.min_x() > 0.0,
-            "sumbu nilai butuh ruang: {:?}",
+            "the value axis needs room: {:?}",
             g.plot
         );
         assert!(
             g.plot.max_y() < 320.0,
-            "sumbu kategori butuh ruang: {:?}",
+            "the category axis needs room: {:?}",
             g.plot
         );
         assert!(g.plot.size.width > 100.0 && g.plot.size.height > 100.0);
     }
 
     #[test]
-    fn label_kategori_dipakai_sebagai_tick() {
+    fn category_labels_are_used_as_ticks() {
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             bar_chart_in(&f, &t, data())
-                .y(|d: &Tx| d.nilai)
-                .x_label(|d: &Tx| d.nama.to_string()),
+                .y(|d: &Tx| d.value)
+                .x_label(|d: &Tx| d.name.to_string()),
             Size::new(500.0, 320.0),
         );
-        let g = chart(&tree).geometry().expect("geometri");
+        let g = chart(&tree).geometry().expect("geometry");
         let label: Vec<&str> = g.category_ticks.iter().map(|t| t.label.as_str()).collect();
         assert_eq!(label, vec!["Jan", "Feb", "Mar", "Apr"]);
     }
 
     #[test]
-    fn diff_tanpa_perubahan_tidak_menandai_apa_pun() {
+    fn a_diff_without_changes_marks_nothing() {
         // The property that keeps a chart cheap: rebuilding the view with the
         // same data must not schedule layout, paint, or a frame.
         let (f, t) = env();
         let mut tree = RenderTree::new();
-        let bikin = |f: &Fonts, t: &Theme| -> View {
+        let make = |f: &Fonts, t: &Theme| -> View {
             line_chart_in(f, t, data())
-                .x(|d: &Tx| d.hari)
-                .y_named("Pendapatan", |d: &Tx| d.nilai)
+                .x(|d: &Tx| d.day)
+                .y_named("Revenue", |d: &Tx| d.value)
                 .numeric()
                 .into()
         };
-        reconcile(&mut tree, bikin(&f, &t));
+        reconcile(&mut tree, make(&f, &t));
         tree.layout(BoxConstraints::tight(Size::new(400.0, 300.0)));
         let _ = tree.take_dirty();
 
-        let stat = reconcile(&mut tree, bikin(&f, &t));
-        assert_eq!(stat.created, 0, "node yang sama");
+        let stat = reconcile(&mut tree, make(&f, &t));
+        assert_eq!(stat.created, 0, "the same node");
         assert!(
             tree.take_dirty().is_empty(),
-            "data identik tidak boleh menjadwalkan pekerjaan"
+            "identical data must not schedule any work"
         );
     }
 
     #[test]
-    fn data_berubah_menandai_layout_dan_membidik_ulang_spring() {
+    fn changed_data_marks_layout_and_retargets_the_springs() {
         let (f, t) = env();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             line_chart_in(&f, &t, data())
-                .y_named("a", |d: &Tx| d.nilai)
+                .y_named("a", |d: &Tx| d.value)
                 .numeric(),
         );
         tree.layout(BoxConstraints::tight(Size::new(400.0, 300.0)));
@@ -1257,7 +1257,7 @@ mod tests {
         reconcile(
             &mut tree,
             line_chart_in(&f, &t, data())
-                .y_named("a", |d: &Tx| d.nilai * 2.0)
+                .y_named("a", |d: &Tx| d.value * 2.0)
                 .numeric(),
         );
         assert!(tree
@@ -1267,35 +1267,35 @@ mod tests {
         let id = tree.children(tree.root())[0];
         assert!(
             tree.node_ref::<ChartBox>(id).unwrap().is_animating(),
-            "nilai baru harus dianimasikan menuju sasarannya"
+            "new values must be animated toward their target"
         );
     }
 
     #[test]
-    fn animasi_bisa_dimatikan() {
+    fn animation_can_be_disabled() {
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             line_chart_in(&f, &t, data())
-                .y(|d: &Tx| d.nilai)
+                .y(|d: &Tx| d.value)
                 .numeric()
                 .animated(false),
             Size::new(400.0, 300.0),
         );
         assert!(
             !chart(&tree).is_animating(),
-            "nilai harus langsung di tempat"
+            "values must be in place immediately"
         );
     }
 
     #[test]
-    fn sparkline_tidak_punya_sumbu_maupun_legenda() {
+    fn a_sparkline_has_neither_axes_nor_a_legend() {
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             sparkline_in(&f, &t, [1.0, 4.0, 2.0, 8.0, 5.0]),
             Size::new(120.0, 32.0),
         );
         let node = chart(&tree);
-        let g = node.geometry().expect("geometri");
+        let g = node.geometry().expect("geometry");
         // Nothing is reserved for axes: the plot is the whole box.
         assert!((g.plot.size.width - 120.0).abs() < 0.5, "{:?}", g.plot);
         assert!((g.plot.size.height - 32.0).abs() < 0.5, "{:?}", g.plot);
@@ -1303,12 +1303,12 @@ mod tests {
     }
 
     #[test]
-    fn warna_deret_bisa_ditimpa_satu_per_satu() {
+    fn series_colors_can_be_overridden_one_by_one() {
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             bar_chart_in(&f, &t, data())
-                .y_named("a", |d: &Tx| d.nilai)
-                .y_named("b", |d: &Tx| d.biaya)
+                .y_named("a", |d: &Tx| d.value)
+                .y_named("b", |d: &Tx| d.cost)
                 .color(1, Color::WHITE),
             Size::new(400.0, 300.0),
         );
@@ -1318,22 +1318,22 @@ mod tests {
     }
 
     #[test]
-    fn on_hover_dipanggil_saat_penunjuk_bergerak() {
+    fn on_hover_is_called_when_the_pointer_moves() {
         use silka_core::input::{InputRouter, PointerEvent, PointerPhase};
         use silka_paint::Point;
         use std::time::Duration;
 
         let (f, t) = env();
-        let terakhir: Rc<RefCell<Option<ChartHover>>> = Rc::new(RefCell::new(None));
-        let tulis = terakhir.clone();
+        let last: Rc<RefCell<Option<ChartHover>>> = Rc::new(RefCell::new(None));
+        let write = last.clone();
 
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             bar_chart_in(&f, &t, data())
-                .y_named("Pendapatan", |d: &Tx| d.nilai)
-                .x_label(|d: &Tx| d.nama.to_string())
-                .on_hover(move |h| *tulis.borrow_mut() = h),
+                .y_named("Revenue", |d: &Tx| d.value)
+                .x_label(|d: &Tx| d.name.to_string())
+                .on_hover(move |h| *write.borrow_mut() = h),
         );
         tree.layout(BoxConstraints::tight(Size::new(500.0, 320.0)));
 
@@ -1344,28 +1344,28 @@ mod tests {
             .geometry()
             .unwrap()
             .clone();
-        let sasaran = g.category.position(2, 2.0);
-        let posisi = Point::new(sasaran, g.plot.center().y);
+        let target = g.category.position(2, 2.0);
+        let position = Point::new(target, g.plot.center().y);
 
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
             &silka_core::input::Event::Pointer(PointerEvent::new(
                 PointerPhase::Move,
-                posisi,
+                position,
                 Duration::ZERO,
             )),
         );
 
-        let h = terakhir.borrow().clone().expect("hover harus terisi");
+        let h = last.borrow().clone().expect("hover must be set");
         assert_eq!(h.index, 2);
         assert_eq!(h.title, "Mar");
         assert_eq!(h.entries.len(), 1);
         assert_eq!(
             h.entries[0].value, 18.0,
-            "tooltip membaca data, bukan spring"
+            "the tooltip reads the data, not the spring"
         );
-        assert!(h.anchor.size.height > 0.0, "anchor harus punya tinggi");
+        assert!(h.anchor.size.height > 0.0, "the anchor must have a height");
 
         // …and leaving clears it, otherwise the panel would stay open forever.
         router.dispatch(
@@ -1376,50 +1376,50 @@ mod tests {
                 Duration::from_millis(1),
             )),
         );
-        assert!(terakhir.borrow().is_none());
+        assert!(last.borrow().is_none());
     }
 
     #[test]
-    fn keadaan_kosong_tetap_tergambar() {
+    fn the_empty_state_is_still_drawn() {
         let (f, t) = env();
-        let kosong: Vec<Tx> = Vec::new();
-        let tree = pohon(
-            bar_chart_in(&f, &t, kosong)
-                .y(|d: &Tx| d.nilai)
-                .empty("Belum ada transaksi"),
+        let empty: Vec<Tx> = Vec::new();
+        let tree = sample_tree(
+            bar_chart_in(&f, &t, empty)
+                .y(|d: &Tx| d.value)
+                .empty("No transactions yet"),
             Size::new(400.0, 300.0),
         );
         let node = chart(&tree);
         assert!(node.data().is_empty());
-        assert!(node.geometry().is_none(), "tanpa data tidak ada plot");
-        assert_eq!(node.summary(), "Belum ada transaksi");
+        assert!(node.geometry().is_none(), "without data there is no plot");
+        assert_eq!(node.summary(), "No transactions yet");
     }
 
     #[test]
-    fn chart_punya_node_accesskit_yang_menjelaskan_isinya() {
+    fn the_chart_has_an_accesskit_node_describing_its_content() {
         // A screen reader that says "image" and nothing else has been told
         // nothing (§3.8).
         let (f, t) = env();
-        let tree = pohon(
+        let tree = sample_tree(
             bar_chart_in(&f, &t, data())
-                .y_named("Pendapatan", |d: &Tx| d.nilai)
-                .y_named("Biaya", |d: &Tx| d.biaya)
-                .title("Arus kas"),
+                .y_named("Revenue", |d: &Tx| d.value)
+                .y_named("Cost", |d: &Tx| d.cost)
+                .title("Cash flow"),
             Size::new(500.0, 320.0),
         );
         let a11y = tree.access_tree(None);
         let e = a11y
-            .find_label("Arus kas")
+            .find_label("Cash flow")
             .unwrap_or_else(|| panic!("{}", a11y.dump()));
         assert_eq!(e.node.role, silka_core::access::AccessRole::Image);
-        let nilai = e.node.value.clone().expect("ringkasan");
-        assert!(nilai.contains("bar chart"), "{nilai}");
-        assert!(nilai.contains("Pendapatan"), "{nilai}");
-        assert!(nilai.contains("2 series"), "{nilai}");
+        let value = e.node.value.clone().expect("summary");
+        assert!(value.contains("bar chart"), "{value}");
+        assert!(value.contains("Revenue"), "{value}");
+        assert!(value.contains("2 series"), "{value}");
     }
 
     #[test]
-    fn chart_menghasilkan_perintah_gambar() {
+    fn the_chart_emits_draw_commands() {
         use silka_paint::{Command, Scene};
 
         let (f, t) = env();
@@ -1427,8 +1427,8 @@ mod tests {
         reconcile(
             &mut tree,
             bar_chart_in(&f, &t, data())
-                .y_named("Pendapatan", |d: &Tx| d.nilai)
-                .x_label(|d: &Tx| d.nama.to_string())
+                .y_named("Revenue", |d: &Tx| d.value)
+                .x_label(|d: &Tx| d.name.to_string())
                 .animated(false),
         );
         tree.layout(BoxConstraints::tight(Size::new(500.0, 320.0)));
@@ -1445,12 +1445,12 @@ mod tests {
             .iter()
             .filter(|c| matches!(c, Command::GlyphRun(_)))
             .count();
-        assert!(quad >= 4, "empat batang, gridline, dan sumbu: {quad} quad");
-        assert!(glyph >= 4, "label sumbu harus tergambar: {glyph} glyph run");
+        assert!(quad >= 4, "four bars, gridlines and axes: {quad} quads");
+        assert!(glyph >= 4, "axis labels must be drawn: {glyph} glyph runs");
     }
 
     #[test]
-    fn garis_seri_adalah_satu_perintah_stroke() {
+    fn a_series_line_is_one_stroke_command() {
         use silka_paint::{Command, Scene};
 
         let (f, t) = env();
@@ -1458,15 +1458,15 @@ mod tests {
         reconcile(
             &mut tree,
             line_chart_in(&f, &t, data())
-                .y_named("Pendapatan", |d: &Tx| d.nilai)
-                .x_label(|d: &Tx| d.nama.to_string())
+                .y_named("Revenue", |d: &Tx| d.value)
+                .x_label(|d: &Tx| d.name.to_string())
                 .animated(false),
         );
         tree.layout(BoxConstraints::tight(Size::new(500.0, 320.0)));
 
         let mut scene = Scene::new(t.color.background);
         tree.paint_into(&mut scene);
-        let goresan: Vec<_> = scene
+        let strokes: Vec<_> = scene
             .commands()
             .iter()
             .filter_map(|c| match c {
@@ -1476,25 +1476,25 @@ mod tests {
             .collect();
         // ONE command for the series, not one box per pixel column: that
         // difference is the whole reason the stroke command was written.
-        assert_eq!(goresan.len(), 1, "{} perintah stroke", goresan.len());
-        assert_eq!(goresan[0].segment_count(), data().len() - 1);
-        assert!(goresan[0].width > 0.0);
+        assert_eq!(strokes.len(), 1, "{} stroke commands", strokes.len());
+        assert_eq!(strokes[0].segment_count(), data().len() - 1);
+        assert!(strokes[0].width > 0.0);
         // Clipped to the plot on the CPU, so a series never spills over an axis.
-        assert!(goresan[0].clip.is_some());
+        assert!(strokes[0].clip.is_some());
     }
 
     #[test]
-    fn chart_kosong_tetap_menggambar_pesannya() {
+    fn an_empty_chart_still_draws_its_message() {
         use silka_paint::{Command, Scene};
 
         let (f, t) = env();
-        let kosong: Vec<Tx> = Vec::new();
+        let empty: Vec<Tx> = Vec::new();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
-            bar_chart_in(&f, &t, kosong)
-                .y(|d: &Tx| d.nilai)
-                .empty("Kosong"),
+            bar_chart_in(&f, &t, empty)
+                .y(|d: &Tx| d.value)
+                .empty("Empty"),
         );
         tree.layout(BoxConstraints::tight(Size::new(400.0, 200.0)));
         let mut scene = Scene::new(t.color.background);
@@ -1504,7 +1504,7 @@ mod tests {
                 .commands()
                 .iter()
                 .any(|c| matches!(c, Command::GlyphRun(_))),
-            "keadaan kosong harus terlihat, bukan kotak hampa"
+            "the empty state must be visible, not a blank box"
         );
     }
 
@@ -1513,7 +1513,7 @@ mod tests {
     const RTL_BOX: Size = Size::new(600.0, 400.0);
 
     /// The same chart laid out in one reading direction.
-    fn pohon_arah(view: impl Into<View>, direction: TextDirection) -> RenderTree {
+    fn directed_tree(view: impl Into<View>, direction: TextDirection) -> RenderTree {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, view);
         tree.set_direction(direction);
@@ -1536,110 +1536,110 @@ mod tests {
     }
 
     #[test]
-    fn sumbu_nilai_pindah_ke_sisi_kanan_di_rtl() {
+    fn the_value_axis_moves_to_the_right_side_in_rtl() {
         // The whole point of the fix: the value axis is on the side the reader
         // starts from, so its labels must not stay pinned to the left.
         let (f, t) = env();
         let build = || {
             bar_chart_in(&f, &t, data())
-                .x_label(|d: &Tx| d.nama.to_string())
-                .y_named("Pendapatan", |d: &Tx| d.nilai)
+                .x_label(|d: &Tx| d.name.to_string())
+                .y_named("Revenue", |d: &Tx| d.value)
         };
-        let mut ltr = pohon_arah(build(), TextDirection::Ltr);
-        let mut rtl = pohon_arah(build(), TextDirection::Rtl);
+        let mut ltr = directed_tree(build(), TextDirection::Ltr);
+        let mut rtl = directed_tree(build(), TextDirection::Rtl);
 
-        let g_ltr = chart(&ltr).geometry().expect("ada geometri").plot;
-        let g_rtl = chart(&rtl).geometry().expect("ada geometri").plot;
+        let g_ltr = chart(&ltr).geometry().expect("there is geometry").plot;
+        let g_rtl = chart(&rtl).geometry().expect("there is geometry").plot;
         assert!(!chart(&ltr).is_rtl() && chart(&rtl).is_rtl());
 
         // LTR reserves the room on the left, RTL on the right — and the plot is
         // exactly as wide either way, so nothing is lost in the swap.
         assert!(
             g_ltr.min_x() > g_rtl.min_x(),
-            "LTR menyisakan ruang label di kiri: {g_ltr:?} vs {g_rtl:?}"
+            "LTR leaves room for labels on the left: {g_ltr:?} vs {g_rtl:?}"
         );
         assert!(g_rtl.max_x() < g_ltr.max_x());
         assert!((g_ltr.size.width - g_rtl.size.width).abs() < 0.01);
 
         // And the labels really went with it: everything the LTR chart drew to
         // the left of its plot, the RTL chart drew to the right of its own.
-        let kiri: Vec<_> = label_origins(&mut ltr)
+        let left: Vec<_> = label_origins(&mut ltr)
             .into_iter()
             .filter(|(x, _)| *x < g_ltr.min_x())
             .collect();
-        let kanan: Vec<_> = label_origins(&mut rtl)
+        let right: Vec<_> = label_origins(&mut rtl)
             .into_iter()
             .filter(|(x, _)| *x >= g_rtl.max_x())
             .collect();
-        assert!(!kiri.is_empty(), "sumbu nilai LTR tidak punya label");
+        assert!(!left.is_empty(), "the LTR value axis has no labels");
         assert_eq!(
-            kiri.len(),
-            kanan.len(),
-            "label sumbu nilai hilang saat bercermin"
+            left.len(),
+            right.len(),
+            "value axis labels disappear when mirrored"
         );
         assert!(
             label_origins(&mut rtl)
                 .iter()
                 .all(|(x, _)| *x >= g_rtl.min_x() - 0.01),
-            "tidak satu pun label boleh jatuh di kiri plot pada dokumen RTL"
+            "no label may fall to the left of the plot in an RTL document"
         );
     }
 
     #[test]
-    fn kategori_dan_batangnya_bercermin_bersama() {
+    fn categories_and_their_bars_mirror_together() {
         let (f, t) = env();
         let build = || {
             bar_chart_in(&f, &t, data())
-                .x_label(|d: &Tx| d.nama.to_string())
-                .y_named("Pendapatan", |d: &Tx| d.nilai)
+                .x_label(|d: &Tx| d.name.to_string())
+                .y_named("Revenue", |d: &Tx| d.value)
         };
-        let ltr = pohon_arah(build(), TextDirection::Ltr);
-        let rtl = pohon_arah(build(), TextDirection::Rtl);
+        let ltr = directed_tree(build(), TextDirection::Ltr);
+        let rtl = directed_tree(build(), TextDirection::Rtl);
 
-        let posisi = |tree: &RenderTree| -> Vec<f32> {
-            let g = chart(tree).geometry().expect("ada geometri");
+        let position = |tree: &RenderTree| -> Vec<f32> {
+            let g = chart(tree).geometry().expect("there is geometry");
             (0..4).map(|i| g.category.position(i, i as f64)).collect()
         };
-        let a = posisi(&ltr);
-        let b = posisi(&rtl);
-        assert!(a[0] < a[3], "Jan di kiri saat membaca ke kanan");
-        assert!(b[0] > b[3], "…dan di kanan saat membaca ke kiri");
+        let a = position(&ltr);
+        let b = position(&rtl);
+        assert!(a[0] < a[3], "Jan is on the left when reading rightward");
+        assert!(b[0] > b[3], "…and on the right when reading leftward");
         // Mirrored about the plot, not merely reordered: the spacing survives.
         let plot = chart(&rtl).geometry().unwrap().plot;
         for i in 0..3 {
             assert!(
                 ((a[i + 1] - a[i]) - (b[i] - b[i + 1])).abs() < 0.01,
-                "jarak antar kategori berubah di {i}"
+                "the distance between categories changes at {i}"
             );
         }
         assert!(b[0] <= plot.max_x() && b[3] >= plot.min_x());
     }
 
     #[test]
-    fn legenda_dan_judul_mulai_dari_sisi_baca() {
+    fn legend_and_title_start_from_the_reading_side() {
         let (f, t) = env();
         let build = || {
             bar_chart_in(&f, &t, data())
-                .x_label(|d: &Tx| d.nama.to_string())
-                .y_named("Pendapatan", |d: &Tx| d.nilai)
-                .y_named("Biaya", |d: &Tx| d.biaya)
+                .x_label(|d: &Tx| d.name.to_string())
+                .y_named("Revenue", |d: &Tx| d.value)
+                .y_named("Cost", |d: &Tx| d.cost)
                 .legend(true)
-                .title("Arus kas")
+                .title("Cash flow")
         };
-        let mut ltr = pohon_arah(build(), TextDirection::Ltr);
-        let mut rtl = pohon_arah(build(), TextDirection::Rtl);
+        let mut ltr = directed_tree(build(), TextDirection::Ltr);
+        let mut rtl = directed_tree(build(), TextDirection::Rtl);
 
         // The title is the topmost run in both; it hugs opposite edges.
-        let atas = |tree: &mut RenderTree| -> (f32, f32) {
+        let top = |tree: &mut RenderTree| -> (f32, f32) {
             let mut runs = label_origins(tree);
             runs.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
             runs[0]
         };
-        let (x_ltr, _) = atas(&mut ltr);
-        let (x_rtl, _) = atas(&mut rtl);
+        let (x_ltr, _) = top(&mut ltr);
+        let (x_rtl, _) = top(&mut rtl);
         assert!(
             x_rtl > x_ltr + RTL_BOX.width / 3.0,
-            "judul RTL harus menempel di tepi kanan: {x_ltr} vs {x_rtl}"
+            "an RTL title must stick to the right edge: {x_ltr} vs {x_rtl}"
         );
 
         // The legend swatches follow: series 1's swatch leads from the right.
@@ -1658,14 +1658,14 @@ mod tests {
         };
         let s_ltr = swatch(&mut ltr);
         let s_rtl = swatch(&mut rtl);
-        assert_eq!(s_ltr.len(), 2, "dua deret, dua swatch");
+        assert_eq!(s_ltr.len(), 2, "two series, two swatches");
         assert_eq!(s_rtl.len(), 2);
-        assert!(s_ltr[0] < s_ltr[1], "deret pertama di kiri");
-        assert!(s_rtl[0] > s_rtl[1], "…dan di kanan saat bercermin");
+        assert!(s_ltr[0] < s_ltr[1], "the first series is on the left");
+        assert!(s_rtl[0] > s_rtl[1], "…and on the right when mirrored");
     }
 
     /// Every legend swatch the chart painted, as its left edge x — the same
-    /// "quad above the plot" filter `legenda_dan_judul_mulai_dari_sisi_baca`
+    /// "quad above the plot" filter `legend_and_title_start_from_the_reading_side`
     /// uses, generalized to an arbitrary series count.
     fn swatches(tree: &mut RenderTree) -> Vec<f32> {
         let mut scene = Scene::new(Color::TRANSPARENT);
@@ -1684,44 +1684,44 @@ mod tests {
     #[test]
     fn a_legend_too_wide_for_one_row_wraps_instead_of_dropping_the_rest() {
         let (f, t) = env();
-        let sempit = Size::new(260.0, 400.0);
+        let narrow = Size::new(260.0, 400.0);
         let build = |n: usize| {
             let names = [
-                "Pendapatan",
-                "Biaya",
+                "Revenue",
+                "Cost",
                 "Target",
-                "Realisasi",
-                "Proyeksi",
-                "Selisih",
+                "Actual",
+                "Projection",
+                "Difference",
             ];
             let mut b = bar_chart_in(&f, &t, data());
-            for nama in &names[..n] {
-                b = b.y_named(*nama, |d: &Tx| d.nilai);
+            for name in &names[..n] {
+                b = b.y_named(*name, |d: &Tx| d.value);
             }
             b.legend(true)
         };
 
-        let mut satu_baris = pohon(build(2), sempit);
-        let mut banyak_baris = pohon(build(6), sempit);
+        let mut one_row = sample_tree(build(2), narrow);
+        let mut many_rows = sample_tree(build(6), narrow);
 
         assert_eq!(
-            swatches(&mut satu_baris).len(),
+            swatches(&mut one_row).len(),
             2,
-            "dua deret harus muat satu baris tanpa ada yang dijatuhkan"
+            "two series must fit on one row without dropping any"
         );
         assert_eq!(
-            swatches(&mut banyak_baris).len(),
+            swatches(&mut many_rows).len(),
             6,
-            "enam deret di kotak sempit tidak boleh kehilangan satu pun — \
-             yang tidak muat harus pindah baris, bukan dijatuhkan"
+            "six series in a narrow box must not lose a single one — \
+             those that do not fit must move to the next row, not be dropped"
         );
 
-        let atas_satu = chart(&satu_baris).geometry().unwrap().plot.min_y();
-        let atas_banyak = chart(&banyak_baris).geometry().unwrap().plot.min_y();
+        let top_of_one = chart(&one_row).geometry().unwrap().plot.min_y();
+        let top_of_many = chart(&many_rows).geometry().unwrap().plot.min_y();
         assert!(
-            atas_banyak > atas_satu + 4.0,
-            "enam deret yang membungkus ke baris berikutnya harus mendorong \
-             plot lebih jauh ke bawah daripada satu baris: {atas_satu} vs {atas_banyak}"
+            top_of_many > top_of_one + 4.0,
+            "six series wrapping onto the next row must push \
+             the plot further down than one row: {top_of_one} vs {top_of_many}"
         );
     }
 
@@ -1732,31 +1732,31 @@ mod tests {
         // in `layout_legend` caps this at half the content height, so some
         // entries are dropped rather than the plot disappearing.
         let (f, t) = env();
-        let pendek = Size::new(220.0, 140.0);
-        let mut banyak = bar_chart_in(&f, &t, data());
+        let short = Size::new(220.0, 140.0);
+        let mut many = bar_chart_in(&f, &t, data());
         for i in 0..16 {
-            banyak = banyak.y_named(format!("Deret {i}"), |d: &Tx| d.nilai);
+            many = many.y_named(format!("Series {i}"), |d: &Tx| d.value);
         }
-        let mut tree = pohon(banyak.legend(true), pendek);
+        let mut tree = sample_tree(many.legend(true), short);
 
-        let jumlah = swatches(&mut tree).len();
+        let count = swatches(&mut tree).len();
         assert!(
-            jumlah > 0 && jumlah < 16,
-            "16 deret di kotak pendek harus membungkus lalu berhenti, \
-             bukan menampilkan semuanya atau tidak satu pun: {jumlah} swatch tergambar"
+            count > 0 && count < 16,
+            "16 series in a short box must wrap and then stop, \
+             not show all of them or none: {count} swatches drawn"
         );
 
         let plot = chart(&tree).geometry().unwrap().plot;
         assert!(
-            plot.size.height >= pendek.height * 0.5 - 40.0,
-            "legenda yang terus dibungkus tidak boleh menelan lebih dari \
-             separuh kotak: tinggi plot tersisa {}",
+            plot.size.height >= short.height * 0.5 - 40.0,
+            "a legend that keeps wrapping must not swallow more than \
+             half of the box: remaining plot height {}",
             plot.size.height
         );
     }
 
     #[test]
-    fn mengganti_arah_membangun_ulang_geometrinya() {
+    fn changing_the_direction_rebuilds_the_geometry() {
         // The derived state is cached per size and per scale factor; direction
         // had to join that key, or a language switch would leave the chart
         // drawn the old way round until something else invalidated it.
@@ -1765,34 +1765,34 @@ mod tests {
         reconcile(
             &mut tree,
             bar_chart_in(&f, &t, data())
-                .x_label(|d: &Tx| d.nama.to_string())
-                .y_named("Pendapatan", |d: &Tx| d.nilai),
+                .x_label(|d: &Tx| d.name.to_string())
+                .y_named("Revenue", |d: &Tx| d.value),
         );
         tree.layout(BoxConstraints::tight(RTL_BOX));
-        let sebelum = chart(&tree).geometry().unwrap().plot;
+        let before = chart(&tree).geometry().unwrap().plot;
 
         tree.set_direction(TextDirection::Rtl);
         tree.layout(BoxConstraints::tight(RTL_BOX));
-        let sesudah = chart(&tree).geometry().unwrap().plot;
+        let after = chart(&tree).geometry().unwrap().plot;
         assert!(chart(&tree).is_rtl());
         assert_ne!(
-            sebelum.min_x(),
-            sesudah.min_x(),
-            "bagan tetap tergambar dengan arah lama"
+            before.min_x(),
+            after.min_x(),
+            "the chart is still drawn with the old direction"
         );
     }
 
     #[test]
-    fn kotak_terlalu_kecil_tidak_panik() {
+    fn a_box_that_is_too_small_does_not_panic() {
         // A chart in a 4×4 box is nonsense, but it must not be a crash: layout
         // runs long before a container has settled on its final size.
         let (f, t) = env();
-        for ukuran in [
+        for size in [
             Size::new(4.0, 4.0),
             Size::new(1.0, 200.0),
             Size::new(200.0, 1.0),
         ] {
-            let tree = pohon(bar_chart_in(&f, &t, data()).y(|d: &Tx| d.nilai), ukuran);
+            let tree = sample_tree(bar_chart_in(&f, &t, data()).y(|d: &Tx| d.value), size);
             let _ = chart(&tree).geometry();
         }
     }

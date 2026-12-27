@@ -189,18 +189,18 @@ impl FocusChange {
 ///
 /// `scope` itself is never included — it is a container, not a destination.
 pub fn tab_order(tree: &RenderTree, scope: NodeId) -> Vec<NodeId> {
-    let mut kandidat: Vec<(NodeId, Option<i32>, usize)> = Vec::new();
-    let mut urutan_pohon = 0usize;
-    kumpulkan(tree, scope, true, &mut kandidat, &mut urutan_pohon);
+    let mut candidate: Vec<(NodeId, Option<i32>, usize)> = Vec::new();
+    let mut tree_order = 0usize;
+    collect(tree, scope, true, &mut candidate, &mut tree_order);
     // Stable: explicit orders ascending first, everything else in tree order.
-    kandidat.sort_by_key(|(_, order, dfs)| (order.is_none(), order.unwrap_or(0), *dfs));
-    kandidat.into_iter().map(|(id, _, _)| id).collect()
+    candidate.sort_by_key(|(_, order, dfs)| (order.is_none(), order.unwrap_or(0), *dfs));
+    candidate.into_iter().map(|(id, _, _)| id).collect()
 }
 
-fn kumpulkan(
+fn collect(
     tree: &RenderTree,
     id: NodeId,
-    akar: bool,
+    root: bool,
     out: &mut Vec<(NodeId, Option<i32>, usize)>,
     dfs: &mut usize,
 ) {
@@ -211,12 +211,12 @@ fn kumpulkan(
     if policy.skip_subtree {
         return;
     }
-    if !akar && policy.focusable {
+    if !root && policy.focusable {
         out.push((id, policy.order, *dfs));
         *dfs += 1;
     }
     for child in tree.children(id) {
-        kumpulkan(tree, *child, false, out, dfs);
+        collect(tree, *child, false, out, dfs);
     }
 }
 
@@ -302,16 +302,16 @@ impl FocusManager {
     /// Empty when nothing has focus; the caller then dispatches to the root
     /// alone.
     pub fn path(&self, tree: &RenderTree) -> Vec<NodeId> {
-        let mut jalur = Vec::new();
+        let mut path = Vec::new();
         let mut cur = self.focused;
         while let Some(id) = cur {
             if !tree.contains(id) {
                 break;
             }
-            jalur.push(id);
+            path.push(id);
             cur = tree.parent(id);
         }
-        jalur
+        path
     }
 
     /// Move focus to `node` (which must be focusable), or drop it on `None`.
@@ -361,20 +361,20 @@ impl FocusManager {
             Some(id) if tree.contains(id) => enclosing_scope(tree, id),
             _ => tree.root(),
         };
-        let urutan = tab_order(tree, scope);
-        if urutan.is_empty() {
+        let order = tab_order(tree, scope);
+        if order.is_empty() {
             return self.clear();
         }
-        let posisi = self
+        let position = self
             .focused
-            .and_then(|f| urutan.iter().position(|n| *n == f));
-        let berikutnya = match (posisi, direction) {
-            (Some(i), FocusDirection::Next) => urutan[(i + 1) % urutan.len()],
-            (Some(i), FocusDirection::Previous) => urutan[(i + urutan.len() - 1) % urutan.len()],
-            (None, FocusDirection::Next) => urutan[0],
-            (None, FocusDirection::Previous) => urutan[urutan.len() - 1],
+            .and_then(|f| order.iter().position(|n| *n == f));
+        let next_one = match (position, direction) {
+            (Some(i), FocusDirection::Next) => order[(i + 1) % order.len()],
+            (Some(i), FocusDirection::Previous) => order[(i + order.len() - 1) % order.len()],
+            (None, FocusDirection::Next) => order[0],
+            (None, FocusDirection::Previous) => order[order.len() - 1],
         };
-        self.focus(tree, Some(berikutnya))
+        self.focus(tree, Some(next_one))
     }
 
     /// Focus the first element in a scope's tab order.

@@ -24,7 +24,7 @@
 //! # let count = rt.signal(0i32);
 //! column([
 //!     View::from(text(format!("Value: {}", count.get())).text_color(ColorToken::Label)),
-//!     View::from(button("Tambah").on_press(move || count.set(count.get() + 1))),
+//!     View::from(button("Add").on_press(move || count.set(count.get() + 1))),
 //! ])
 //! .gap_3();
 //! ```

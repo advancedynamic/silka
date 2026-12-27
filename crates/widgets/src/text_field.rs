@@ -8,13 +8,13 @@
 //! # use silka_theme::{Appearance, Theme};
 //! # use silka_widgets::{text_field_in, Fonts};
 //! # let rt = Runtime::new();
-//! # let nama = rt.signal(String::new());
+//! # let name = rt.signal(String::new());
 //! # let fonts = Fonts::bundled_only();
 //! # let t = Theme::cupertino(Appearance::Dark);
-//! text_field_in(&fonts, &t, nama.get())
+//! text_field_in(&fonts, &t, name.get())
 //!     .placeholder("Full name")
 //!     .label("Name")
-//!     .on_change(move |s| nama.set(s.to_string()));
+//!     .on_change(move |s| name.set(s.to_string()));
 //! ```
 //!
 //! ## What makes it correct, not merely correct-looking
@@ -321,10 +321,10 @@ impl TextFieldBox {
         if !self.is_animating() {
             return false;
         }
-        let sebelum = (self.hover_t.position(), self.focus_t.position());
+        let before = (self.hover_t.position(), self.focus_t.position());
         tick.advance(&mut self.hover_t);
         tick.advance(&mut self.focus_t);
-        (self.hover_t.position(), self.focus_t.position()) != sebelum
+        (self.hover_t.position(), self.focus_t.position()) != before
     }
 
     /// Finish every transition instantly (tests and snapshots).
@@ -336,7 +336,7 @@ impl TextFieldBox {
     // -- geometry -----------------------------------------------------------
 
     /// The content box: the node's box minus padding.
-    fn kotak_isi(&self) -> Rect {
+    fn content_box(&self) -> Rect {
         Rect::from_origin_size(Point::ZERO, self.size)
             .deflate(self.padding)
             .deflate(self.section_insets)
@@ -344,9 +344,9 @@ impl TextFieldBox {
 
     /// Top edge of the text: a single line is always **vertically centered**,
     /// because a 44pt hit target is nearly always taller than its line (HIG).
-    fn atas_teks(&self) -> f32 {
-        let baris = self.style.line_height_px();
-        ((self.size.height - baris) / 2.0).max(self.padding.top)
+    fn text_top(&self) -> f32 {
+        let row = self.style.line_height_px();
+        ((self.size.height - row) / 2.0).max(self.padding.top)
     }
 
     /// Re-shape when the visible text or the screen resolution changes.
@@ -354,49 +354,49 @@ impl TextFieldBox {
     /// Two valid reasons, and only two — the same rule as [`crate::text`]: the
     /// contents changed, or the scale factor changed (glyph bitmaps are tied to
     /// resolution).
-    fn pastikan_bentuk(&mut self) {
-        let tampil = self.edit.display_text().into_owned();
-        let kosong = tampil.is_empty();
-        let yang_dishape = if kosong {
+    fn ensure_shape(&mut self) {
+        let shown = self.edit.display_text().into_owned();
+        let empty = shown.is_empty();
+        let shaped_one = if empty {
             self.placeholder.clone()
         } else {
-            tampil
+            shown
         };
         let scale = self.fonts.scale_factor();
         if self.layout.is_some()
-            && self.shaped == yang_dishape
+            && self.shaped == shaped_one
             && self.shaped_scale == scale
-            && self.showing_placeholder == kosong
+            && self.showing_placeholder == empty
         {
             return;
         }
-        let gaya = &self.style;
-        let hasil = self
+        let style = &self.style;
+        let result = self
             .fonts
-            .with(|m| m.layout(&yang_dishape, gaya, TextConstraints::UNBOUNDED));
-        self.layout = Some(hasil);
-        self.shaped = yang_dishape;
+            .with(|m| m.layout(&shaped_one, style, TextConstraints::UNBOUNDED));
+        self.layout = Some(result);
+        self.shaped = shaped_one;
         self.shaped_scale = scale;
-        self.showing_placeholder = kosong;
+        self.showing_placeholder = empty;
     }
 
     /// The caret according to the shaping result — zeroed when the placeholder
     /// is showing.
-    fn caret_teks(&self) -> Caret {
-        let baris = self.style.line_height_px();
-        let kosong = Caret {
+    fn text_caret(&self) -> Caret {
+        let row = self.style.line_height_px();
+        let empty = Caret {
             x: 0.0,
             top: 0.0,
-            height: baris,
+            height: row,
             line: 0,
             rtl: false,
         };
         if self.showing_placeholder {
-            return kosong;
+            return empty;
         }
         match &self.layout {
             Some(l) => l.caret(self.edit.display_selection().focus),
-            None => kosong,
+            None => empty,
         }
     }
 
@@ -405,66 +405,66 @@ impl TextFieldBox {
     /// The one place coordinates are born; `paint` only draws what was already
     /// computed here, because rasterization needs `&mut` on the text engine and
     /// the paint pass does not have it.
-    fn perbarui_geometri(&mut self) {
-        let isi = self.kotak_isi();
-        let atas = self.atas_teks();
-        let caret = self.caret_teks();
+    fn update_geometry(&mut self) {
+        let content = self.content_box();
+        let top = self.text_top();
+        let caret = self.text_caret();
 
         // Horizontal scroll: the caret is always visible, and the contents are
         // never shifted further than they need to be.
-        let lebar_isi = self
+        let content_width = self
             .layout
             .as_ref()
             .map_or(0.0, |l| l.measure().content_size.width);
-        let maksimum = (lebar_isi - isi.size.width).max(0.0);
+        let maximum = (content_width - content.size.width).max(0.0);
         if !self.focused {
             self.scroll = 0.0;
         } else {
             if caret.x - self.scroll < 0.0 {
                 self.scroll = caret.x;
             }
-            let batas_kanan = isi.size.width - self.caret_width;
-            if caret.x - self.scroll > batas_kanan {
-                self.scroll = caret.x - batas_kanan;
+            let right_limit = content.size.width - self.caret_width;
+            if caret.x - self.scroll > right_limit {
+                self.scroll = caret.x - right_limit;
             }
-            self.scroll = self.scroll.clamp(0.0, maksimum);
+            self.scroll = self.scroll.clamp(0.0, maximum);
         }
 
         // Where the text sits when it is **narrower** than the field: against
         // the leading edge, which is the right-hand one in an RTL document. Once
         // the content overflows there is no slack left and the caret-following
         // scroll above is what decides, exactly as before (§9.8).
-        let sisip = if self.direction.is_rtl() {
-            (isi.size.width - lebar_isi).max(0.0)
+        let insert = if self.direction.is_rtl() {
+            (content.size.width - content_width).max(0.0)
         } else {
             0.0
         };
-        let asal = Point::new(isi.origin.x + sisip - self.scroll, atas);
+        let origin = Point::new(content.origin.x + insert - self.scroll, top);
         self.caret = Rect::new(
-            asal.x + caret.x,
-            atas + caret.top,
+            origin.x + caret.x,
+            top + caret.top,
             self.caret_width,
             caret.height,
         );
 
-        let geser = |r: Rect| {
+        let drag = |r: Rect| {
             Rect::new(
-                r.origin.x + asal.x,
-                r.origin.y + atas,
+                r.origin.x + origin.x,
+                r.origin.y + top,
                 r.size.width,
                 r.size.height,
             )
         };
-        let pandang = Rect::from_origin_size(
-            Point::new(isi.origin.x, 0.0),
-            Size::new(isi.size.width, self.size.height),
+        let view_area = Rect::from_origin_size(
+            Point::new(content.origin.x, 0.0),
+            Size::new(content.size.width, self.size.height),
         );
 
         self.selection = match (&self.layout, self.showing_placeholder) {
             (Some(l), false) => l
                 .selection_rects(self.edit.display_selection().range())
                 .into_iter()
-                .filter_map(|r| geser(r).intersect(pandang))
+                .filter_map(|r| drag(r).intersect(view_area))
                 .collect(),
             _ => Vec::new(),
         };
@@ -476,20 +476,20 @@ impl TextFieldBox {
                 .selection_rects(r)
                 .into_iter()
                 .filter_map(|k| {
-                    let g = geser(k);
-                    let garis = Rect::new(
+                    let g = drag(k);
+                    let line = Rect::new(
                         g.origin.x,
                         g.max_y() - self.caret_width,
                         g.size.width,
                         self.caret_width,
                     );
-                    garis.intersect(pandang)
+                    line.intersect(view_area)
                 })
                 .collect(),
             _ => Vec::new(),
         };
 
-        let warna = if self.showing_placeholder {
+        let tint = if self.showing_placeholder {
             self.placeholder_color
         } else if self.disabled {
             // The `disabled_label` token, not the text color dimmed by hand:
@@ -500,46 +500,46 @@ impl TextFieldBox {
         };
         self.run = match &self.layout {
             Some(l) => {
-                let mut run = self.fonts.with(|m| m.rasterize(l, asal, warna));
+                let mut run = self.fonts.with(|m| m.rasterize(l, origin, tint));
                 // Contents longer than the field are clipped at the content
                 // edge, rather than running into the border.
-                run.clip = Some(pandang);
+                run.clip = Some(view_area);
                 run
             }
-            None => GlyphRun::new(warna),
+            None => GlyphRun::new(tint),
         };
     }
 
     /// The byte index under point `local` (node-local coordinates).
-    fn indeks_di(&self, local: Point) -> usize {
+    fn index_at(&self, local: Point) -> usize {
         if self.showing_placeholder {
             return 0;
         }
-        let isi = self.kotak_isi();
-        let titik = Point::new(
-            local.x - isi.origin.x + self.scroll,
+        let content = self.content_box();
+        let point = Point::new(
+            local.x - content.origin.x + self.scroll,
             // Single line: however high the click lands, it's the same line.
             self.style.line_height_px() / 2.0,
         );
-        self.layout.as_ref().map_or(0, |l| l.hit(titik))
+        self.layout.as_ref().map_or(0, |l| l.hit(point))
     }
 
     /// The decoration for the current state — the result of **spring
     /// interpolation**, not a jump between three colors.
-    fn dekorasi_aktif(&self) -> Decoration {
+    fn active_decoration(&self) -> Decoration {
         let hover = self.hover_t.position().clamp(0.0, 1.0);
-        let fokus = self.focus_t.position().clamp(0.0, 1.0);
-        let latar = if self.disabled {
+        let focus = self.focus_t.position().clamp(0.0, 1.0);
+        let background = if self.disabled {
             self.background
         } else {
             self.background
                 .lerp(self.background_hover, hover)
-                .lerp(self.background_focus, fokus)
+                .lerp(self.background_focus, focus)
         };
         let border = if self.disabled {
             self.border_color
         } else {
-            self.border_color.lerp(self.border_focus_color, fokus)
+            self.border_color.lerp(self.border_focus_color, focus)
         };
         // `frameless` skips the box and the border but **keeps** the focus
         // ring: the ring is how a keyboard user finds the field, and a field
@@ -555,7 +555,7 @@ impl TextFieldBox {
             };
         }
         Decoration {
-            background: latar,
+            background,
             corners: self.corners,
             border_width: self.border_width,
             border_color: border,
@@ -566,9 +566,9 @@ impl TextFieldBox {
     // -- reacting to changes -------------------------------------------------
 
     /// After the text changed: re-shape, recompute geometry, tell the app.
-    fn setelah_teks_berubah(&mut self, ctx: &mut EventCtx<'_>) {
-        self.pastikan_bentuk();
-        self.perbarui_geometri();
+    fn after_text_changed(&mut self, ctx: &mut EventCtx<'_>) {
+        self.ensure_shape();
+        self.update_geometry();
         // `props_value` is deliberately **not** touched here: it records what
         // the app last handed us, not what the user typed. That is exactly what
         // keeps a field without `on_change` typable (its props never change, so
@@ -581,18 +581,18 @@ impl TextFieldBox {
             cb.call(self.edit.text());
         }
         ctx.request_layout();
-        self.perbarui_ime(ctx);
+        self.update_ime(ctx);
     }
 
     /// After the caret/selection changed but the text did not.
-    fn setelah_caret_berubah(&mut self, ctx: &mut EventCtx<'_>) {
-        self.perbarui_geometri();
+    fn after_caret_changed(&mut self, ctx: &mut EventCtx<'_>) {
+        self.update_geometry();
         ctx.request_paint();
-        self.perbarui_ime(ctx);
+        self.update_ime(ctx);
     }
 
     /// Tell the shell where the IME candidate window should stand.
-    fn perbarui_ime(&self, ctx: &mut EventCtx<'_>) {
+    fn update_ime(&self, ctx: &mut EventCtx<'_>) {
         if !self.focused || self.disabled {
             return;
         }
@@ -607,7 +607,7 @@ impl TextFieldBox {
     }
 
     /// Editable at all?
-    fn bisa_sunting(&self) -> bool {
+    fn editable(&self) -> bool {
         !self.disabled && !self.read_only
     }
 
@@ -617,16 +617,16 @@ impl TextFieldBox {
     /// Deliberately separate from the props path: that one is the app setting a
     /// value, this one is the *user* typing by other means — so it must call
     /// `on_change`, exactly like a keystroke does.
-    fn setel_nilai_bantu(&mut self, nilai: &str) -> bool {
-        if !self.bisa_sunting() || self.edit.text() == nilai {
+    fn set_assistive_value(&mut self, value: &str) -> bool {
+        if !self.editable() || self.edit.text() == value {
             return false;
         }
-        if self.accept.is_some_and(|f| nilai.chars().any(|c| !f.0(c))) {
+        if self.accept.is_some_and(|f| value.chars().any(|c| !f.0(c))) {
             return false;
         }
-        self.edit.set_text(nilai.to_string());
-        self.pastikan_bentuk();
-        self.perbarui_geometri();
+        self.edit.set_text(value.to_string());
+        self.ensure_shape();
+        self.update_geometry();
         if let Some(cb) = self.on_change.clone() {
             cb.call(self.edit.text());
         }
@@ -635,7 +635,7 @@ impl TextFieldBox {
 
     // -- keyboard -----------------------------------------------------------
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         // **While an IME is composing, the normal key path is held back**
         // (§3.8): the letters being picked in the candidate window must not
         // also land as ordinary keystrokes.
@@ -658,17 +658,17 @@ impl TextFieldBox {
         }
 
         let shift = k.modifiers.contains(Modifiers::SHIFT);
-        let sebelum = self.edit.text().to_string();
-        let seleksi_sebelum = self.edit.selection();
+        let before = self.edit.text().to_string();
+        let selection_before = self.edit.selection();
 
         // The **shared** half of the keymap first (`crate::editing`): arrows,
         // words, Home/End, delete, undo/redo, plain typing. `text_area` runs
         // the very same function, which is what keeps the two widgets from
         // drifting apart key by key.
-        let caps = EditCaps::new(self.bisa_sunting());
-        let mut tertangani = editing::handle_key(&mut self.edit, k, caps);
+        let caps = EditCaps::new(self.editable());
+        let mut handled = editing::handle_key(&mut self.edit, k, caps);
 
-        if !tertangani {
+        if !handled {
             match &k.code {
                 // Single line: up/down = ends of the line, the AppKit habit.
                 // This is exactly the key `text_area` reads differently, and
@@ -677,16 +677,16 @@ impl TextFieldBox {
                 // that the suggestion list can have them.
                 KeyCode::Named(NamedKey::ArrowUp) if self.arrows == ArrowKeys::Caret => {
                     self.edit.move_caret(Movement::LineStart, shift);
-                    tertangani = true;
+                    handled = true;
                 }
                 KeyCode::Named(NamedKey::ArrowDown) if self.arrows == ArrowKeys::Caret => {
                     self.edit.move_caret(Movement::LineEnd, shift);
-                    tertangani = true;
+                    handled = true;
                 }
                 KeyCode::Named(NamedKey::Enter) => {
                     if let Some(cb) = self.on_submit.clone() {
                         cb.call(self.edit.text());
-                        tertangani = true;
+                        handled = true;
                     }
                 }
                 // Esc and Tab are deliberately let through: the first belongs
@@ -695,25 +695,26 @@ impl TextFieldBox {
             }
         }
 
-        if !tertangani {
+        if !handled {
             return;
         }
         ctx.handled();
-        if self.edit.text() != sebelum {
-            self.setelah_teks_berubah(ctx);
-        } else if self.edit.selection() != seleksi_sebelum || matches!(&k.code, KeyCode::Named(_)) {
-            self.setelah_caret_berubah(ctx);
+        if self.edit.text() != before {
+            self.after_text_changed(ctx);
+        } else if self.edit.selection() != selection_before || matches!(&k.code, KeyCode::Named(_))
+        {
+            self.after_caret_changed(ctx);
         }
     }
 
     // -- IME ----------------------------------------------------------------
 
     fn ime(&mut self, ctx: &mut EventCtx<'_>, e: &ImeEvent) {
-        if !self.bisa_sunting() {
+        if !self.editable() {
             return;
         }
-        let sebelum = self.edit.text().to_string();
-        let berubah = match e {
+        let before = self.edit.text().to_string();
+        let changed = match e {
             ImeEvent::Enabled => false,
             ImeEvent::Preedit { text, cursor } => self.edit.set_preedit(text, *cursor),
             ImeEvent::Commit(text) => match self.accept {
@@ -725,25 +726,25 @@ impl TextFieldBox {
             },
             ImeEvent::Disabled => self.edit.clear_preedit(),
         };
-        if !berubah {
+        if !changed {
             return;
         }
         ctx.handled();
-        if self.edit.text() != sebelum {
-            self.setelah_teks_berubah(ctx);
+        if self.edit.text() != before {
+            self.after_text_changed(ctx);
         } else {
             // A changed preedit means the **visible** text changed, so
             // re-shaping is still needed — but the app is told nothing.
-            self.pastikan_bentuk();
-            self.perbarui_geometri();
+            self.ensure_shape();
+            self.update_geometry();
             ctx.request_layout();
-            self.perbarui_ime(ctx);
+            self.update_ime(ctx);
         }
     }
 
     // -- pointer -------------------------------------------------------------
 
-    fn penunjuk(&mut self, ctx: &mut EventCtx<'_>, p: &silka_core::input::PointerEvent) {
+    fn pointer(&mut self, ctx: &mut EventCtx<'_>, p: &silka_core::input::PointerEvent) {
         match p.phase {
             PointerPhase::Enter => {
                 if !self.hovered {
@@ -765,31 +766,31 @@ impl TextFieldBox {
                 ctx.request_focus();
                 ctx.capture_pointer();
                 self.dragging = true;
-                let indeks = self.indeks_di(ctx.local());
+                let index = self.index_at(ctx.local());
                 match p.click_count {
                     // Double-click = one word, triple-click = everything — the
                     // timing thresholds belong to the framework
                     // (`ClickConfig`), so they match across all three OSes.
                     2 => {
-                        self.edit.select_word_at(indeks);
+                        self.edit.select_word_at(index);
                     }
                     n if n >= 3 => {
                         self.edit.select_all();
                     }
                     _ => {
                         self.edit
-                            .place_caret(indeks, p.modifiers.contains(Modifiers::SHIFT));
+                            .place_caret(index, p.modifiers.contains(Modifiers::SHIFT));
                     }
                 }
-                self.setelah_caret_berubah(ctx);
+                self.after_caret_changed(ctx);
                 ctx.handled();
             }
             PointerPhase::Move if self.dragging => {
                 // Drag-select: the pointer is already captured, so dragging
                 // outside the field still extends the selection.
-                let indeks = self.indeks_di(ctx.local());
-                if self.edit.place_caret(indeks, true) {
-                    self.setelah_caret_berubah(ctx);
+                let index = self.index_at(ctx.local());
+                if self.edit.place_caret(index, true) {
+                    self.after_caret_changed(ctx);
                 }
                 ctx.handled();
             }
@@ -811,17 +812,17 @@ impl RenderNode for TextFieldBox {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.direction = ctx.direction();
-        self.pastikan_bentuk();
-        let baris = self.style.line_height_px();
-        let tinggi = (baris + self.padding.vertical()).max(self.min_height);
-        let lebar = if constraints.max_width.is_finite() {
+        self.ensure_shape();
+        let row = self.style.line_height_px();
+        let height = (row + self.padding.vertical()).max(self.min_height);
+        let width = if constraints.max_width.is_finite() {
             constraints.max_width
         } else {
-            let isi = self
+            let content = self
                 .layout
                 .as_ref()
                 .map_or(0.0, |l| l.measure().content_size.width);
-            isi + self.padding.horizontal() + self.caret_width
+            content + self.padding.horizontal() + self.caret_width
         };
 
         // The sections first: the text gets whatever width they leave.
@@ -834,7 +835,7 @@ impl RenderNode for TextFieldBox {
                 let child = ctx.child(next);
                 *size = ctx.layout_child(
                     child,
-                    BoxConstraints::loose(Size::new(lebar, constraints.max_height)),
+                    BoxConstraints::loose(Size::new(width, constraints.max_height)),
                 );
             }
         }
@@ -856,12 +857,12 @@ impl RenderNode for TextFieldBox {
             bottom: 0.0,
             left,
         };
-        let lebar = if constraints.max_width.is_finite() {
-            lebar
+        let width = if constraints.max_width.is_finite() {
+            width
         } else {
-            lebar + left + right
+            width + left + right
         };
-        self.size = constraints.constrain(Size::new(lebar, tinggi));
+        self.size = constraints.constrain(Size::new(width, height));
         let mut next = 0;
         for i in 0..2 {
             if !present[i] || next >= ctx.child_count() {
@@ -879,34 +880,34 @@ impl RenderNode for TextFieldBox {
             ctx.place_child(child, Point::new(x, y));
             next += 1;
         }
-        self.perbarui_geometri();
+        self.update_geometry();
         self.size
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let bounds = crate::button::drawn_rect(ctx.local_bounds(), self.drawn_height);
-        ctx.decorate_rect(bounds, &self.dekorasi_aktif());
+        ctx.decorate_rect(bounds, &self.active_decoration());
 
         // The focus ring **grows** with the spring: 0 at rest, full when
         // focused. Drawn outside the box so it never covers the contents (the
         // AppKit habit, same as `Interactive`).
-        let fokus = self.focus_t.position().clamp(0.0, 1.0);
-        if let Some(ring) = self.focus_ring.filter(|r| fokus > 0.0 && r.width > 0.0) {
-            let tebal = ring.width * fokus;
-            let kotak = bounds.deflate(Insets::all(-tebal));
+        let focus = self.focus_t.position().clamp(0.0, 1.0);
+        if let Some(ring) = self.focus_ring.filter(|r| focus > 0.0 && r.width > 0.0) {
+            let thickness = ring.width * focus;
+            let area_box = bounds.deflate(Insets::all(-thickness));
             let corners = silka_paint::Corners::new(
-                silka_paint::CornerRadii::all(self.corners.radii.max() + tebal),
+                silka_paint::CornerRadii::all(self.corners.radii.max() + thickness),
                 self.corners.style,
             );
             ctx.quad(
-                Quad::new(kotak)
+                Quad::new(area_box)
                     .corners(corners)
-                    .border(tebal, ring.color.with_alpha(ring.color.a * fokus)),
+                    .border(thickness, ring.color.with_alpha(ring.color.a * focus)),
             );
         }
 
         if let Some((width, color)) = self.sections.divider {
-            let text = self.kotak_isi();
+            let text = self.content_box();
             let half_gap = self.sections.gap * 0.5;
             for (x, on) in [
                 (text.min_x() - half_gap, self.section_insets.left > 0.0),
@@ -929,11 +930,11 @@ impl RenderNode for TextFieldBox {
         // The selection highlight goes **under** the text; its alpha follows
         // focus so an unfocused field doesn't still look "live".
         if !self.selection.is_empty() && !self.disabled {
-            let warna = self
+            let tint = self
                 .selection_color
-                .with_alpha(self.selection_color.a * (0.35 + 0.65 * fokus));
+                .with_alpha(self.selection_color.a * (0.35 + 0.65 * focus));
             for r in &self.selection {
-                ctx.quad(Quad::new(*r).background(warna));
+                ctx.quad(Quad::new(*r).background(tint));
             }
         }
 
@@ -1010,8 +1011,8 @@ impl RenderNode for TextFieldBox {
         }
 
         match event {
-            Event::Pointer(p) => self.penunjuk(ctx, p),
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Pointer(p) => self.pointer(ctx, p),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Ime(e) => self.ime(ctx, e),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
@@ -1022,13 +1023,13 @@ impl RenderNode for TextFieldBox {
                     // A composition left dangling when focus leaves is thrown
                     // away: the IME will never send its commit now.
                     self.edit.clear_preedit();
-                    self.pastikan_bentuk();
+                    self.ensure_shape();
                 }
-                self.perbarui_geometri();
+                self.update_geometry();
                 ctx.request_paint();
                 ctx.request_animation();
                 if self.focused {
-                    self.perbarui_ime(ctx);
+                    self.update_ime(ctx);
                 } else {
                     ctx.disable_ime();
                 }
@@ -1063,9 +1064,9 @@ impl core::fmt::Debug for TextFieldBox {
 /// ```no_run
 /// # use silka_core::access::AccessActionRequest;
 /// # use silka_core::tree::RenderTree;
-/// # fn contoh(tree: &mut RenderTree, permintaan: &AccessActionRequest) {
+/// # fn example(tree: &mut RenderTree, request: &AccessActionRequest) {
 /// // Inside `WindowConfig::on_access_action(...)`:
-/// silka_widgets::text_field::apply_access_action(tree, permintaan);
+/// silka_widgets::text_field::apply_access_action(tree, request);
 /// # }
 /// ```
 ///
@@ -1075,16 +1076,16 @@ pub fn apply_access_action(tree: &mut RenderTree, request: &AccessActionRequest)
     if request.action != AccessAction::SetValue {
         return false;
     }
-    let Some(nilai) = request.value.clone() else {
+    let Some(value) = request.value.clone() else {
         return false;
     };
-    let berubah = tree
+    let changed = tree
         .node_mut_ref::<TextFieldBox>(request.target)
-        .is_some_and(|k| k.setel_nilai_bantu(&nilai));
-    if berubah {
+        .is_some_and(|k| k.set_assistive_value(&value));
+    if changed {
         tree.mark_needs_layout(request.target);
     }
-    berubah
+    changed
 }
 
 /// The first text field in `tree` — a shortcut for tests and the gallery.
@@ -1093,12 +1094,12 @@ pub fn apply_access_action(tree: &mut RenderTree, request: &AccessActionRequest)
 /// a new component only adds a branch there instead of growing a second frame
 /// loop (§3.5).
 pub fn first(tree: &RenderTree) -> Option<NodeId> {
-    let mut tumpukan = vec![tree.root()];
-    while let Some(id) = tumpukan.pop() {
+    let mut stacked = vec![tree.root()];
+    while let Some(id) = stacked.pop() {
         if tree.node_ref::<TextFieldBox>(id).is_some() {
             return Some(id);
         }
-        tumpukan.extend_from_slice(tree.children(id));
+        stacked.extend_from_slice(tree.children(id));
     }
     None
 }

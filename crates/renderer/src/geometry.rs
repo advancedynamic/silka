@@ -147,10 +147,10 @@ impl SurfaceGeometry {
     /// batch entirely rather than drawing it unclipped.
     pub(crate) fn scissor(self, rect: Rect) -> Option<ScissorRect> {
         let s = self.scale_factor;
-        let x0 = jepit((rect.min_x() as f64 * s).floor(), self.width);
-        let y0 = jepit((rect.min_y() as f64 * s).floor(), self.height);
-        let x1 = jepit((rect.max_x() as f64 * s).ceil(), self.width);
-        let y1 = jepit((rect.max_y() as f64 * s).ceil(), self.height);
+        let x0 = pinch((rect.min_x() as f64 * s).floor(), self.width);
+        let y0 = pinch((rect.min_y() as f64 * s).floor(), self.height);
+        let x1 = pinch((rect.max_x() as f64 * s).ceil(), self.width);
+        let y1 = pinch((rect.max_y() as f64 * s).ceil(), self.height);
         if x1 <= x0 || y1 <= y0 {
             return None;
         }
@@ -187,15 +187,15 @@ impl Default for SurfaceGeometry {
     }
 }
 
-/// Clamp one edge (already in physical pixels) into `0..=batas`.
+/// Clamp one edge (already in physical pixels) into `0..=limit`.
 ///
 /// NaN falls to 0: the min edge becomes 0 and the max edge becomes 0, so the
 /// rect is empty and its batch is skipped — far better than `as u32` on a NaN.
-fn jepit(v: f64, batas: u32) -> u32 {
+fn pinch(v: f64, limit: u32) -> u32 {
     if !v.is_finite() || v <= 0.0 {
         0
-    } else if v >= batas as f64 {
-        batas
+    } else if v >= limit as f64 {
+        limit
     } else {
         v as u32
     }
@@ -214,35 +214,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn retina_menggandakan_piksel_fisik() {
+    fn retina_doubles_the_physical_pixels() {
         let g = SurfaceGeometry::from_logical(Size::new(1024.0, 720.0), 2.0);
         assert_eq!((g.physical_width(), g.physical_height()), (2048, 1440));
         assert_eq!(g.logical_size(), Size::new(1024.0, 720.0));
     }
 
     #[test]
-    fn scale_pecahan_wayland_dibulatkan() {
+    fn a_fractional_wayland_scale_is_rounded() {
         // 1.25 is the common `wp_fractional_scale_v1` case on Linux.
         let g = SurfaceGeometry::from_logical(Size::new(801.0, 601.0), 1.25);
         assert_eq!((g.physical_width(), g.physical_height()), (1001, 751));
     }
 
     #[test]
-    fn scale_tidak_masuk_akal_dinormalkan() {
-        for buruk in [0.0, -2.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(SurfaceGeometry::new(100, 100, buruk).scale_factor(), 1.0);
+    fn a_nonsensical_scale_is_normalised() {
+        for bad in [0.0, -2.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(SurfaceGeometry::new(100, 100, bad).scale_factor(), 1.0);
         }
     }
 
     #[test]
-    fn ukuran_nol_tidak_renderable() {
+    fn zero_size_is_not_renderable() {
         assert!(!SurfaceGeometry::new(0, 720, 2.0).is_renderable());
         assert!(!SurfaceGeometry::new(1280, 0, 2.0).is_renderable());
         assert!(SurfaceGeometry::new(1, 1, 2.0).is_renderable());
     }
 
     #[test]
-    fn ganti_scale_tidak_mengubah_piksel_fisik() {
+    fn changing_scale_does_not_change_physical_pixels() {
         // winit sends ScaleFactorChanged first and Resized after — the physical
         // size must survive until that second event arrives.
         let g = SurfaceGeometry::new(2048, 1440, 2.0).with_scale_factor(1.0);
@@ -251,21 +251,21 @@ mod tests {
     }
 
     #[test]
-    fn ganti_ukuran_tidak_mengubah_scale() {
+    fn changing_size_does_not_change_scale() {
         let g = SurfaceGeometry::new(100, 100, 2.0).with_physical_size(640, 480);
         assert_eq!(g.scale_factor(), 2.0);
         assert_eq!(g.logical_size(), Size::new(320.0, 240.0));
     }
 
     #[test]
-    fn ukuran_logis_negatif_tidak_membuat_piksel_negatif() {
+    fn a_negative_logical_size_does_not_make_negative_pixels() {
         let g = SurfaceGeometry::from_logical(Size::new(-10.0, -10.0), 2.0);
         assert_eq!((g.physical_width(), g.physical_height()), (0, 0));
         assert!(!g.is_renderable());
     }
 
     #[test]
-    fn default_kosong_dan_scale_satu() {
+    fn default_is_empty_with_scale_one() {
         let g = SurfaceGeometry::default();
         assert!(!g.is_renderable());
         assert_eq!(g.scale_factor(), 1.0);
@@ -278,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn clip_logis_menjadi_piksel_fisik() {
+    fn a_logical_clip_becomes_physical_pixels() {
         let g = SurfaceGeometry::new(256, 256, 1.0);
         assert_eq!(
             scissor(g, Rect::new(10.0, 20.0, 30.0, 40.0)),
@@ -287,7 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn retina_menggandakan_scissor() {
+    fn retina_doubles_the_scissor() {
         // A clip of 10..110 points on a 2× display must cover pixels 20..220.
         let g = SurfaceGeometry::new(512, 512, 2.0);
         assert_eq!(
@@ -297,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn pembulatan_selalu_ke_luar_agar_tepi_konten_tidak_termakan() {
+    fn rounding_always_goes_outward_so_content_edges_survive() {
         // Fractional scale (1.5): a clip of 10..15 points lands on 15..22.5 px.
         // Rounding inward (15..22) would eat a legitimate content edge pixel;
         // rounding outward (15..23) never cuts too much.
@@ -305,15 +305,15 @@ mod tests {
         assert_eq!(
             scissor(g, Rect::new(10.0, 10.0, 5.0, 5.0)),
             Some((15, 15, 8, 8)),
-            "min dibulatkan turun, max dibulatkan naik"
+            "min is rounded down, max is rounded up"
         );
         // However thin the rect, at least one pixel always survives.
-        let s = scissor(g, Rect::new(10.125, 10.125, 0.125, 0.125)).expect("tidak boleh hilang");
+        let s = scissor(g, Rect::new(10.125, 10.125, 0.125, 0.125)).expect("must not disappear");
         assert!(s.2 >= 1 && s.3 >= 1, "{s:?}");
     }
 
     #[test]
-    fn clip_yang_melewati_tepi_dijepit_ke_surface() {
+    fn a_clip_past_the_edge_is_clamped_to_the_surface() {
         // Without this clamping wgpu rejects the render pass (validation error).
         let g = SurfaceGeometry::new(100, 80, 1.0);
         assert_eq!(
@@ -327,7 +327,7 @@ mod tests {
     }
 
     #[test]
-    fn clip_seluruhnya_di_luar_surface_tidak_menghasilkan_scissor() {
+    fn a_clip_entirely_off_the_surface_yields_no_scissor() {
         let g = SurfaceGeometry::new(100, 80, 1.0);
         assert_eq!(scissor(g, Rect::new(200.0, 0.0, 50.0, 50.0)), None);
         assert_eq!(scissor(g, Rect::new(0.0, -400.0, 50.0, 50.0)), None);
@@ -335,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn clip_kosong_atau_terbalik_tidak_menghasilkan_scissor() {
+    fn an_empty_or_inverted_clip_yields_no_scissor() {
         let g = SurfaceGeometry::new(100, 80, 1.0);
         assert_eq!(scissor(g, Rect::new(10.0, 10.0, 0.0, 20.0)), None);
         assert_eq!(scissor(g, Rect::new(10.0, 10.0, 20.0, 0.0)), None);
@@ -343,15 +343,15 @@ mod tests {
     }
 
     #[test]
-    fn koordinat_ngawur_tidak_membuat_scissor_ngawur() {
+    fn nonsense_coordinates_do_not_make_a_nonsense_scissor() {
         let g = SurfaceGeometry::new(100, 80, 1.0);
-        for buruk in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
-            let r = Rect::new(buruk, 0.0, 10.0, 10.0);
-            let hasil = g.scissor(r);
-            if let Some(s) = hasil {
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let r = Rect::new(bad, 0.0, 10.0, 10.0);
+            let result = g.scissor(r);
+            if let Some(s) = result {
                 assert!(s.x + s.width <= 100 && s.y + s.height <= 80, "{s:?}");
             }
-            let r = Rect::new(0.0, 0.0, buruk, buruk);
+            let r = Rect::new(0.0, 0.0, bad, bad);
             if let Some(s) = g.scissor(r) {
                 assert!(s.x + s.width <= 100 && s.y + s.height <= 80, "{s:?}");
             }
@@ -359,13 +359,10 @@ mod tests {
     }
 
     #[test]
-    fn scissor_penuh_adalah_seluruh_surface() {
+    fn a_full_scissor_is_the_whole_surface() {
         let g = SurfaceGeometry::new(64, 32, 2.0);
-        let penuh = g.full_scissor().expect("surface punya luas");
-        assert_eq!(
-            (penuh.x, penuh.y, penuh.width, penuh.height),
-            (0, 0, 64, 32)
-        );
+        let full = g.full_scissor().expect("the surface has an area");
+        assert_eq!((full.x, full.y, full.width, full.height), (0, 0, 64, 32));
         assert_eq!(SurfaceGeometry::new(0, 0, 1.0).full_scissor(), None);
     }
 }

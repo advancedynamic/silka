@@ -99,7 +99,7 @@
 //! use silka_platform::window;
 //! use silka_theme::{Appearance, Preset, Theme};
 //!
-//! window("Aplikasi Pertama")
+//! window("First app")
 //!     .size(960.0, 640.0)
 //!     .min_size(640.0, 480.0)
 //!     .preset(Preset::Cupertino)
@@ -123,9 +123,9 @@
 //! use silka_core::signals::use_signal;
 //! use silka_core::view::{column, fixed};
 //!
-//! run_app(window("Hitung").size(480.0, 320.0), |_cx| {
+//! run_app(window("Counter").size(480.0, 320.0), |_cx| {
 //!     let count = use_signal(|| 0i32);
-//!     column([component("angka", move |_| {
+//!     column([component("number", move |_| {
 //!         fixed(120.0, 20.0 + count.get() as f32).into()
 //!     })])
 //!     .into()
@@ -176,15 +176,15 @@
 //! ```no_run
 //! use silka_platform::{window, FileStore, StateStore};
 //!
-//! let store = FileStore::for_app("Galeri");
+//! let store = FileStore::for_app("Gallery");
 //! // The application reads its own values; the framework only writes them.
-//! let halaman = store.load().get("halaman").unwrap_or("beranda").to_string();
+//! let page = store.load().get("page").unwrap_or("home").to_string();
 //!
-//! window("Galeri")
+//! window("Gallery")
 //!     .follow_system_appearance()   // live dark mode
 //!     .follow_system_accent()       // the OS accent (this is also the default)
 //!     .restore_state(store)         // window geometry across runs
-//!     .on_quit(move |quit| quit.remember("halaman", halaman.clone()))
+//!     .on_quit(move |quit| quit.remember("page", page.clone()))
 //!     .run()
 //!     .unwrap();
 //! ```
@@ -284,6 +284,7 @@ pub mod notification;
 pub mod platform;
 pub mod recent;
 pub mod share;
+mod theme_control;
 pub mod titlebar;
 pub mod trash;
 pub mod tray;
@@ -347,9 +348,11 @@ pub use drag::{drag, DragEffect, DragEffects, DragError, DragItem, DragPreview, 
 pub use notification::{notify, Notification, NotificationError, Timeout, Urgency};
 pub use trash::{trash, TrashError};
 pub use window::{
-    default_clear_color, headless_app, run_app, run_app_with, window, FrameContext,
+    default_clear_color, headless_app, run_app, run_app_with, run_runtime, window, FrameContext,
     WindowButtonsInset, WindowConfig,
 };
+
+pub use theme_control::{ThemeChoice, ThemeControl};
 
 /// Application lifecycle vocabulary shared with `silka-core` (§2.5).
 ///

@@ -236,7 +236,7 @@ impl Theme {
     ///   not a constant.
     pub fn with_accent(mut self, accent: Color) -> Self {
         let accent = accent.with_alpha(1.0);
-        let (menuju, muted, focus, selection) = match self.appearance {
+        let (toward, muted, focus, selection) = match self.appearance {
             Appearance::Light => (
                 Color::BLACK,
                 MUTED_ALPHA_LIGHT,
@@ -251,8 +251,8 @@ impl Theme {
             ),
         };
         self.color.accent = accent;
-        self.color.accent_hover = accent.lerp(menuju, HOVER_SHIFT).with_alpha(1.0);
-        self.color.accent_pressed = accent.lerp(menuju, PRESSED_SHIFT).with_alpha(1.0);
+        self.color.accent_hover = accent.lerp(toward, HOVER_SHIFT).with_alpha(1.0);
+        self.color.accent_pressed = accent.lerp(toward, PRESSED_SHIFT).with_alpha(1.0);
         self.color.accent_muted = accent.with_alpha(muted);
         self.color.on_accent = best_contrast_on(accent);
         self.color.focus_ring = accent.with_alpha(focus);
@@ -287,19 +287,19 @@ impl Theme {
         if transparency == Transparency::Full {
             return self;
         }
-        let latar = self.color.surface;
-        let mut out = self.map_colors(|token, warna| match token {
+        let background = self.color.surface;
+        let mut out = self.map_colors(|token, color| match token {
             // The dimmer keeps its job; it only gets firmer.
-            ColorToken::Scrim => warna.with_alpha(warna.a.max(SCRIM_MIN_ALPHA_REDUCED)),
+            ColorToken::Scrim => color.with_alpha(color.a.max(SCRIM_MIN_ALPHA_REDUCED)),
             // A focus ring is legibility, not decoration.
-            ColorToken::FocusRing => warna.with_alpha(1.0),
-            _ if warna.a < 1.0 => flatten(warna, latar),
-            _ => warna,
+            ColorToken::FocusRing => color.with_alpha(1.0),
+            _ if color.a < 1.0 => flatten(color, background),
+            _ => color,
         });
         // Selection sits *behind text*: flattening it over the surface is right,
         // but it must not end up so dark that the label on top disappears.
         if contrast_ratio(out.color.label, out.color.selection) < 3.0 {
-            out.color.selection = out.color.selection.lerp(latar, 0.35).with_alpha(1.0);
+            out.color.selection = out.color.selection.lerp(background, 0.35).with_alpha(1.0);
         }
         out
     }
@@ -311,29 +311,29 @@ mod tests {
     use crate::{ColorToken, Preset};
 
     #[test]
-    fn aksen_os_menggantikan_seluruh_keluarga_aksen() {
-        let merah = Color::hex(0xFF3B30);
+    fn os_accent_replaces_the_whole_accent_family() {
+        let red = Color::hex(0xFF3B30);
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
-                let t = Theme::new(preset, appearance).with_accent(merah);
-                assert_eq!(t.color.accent, merah);
+                let t = Theme::new(preset, appearance).with_accent(red);
+                assert_eq!(t.color.accent, red);
                 assert_ne!(
                     t.color.accent_hover, t.color.accent,
-                    "{preset:?}/{appearance:?}: hover harus berbeda dari base"
+                    "{preset:?}/{appearance:?}: hover must differ from base"
                 );
                 assert_ne!(t.color.accent_pressed, t.color.accent_hover);
-                assert_eq!(t.color.accent_muted.with_alpha(1.0), merah);
-                assert_eq!(t.color.focus_ring.with_alpha(1.0), merah);
+                assert_eq!(t.color.accent_muted.with_alpha(1.0), red);
+                assert_eq!(t.color.focus_ring.with_alpha(1.0), red);
             }
         }
     }
 
     #[test]
-    fn aksen_os_tidak_menyentuh_token_di_luar_keluarganya() {
-        let asal = Theme::cupertino(Appearance::Dark);
-        let t = asal.with_accent(Color::hex(0x30D158));
+    fn os_accent_does_not_touch_tokens_outside_its_family() {
+        let origin = Theme::cupertino(Appearance::Dark);
+        let t = origin.with_accent(Color::hex(0x30D158));
         for token in ColorToken::ALL {
-            let keluarga = matches!(
+            let family = matches!(
                 token,
                 ColorToken::Accent
                     | ColorToken::AccentHover
@@ -343,50 +343,50 @@ mod tests {
                     | ColorToken::FocusRing
                     | ColorToken::Selection
             );
-            if !keluarga {
+            if !family {
                 assert_eq!(
                     t.color.get(token),
-                    asal.color.get(token),
-                    "{} ikut berubah",
+                    origin.color.get(token),
+                    "{} changed too",
                     token.name()
                 );
             }
         }
         // Geometry is not a color; the OS accent may never move the layout.
-        assert_eq!(t.radius, asal.radius);
-        assert_eq!(t.spacing, asal.spacing);
+        assert_eq!(t.radius, origin.radius);
+        assert_eq!(t.spacing, origin.spacing);
     }
 
     #[test]
-    fn ditekan_lebih_gelap_di_terang_dan_lebih_terang_di_gelap() {
-        let biru = Color::hex(0x007AFF);
-        let terang = Theme::cupertino(Appearance::Light).with_accent(biru);
-        assert!(relative_luminance(terang.color.accent_pressed) < relative_luminance(biru));
-        let gelap = Theme::cupertino(Appearance::Dark).with_accent(biru);
-        assert!(relative_luminance(gelap.color.accent_pressed) > relative_luminance(biru));
+    fn pressed_is_darker_in_light_and_lighter_in_dark() {
+        let blue = Color::hex(0x007AFF);
+        let light = Theme::cupertino(Appearance::Light).with_accent(blue);
+        assert!(relative_luminance(light.color.accent_pressed) < relative_luminance(blue));
+        let dark = Theme::cupertino(Appearance::Dark).with_accent(blue);
+        assert!(relative_luminance(dark.color.accent_pressed) > relative_luminance(blue));
     }
 
     #[test]
-    fn teks_di_atas_aksen_kuning_menjadi_hitam() {
+    fn text_on_a_yellow_accent_becomes_black() {
         // The real failure this exists to prevent: macOS lets the user pick a
         // yellow accent, and white-on-yellow cannot be read.
-        let kuning = Theme::cupertino(Appearance::Light).with_accent(Color::hex(0xFFCC00));
-        assert_eq!(kuning.color.on_accent, Color::BLACK);
+        let yellow = Theme::cupertino(Appearance::Light).with_accent(Color::hex(0xFFCC00));
+        assert_eq!(yellow.color.on_accent, Color::BLACK);
         // …while blue keeps the white content every desktop uses, even though
         // black scores higher on the raw WCAG ratio.
-        let biru = Theme::cupertino(Appearance::Light).with_accent(Color::hex(0x0A84FF));
-        assert_eq!(biru.color.on_accent, Color::WHITE);
-        for warna in [0xFFCC00, 0x0A84FF, 0xFF375F, 0x30D158, 0x8E8E93] {
-            let t = Theme::tailwind(Appearance::Dark).with_accent(Color::hex(warna));
+        let blue = Theme::cupertino(Appearance::Light).with_accent(Color::hex(0x0A84FF));
+        assert_eq!(blue.color.on_accent, Color::WHITE);
+        for color in [0xFFCC00, 0x0A84FF, 0xFF375F, 0x30D158, 0x8E8E93] {
+            let t = Theme::tailwind(Appearance::Dark).with_accent(Color::hex(color));
             assert!(
                 contrast_ratio(t.color.on_accent, t.color.accent) >= 3.0,
-                "{warna:#08X}: kontras isi terhadap aksen terlalu rendah"
+                "{color:#08X}: the contrast of the content against the accent is too low"
             );
         }
     }
 
     #[test]
-    fn seleksi_bisa_berbeda_dari_aksen() {
+    fn selection_may_differ_from_the_accent() {
         let t = Theme::cupertino(Appearance::Light)
             .with_accent(Color::hex(0x007AFF))
             .with_selection(Color::hex(0xB3E5C7));
@@ -395,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn transparansi_penuh_tidak_mengubah_apa_pun() {
+    fn full_transparency_changes_nothing() {
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Dark);
             assert_eq!(t.with_transparency(Transparency::Full), t);
@@ -403,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn reduce_transparency_membuat_setiap_token_buram() {
+    fn reduce_transparency_makes_every_token_opaque() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance).with_transparency(Transparency::Reduced);
@@ -414,7 +414,7 @@ mod tests {
                     assert_eq!(
                         t.color.get(token).a,
                         1.0,
-                        "{preset:?}/{appearance:?}: {} masih tembus pandang",
+                        "{preset:?}/{appearance:?}: {} is still translucent",
                         token.name()
                     );
                 }
@@ -423,52 +423,52 @@ mod tests {
     }
 
     #[test]
-    fn scrim_justru_lebih_pekat_saat_transparansi_dikurangi() {
+    fn scrim_gets_denser_when_transparency_is_reduced() {
         for preset in Preset::ALL {
-            let asal = Theme::new(preset, Appearance::Light);
-            let kurang = asal.with_transparency(Transparency::Reduced);
-            assert!(kurang.color.scrim.a >= asal.color.scrim.a);
-            assert!(kurang.color.scrim.a >= SCRIM_MIN_ALPHA_REDUCED);
-            assert!(kurang.color.scrim.a < 1.0, "scrim tetap sebuah peredup");
+            let origin = Theme::new(preset, Appearance::Light);
+            let less = origin.with_transparency(Transparency::Reduced);
+            assert!(less.color.scrim.a >= origin.color.scrim.a);
+            assert!(less.color.scrim.a >= SCRIM_MIN_ALPHA_REDUCED);
+            assert!(less.color.scrim.a < 1.0, "the scrim is still a dimmer");
         }
     }
 
     #[test]
-    fn teks_tetap_terbaca_di_atas_seleksi_yang_diburamkan() {
+    fn text_stays_readable_on_an_opaque_selection() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance).with_transparency(Transparency::Reduced);
                 assert!(
                     contrast_ratio(t.color.label, t.color.selection) >= 3.0,
-                    "{preset:?}/{appearance:?}: teks hilang di atas seleksi"
+                    "{preset:?}/{appearance:?}: the text disappears on the selection"
                 );
             }
         }
     }
 
     #[test]
-    fn flatten_menghormati_batas_alpha() {
-        let latar = Color::hex(0x101010);
-        let dekat = |a: Color, b: Color| {
+    fn flatten_respects_the_alpha_limit() {
+        let background = Color::hex(0x101010);
+        let near = |a: Color, b: Color| {
             let ([ar, ag, ab, aa], [br, bg, bb, ba]) = (a.components(), b.components());
             (ar - br).abs() < 1e-4
                 && (ag - bg).abs() < 1e-4
                 && (ab - bb).abs() < 1e-4
                 && (aa - ba).abs() < 1e-4
         };
-        assert!(dekat(flatten(Color::WHITE.with_alpha(0.0), latar), latar));
-        assert!(dekat(flatten(Color::WHITE, latar), Color::WHITE));
+        assert!(near(
+            flatten(Color::WHITE.with_alpha(0.0), background),
+            background
+        ));
+        assert!(near(flatten(Color::WHITE, background), Color::WHITE));
         // Halfway is genuinely halfway *in linear space*, which is brighter
         // than the sRGB midpoint — that is the whole point of the conversion.
-        let tengah = flatten(Color::WHITE.with_alpha(0.5), Color::BLACK);
-        assert!(
-            tengah.r > 0.5,
-            "kompositing sRGB naif akan menghasilkan 0.5"
-        );
+        let center = flatten(Color::WHITE.with_alpha(0.5), Color::BLACK);
+        assert!(center.r > 0.5, "naive sRGB compositing would produce 0.5");
     }
 
     #[test]
-    fn luminansi_dan_kontras_sesuai_definisi_wcag() {
+    fn luminance_and_contrast_match_the_wcag_definition() {
         assert!((relative_luminance(Color::WHITE) - 1.0).abs() < 1e-4);
         assert!(relative_luminance(Color::BLACK).abs() < 1e-4);
         assert!((contrast_ratio(Color::WHITE, Color::BLACK) - 21.0).abs() < 0.05);
@@ -482,7 +482,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_penerapan_aksen_lalu_transparansi_tetap_buram() {
+    fn applying_accent_then_transparency_stays_opaque() {
         // The order the shell uses: appearance, then accent, then transparency.
         let t = Theme::cupertino(Appearance::Dark)
             .with_accent(Color::hex(0xBF5AF2))

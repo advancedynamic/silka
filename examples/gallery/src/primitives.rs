@@ -14,7 +14,7 @@
 //!
 //! ```text
 //! // before
-//! text(judul)
+//! text(title)
 //!     .size(t.typography.caption1.size)
 //!     .weight(FontWeight::SEMIBOLD)
 //!     .tracking(t.typography.caption1.tracking)
@@ -22,7 +22,7 @@
 //!     .single_line()
 //!
 //! // after
-//! text(judul)
+//! text(title)
 //!     .font(FontToken::Caption1)
 //!     .font_semibold()
 //!     .text_color(ColorToken::TertiaryLabel)
@@ -53,32 +53,32 @@ use silka_theme::{ColorToken, FontToken, RadiusToken, ShadowToken, Theme};
 use silka_widgets::{active_fonts, text};
 
 /// The page title.
-pub const JUDUL: &str = "Text & containers";
+pub const TITLE: &str = "Text & containers";
 
 /// The sample line rendered at every step of the type scale.
-pub const CONTOH: &str = "Sphinx of black quartz, judge my vow";
+pub const EXAMPLE: &str = "Sphinx of black quartz, judge my vow";
 
 /// Size of one specimen card, in spacing steps.
-const KARTU: f32 = 16.0;
+const CARD: f32 = 16.0;
 
 /// The steps of the type scale, from the smallest to the largest.
 ///
 /// Returned as **tokens**: the page names eleven roles and holds not one
 /// number, which is the whole claim — a preset switch changes all eleven at
 /// once.
-pub fn skala() -> [FontToken; 11] {
+pub fn scale() -> [FontToken; 11] {
     FontToken::ALL
 }
 
 /// The same scale resolved against one theme — for the tests, which have to
 /// compare numbers somewhere.
 #[cfg(test)]
-pub fn skala_terpakai(t: &Theme) -> [(&'static str, TypeStyle); 11] {
-    skala().map(|token| (token.name(), t.typography.get(token)))
+pub fn scale_in_use(t: &Theme) -> [(&'static str, TypeStyle); 11] {
+    scale().map(|token| (token.name(), t.typography.get(token)))
 }
 
 /// The radius/elevation pairs shown in the container section.
-pub fn tingkat() -> [(RadiusToken, ShadowToken); 4] {
+pub fn level() -> [(RadiusToken, ShadowToken); 4] {
     [
         (RadiusToken::Sm, ShadowToken::Sm),
         (RadiusToken::Md, ShadowToken::Sm),
@@ -88,7 +88,7 @@ pub fn tingkat() -> [(RadiusToken, ShadowToken); 4] {
 }
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterised at the real screen resolution; the logical sizes
     // below do not change with it (§3.3).
@@ -99,26 +99,26 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .items_start()
         .gap_4()
         .p_5()
-        .child(crate::kepala::pembuka(
+        .child(crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "The two Tier 0 primitives every other component is built \
                  from: a line of text that measures itself, and a box that takes \
                  its corners and its shadows from tokens. Switch the preset in \
                  the top bar — this whole page follows without a single number \
                  in this file changing.",
         ))
-        .child(judul_bagian("The type scale"))
-        .child(spesimen())
-        .child(judul_bagian("Corners & shadows"))
-        .child(kartu_kartu(&t))
+        .child(section_title("The type scale"))
+        .child(specimen())
+        .child(section_title("Corners & shadows"))
+        .child(cards(&t))
         .into()
 }
 
 /// A section heading.
-fn judul_bagian(judul: &str) -> View {
-    text(judul)
+fn section_title(title: &str) -> View {
+    text(title)
         .font(FontToken::Caption1)
         .font_semibold()
         .text_color(ColorToken::TertiaryLabel)
@@ -127,11 +127,11 @@ fn judul_bagian(judul: &str) -> View {
 }
 
 /// The type scale: token name on the left, the sample rendered on the right.
-fn spesimen() -> View {
+fn specimen() -> View {
     div()
         .items_start()
         .gap_2()
-        .children(skala().map(|token| {
+        .children(scale().map(|token| {
             div()
                 .flex()
                 .cross(CrossAlign::Baseline)
@@ -143,7 +143,7 @@ fn spesimen() -> View {
                         .single_line(),
                 )
                 .child(
-                    text(CONTOH)
+                    text(EXAMPLE)
                         // One call for size, line height, weight and tracking:
                         // the four properties of a typographic role travel
                         // together.
@@ -156,12 +156,12 @@ fn spesimen() -> View {
 }
 
 /// Four radius steps × two corner shapes.
-fn kartu_kartu(t: &Theme) -> View {
-    let sisi = t.space(KARTU);
+fn cards(t: &Theme) -> View {
+    let side = t.space(CARD);
     div()
         .items_start()
         .gap_3()
-        .children(tingkat().map(|(radius, elevasi)| {
+        .children(level().map(|(radius, elevation)| {
             div()
                 .flex()
                 .items_center()
@@ -176,26 +176,26 @@ fn kartu_kartu(t: &Theme) -> View {
                 // corner *shape* by hand, because comparing the two shapes is
                 // precisely its job. Everything else — the radius included — is
                 // a token.
-                .child(kartu(t, sisi, radius, CornerStyle::squircle(), elevasi))
-                .child(kartu(t, sisi, radius, CornerStyle::Arc, elevasi))
+                .child(card(t, side, radius, CornerStyle::squircle(), elevation))
+                .child(card(t, side, radius, CornerStyle::Arc, elevation))
         }))
         .into()
 }
 
 /// One specimen card.
-fn kartu(
+fn card(
     t: &Theme,
-    sisi: f32,
+    side: f32,
     radius: RadiusToken,
     style: CornerStyle,
-    elevasi: ShadowToken,
+    elevation: ShadowToken,
 ) -> View {
-    fixed(sisi, sisi)
+    fixed(side, side)
         .bg(ColorToken::Surface)
         .rounded_raw(Corners::uniform(t.radius.get(radius), style))
         .border_1()
         .border_color(ColorToken::Separator)
-        .elevation(elevasi)
+        .elevation(elevation)
         .into()
 }
 
@@ -210,31 +210,31 @@ mod tests {
     const VIEWPORT: Size = Size::new(960.0, 900.0);
 
     fn ui(theme: Theme) -> AppRuntime {
-        let mut ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
+        let mut ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
         ui.frame();
         ui
     }
 
     #[test]
-    fn skala_naik_monoton() {
+    fn scale_rises_monotonically() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light);
-            let langkah = skala_terpakai(&t);
-            for pasangan in langkah.windows(2) {
+            let step = scale_in_use(&t);
+            for pair in step.windows(2) {
                 assert!(
-                    pasangan[1].1.size >= pasangan[0].1.size,
-                    "{preset:?}: '{}' ({}) lebih kecil daripada '{}' ({})",
-                    pasangan[1].0,
-                    pasangan[1].1.size,
-                    pasangan[0].0,
-                    pasangan[0].1.size
+                    pair[1].1.size >= pair[0].1.size,
+                    "{preset:?}: '{}' ({}) is smaller than '{}' ({})",
+                    pair[1].0,
+                    pair[1].1.size,
+                    pair[0].0,
+                    pair[0].1.size
                 );
             }
         }
     }
 
     #[test]
-    fn judul_besar_lebih_rapat_daripada_teks_kecil() {
+    fn a_large_title_is_tighter_than_small_text() {
         // Optical tracking: at large sizes the letters move closer together,
         // never further apart (§3.6).
         let t = Theme::cupertino(Appearance::Light);
@@ -242,36 +242,36 @@ mod tests {
     }
 
     #[test]
-    fn skala_ikut_preset() {
-        let a = skala_terpakai(&Theme::cupertino(Appearance::Light));
-        let b = skala_terpakai(&Theme::tailwind(Appearance::Light));
+    fn scale_follows_the_preset() {
+        let a = scale_in_use(&Theme::cupertino(Appearance::Light));
+        let b = scale_in_use(&Theme::tailwind(Appearance::Light));
         assert!(
             a.iter().zip(b.iter()).any(|(x, y)| x.1 != y.1),
-            "kedua preset memberi skala tipografi yang identik — token tidak \
-             berpengaruh apa-apa"
+            "both presets give an identical type scale — the token \
+             has no effect at all"
         );
     }
 
     #[test]
-    fn halaman_menggambar_teks_dan_kotak() {
+    fn the_page_draws_text_and_boxes() {
         let ui = ui(Theme::cupertino(Appearance::Dark));
-        let perintah = ui.scene().commands();
+        let command = ui.scene().commands();
         assert!(
-            perintah.iter().any(|c| matches!(c, Command::GlyphRun(_))),
-            "tidak ada satu pun glyph tergambar"
+            command.iter().any(|c| matches!(c, Command::GlyphRun(_))),
+            "not a single glyph was drawn"
         );
         assert!(
-            perintah.iter().any(|c| matches!(c, Command::Quad(_))),
-            "tidak ada satu pun kotak tergambar"
+            command.iter().any(|c| matches!(c, Command::Quad(_))),
+            "not a single box was drawn"
         );
         assert!(
-            perintah.iter().any(|c| matches!(c, Command::Shadow(_))),
-            "bayangan berlapis tidak tergambar"
+            command.iter().any(|c| matches!(c, Command::Shadow(_))),
+            "the layered shadow is not drawn"
         );
     }
 
     #[test]
-    fn latar_selalu_token_background() {
+    fn the_background_is_always_the_background_token() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -284,12 +284,12 @@ mod tests {
     /// not against `Theme::default`, which is the failure mode a page written
     /// this way would otherwise hide.
     #[test]
-    fn kotak_spesimen_memakai_warna_dan_hairline_dari_token() {
+    fn specimen_boxes_take_their_color_and_hairline_from_tokens() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let ui = ui(t);
-                let kotak: Vec<_> = ui
+                let bounds: Vec<_> = ui
                     .scene()
                     .commands()
                     .iter()
@@ -298,8 +298,8 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                assert_eq!(kotak.len(), tingkat().len() * 2);
-                for q in kotak {
+                assert_eq!(bounds.len(), level().len() * 2);
+                for q in bounds {
                     assert_eq!(q.background, t.color.surface, "{preset:?} {appearance:?}");
                     assert_eq!(q.border_color, t.color.separator);
                     assert_eq!(q.border_width, t.space(0.25), "border_1 = hairline");
@@ -311,10 +311,10 @@ mod tests {
     /// Both corner shapes, at exactly the same nominal radius — the comparison
     /// this page exists for.
     #[test]
-    fn tiap_baris_memasangkan_squircle_dengan_arc_beradius_sama() {
+    fn each_row_pairs_a_squircle_with_an_arc_of_the_same_radius() {
         let t = Theme::cupertino(Appearance::Dark);
         let ui = ui(t);
-        let kotak: Vec<_> = ui
+        let bounds: Vec<_> = ui
             .scene()
             .commands()
             .iter()
@@ -323,11 +323,11 @@ mod tests {
                 _ => None,
             })
             .collect();
-        for (pasangan, (radius, _)) in kotak.chunks(2).zip(tingkat()) {
-            assert_eq!(pasangan[0].corners.style, CornerStyle::squircle());
-            assert_eq!(pasangan[1].corners.style, CornerStyle::Arc);
-            assert_eq!(pasangan[0].corners.radii, pasangan[1].corners.radii);
-            assert_eq!(pasangan[0].corners.radii.max(), t.radius.get(radius));
+        for (pair, (radius, _)) in bounds.chunks(2).zip(level()) {
+            assert_eq!(pair[0].corners.style, CornerStyle::squircle());
+            assert_eq!(pair[1].corners.style, CornerStyle::Arc);
+            assert_eq!(pair[0].corners.radii, pair[1].corners.radii);
+            assert_eq!(pair[0].corners.radii.max(), t.radius.get(radius));
         }
     }
 }

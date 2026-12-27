@@ -293,7 +293,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tepi_rect_benar() {
+    fn rect_edges_are_correct() {
         let r = Rect::new(10.0, 20.0, 100.0, 50.0);
         assert_eq!(r.max_x(), 110.0);
         assert_eq!(r.max_y(), 70.0);
@@ -301,7 +301,7 @@ mod tests {
     }
 
     #[test]
-    fn contains_setengah_terbuka() {
+    fn contains_is_half_open() {
         let r = Rect::new(0.0, 0.0, 10.0, 10.0);
         assert!(r.contains(Point::new(0.0, 0.0)));
         assert!(!r.contains(Point::new(10.0, 5.0)));
@@ -309,25 +309,25 @@ mod tests {
     }
 
     #[test]
-    fn deflate_tidak_pernah_negatif() {
+    fn deflate_is_never_negative() {
         let r = Rect::new(0.0, 0.0, 10.0, 10.0).deflate(Insets::all(20.0));
         assert_eq!(r.size, Size::ZERO);
     }
 
     #[test]
-    fn size_kosong_terdeteksi() {
+    fn empty_size_is_detected() {
         assert!(Size::new(0.0, 100.0).is_empty());
         assert!(!Size::new(1.0, 1.0).is_empty());
     }
 
     #[test]
-    fn translated_menggeser_tanpa_mengubah_ukuran() {
+    fn translated_moves_without_changing_the_size() {
         let r = Rect::new(4.0, 6.0, 20.0, 10.0).translated(Point::new(10.0, -2.0));
         assert_eq!(r, Rect::new(14.0, 4.0, 20.0, 10.0));
     }
 
     #[test]
-    fn intersect_memotong_dan_menolak_yang_terpisah() {
+    fn intersect_clips_and_rejects_disjoint_rects() {
         let a = Rect::new(0.0, 0.0, 100.0, 50.0);
         assert_eq!(
             a.intersect(Rect::new(80.0, 10.0, 100.0, 100.0)),
@@ -339,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn insets_simetris() {
+    fn symmetric_insets() {
         let i = Insets::symmetric(8.0, 4.0);
         assert_eq!(i.horizontal(), 16.0);
         assert_eq!(i.vertical(), 8.0);

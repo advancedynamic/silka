@@ -122,17 +122,17 @@ impl core::ops::BitOr for Dismiss {
 
 impl core::fmt::Debug for Dismiss {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let mut nama = Vec::new();
+        let mut name = Vec::new();
         if self.contains(Dismiss::OUTSIDE) {
-            nama.push("outside");
+            name.push("outside");
         }
         if self.contains(Dismiss::ESCAPE) {
-            nama.push("escape");
+            name.push("escape");
         }
-        if nama.is_empty() {
-            nama.push("none");
+        if name.is_empty() {
+            name.push("none");
         }
-        write!(f, "Dismiss({})", nama.join("|"))
+        write!(f, "Dismiss({})", name.join("|"))
     }
 }
 
@@ -262,9 +262,9 @@ impl OverlayEntry {
         if !self.progress.is_animating() {
             return false;
         }
-        let sebelum = self.progress.position();
+        let before = self.progress.position();
         tick.advance(&mut self.progress);
-        self.progress.position() != sebelum
+        self.progress.position() != before
     }
 
     /// Finish the transition instantly (no animation).
@@ -272,14 +272,14 @@ impl OverlayEntry {
         self.progress.settle();
     }
 
-    /// Run `on_dismiss` if `cara` is actually permitted; true if it dismissed.
+    /// Run `on_dismiss` if `way` is actually permitted; true if it dismissed.
     ///
     /// The callback is cloned out first — it almost always writes a signal, and
     /// a signal write may trigger anything; what it must not do is run while
     /// this node is still borrowed `&mut` (the same pattern as
     /// [`silka_core::tree::Interactive`]).
-    pub fn request_dismiss(&mut self, cara: Dismiss) -> bool {
-        if !self.dismiss.contains(cara) {
+    pub fn request_dismiss(&mut self, way: Dismiss) -> bool {
+        if !self.dismiss.contains(way) {
             return false;
         }
         let Some(cb) = self.on_dismiss.clone() else {
@@ -300,17 +300,17 @@ impl RenderNode for OverlayEntry {
         // directly somewhere else may receive an unbounded axis, and "filling
         // infinity" means nothing — such an axis falls back to the panel's own
         // size rather than to `f32::INFINITY`.
-        let terbesar = constraints.biggest();
+        let largest = constraints.biggest();
         if ctx.child_count() == 0 {
             self.panel = Rect::default();
             return constraints.constrain(Size::new(
-                if terbesar.width.is_finite() {
-                    terbesar.width
+                if largest.width.is_finite() {
+                    largest.width
                 } else {
                     0.0
                 },
-                if terbesar.height.is_finite() {
-                    terbesar.height
+                if largest.height.is_finite() {
+                    largest.height
                 } else {
                     0.0
                 },
@@ -318,37 +318,34 @@ impl RenderNode for OverlayEntry {
         }
         let panel = ctx.child(0);
         // The panel measures itself, bounded by the size of the layer.
-        let ukuran = ctx.layout_child(panel, constraints.loosen());
+        let dims = ctx.layout_child(panel, constraints.loosen());
         let size = constraints.constrain(Size::new(
-            if terbesar.width.is_finite() {
-                terbesar.width
+            if largest.width.is_finite() {
+                largest.width
             } else {
-                ukuran.width
+                dims.width
             },
-            if terbesar.height.is_finite() {
-                terbesar.height
+            if largest.height.is_finite() {
+                largest.height
             } else {
-                ukuran.height
+                dims.height
             },
         ));
         let bounds = Rect::from_origin_size(Point::ZERO, size);
         self.placed = super::place(
-            ukuran,
+            dims,
             self.anchor.rect(bounds),
             bounds,
             self.placement,
             ctx.direction(),
         );
-        let jarak = self
+        let distance = self
             .travel
-            .unwrap_or_else(|| self.placement.default_travel(ukuran));
-        let geser = self.placed.enter_offset(jarak, self.progress.position());
-        let origin = Point::new(
-            self.placed.origin.x + geser.x,
-            self.placed.origin.y + geser.y,
-        );
+            .unwrap_or_else(|| self.placement.default_travel(dims));
+        let drag = self.placed.enter_offset(distance, self.progress.position());
+        let origin = Point::new(self.placed.origin.x + drag.x, self.placed.origin.y + drag.y);
         ctx.place_child(panel, origin);
-        self.panel = Rect::from_origin_size(origin, ukuran);
+        self.panel = Rect::from_origin_size(origin, dims);
         size
     }
 
@@ -373,9 +370,9 @@ impl RenderNode for OverlayEntry {
         if let Some(scrim) = self.backdrop {
             // The scrim fades along with the transition — the only "fade" that
             // can be promised without an offscreen layer (§3.6).
-            let warna = scrim.with_alpha(scrim.a * p);
-            if warna.a > 0.0 {
-                ctx.quad(Quad::new(ctx.local_bounds()).background(warna));
+            let color = scrim.with_alpha(scrim.a * p);
+            if color.a > 0.0 {
+                ctx.quad(Quad::new(ctx.local_bounds()).background(color));
             }
         }
         ctx.paint_children();
@@ -415,19 +412,19 @@ impl RenderNode for OverlayEntry {
         }
         match event {
             Event::Pointer(p) if self.barrier.blocks_pointer() => {
-                let di_luar = !self.panel.contains(ctx.local());
+                let outside = !self.panel.contains(ctx.local());
                 match p.phase {
                     PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
-                        self.press_outside = di_luar;
+                        self.press_outside = outside;
                         ctx.handled();
                     }
                     PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
                         // Press **and** release both outside the panel: the
                         // same rule AppKit buttons follow, and the one that
                         // stops a drag out of the panel from dismissing it.
-                        let tutup = self.press_outside && di_luar;
+                        let close = self.press_outside && outside;
                         self.press_outside = false;
-                        if tutup {
+                        if close {
                             self.request_dismiss(Dismiss::OUTSIDE);
                         }
                         ctx.handled();
@@ -445,11 +442,8 @@ impl RenderNode for OverlayEntry {
                     && self.dismiss.contains(Dismiss::ESCAPE)
                     && self.on_dismiss.is_some() =>
             {
-                let ditutup = self.request_dismiss(Dismiss::ESCAPE);
-                debug_assert!(
-                    ditutup,
-                    "the guard has already made sure Esc has a receiver"
-                );
+                let closed = self.request_dismiss(Dismiss::ESCAPE);
+                debug_assert!(closed, "the guard has already made sure Esc has a receiver");
                 ctx.handled();
             }
             _ => {}
@@ -601,16 +595,16 @@ impl ViewNode for OverlayProps {
 /// use silka_widgets::overlay::{overlay, Barrier, Dismiss, Placement, Side};
 ///
 /// # let rt = Runtime::new();
-/// # let terbuka = rt.signal(true);
+/// # let is_open = rt.signal(true);
 /// # let t = Theme::cupertino(Appearance::Dark);
 /// let _ = overlay(fixed(320.0, 180.0).background(t.color.surface_elevated))
-///     .open(terbuka.get())
+///     .open(is_open.get())
 ///     .placement(Placement::center())
 ///     .backdrop(t.color.scrim)
 ///     .barrier(Barrier::Modal)
 ///     .dismiss(Dismiss::ALL)
 ///     .label("Save changes?")
-///     .on_dismiss(move || terbuka.set(false));
+///     .on_dismiss(move || is_open.set(false));
 /// # let _ = Side::Bottom;
 /// ```
 pub fn overlay(panel: impl Into<View>) -> OverlayBuilder {

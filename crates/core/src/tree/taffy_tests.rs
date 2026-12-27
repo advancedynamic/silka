@@ -21,13 +21,13 @@ fn window(w: f32, h: f32) -> BoxConstraints {
     BoxConstraints::loose(Size::new(w, h))
 }
 
-fn anak(tree: &RenderTree, id: NodeId, i: usize) -> NodeId {
+fn child(tree: &RenderTree, id: NodeId, i: usize) -> NodeId {
     tree.children(id)[i]
 }
 
 /// The container = the root's only child.
-fn wadah(tree: &RenderTree) -> NodeId {
-    anak(tree, tree.root(), 0)
+fn container(tree: &RenderTree) -> NodeId {
+    child(tree, tree.root(), 0)
 }
 
 // ---------------------------------------------------------------------------
@@ -35,22 +35,25 @@ fn wadah(tree: &RenderTree) -> NodeId {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn row_menumpuk_ke_samping_dengan_spacing() {
+fn row_stacks_sideways_with_spacing() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
         row([fixed(40.0, 10.0), fixed(60.0, 20.0)]).spacing(8.0),
     );
-    let ukuran = tree.layout(window(400.0, 400.0));
-    assert_eq!(ukuran, Size::new(108.0, 20.0));
+    let size = tree.layout(window(400.0, 400.0));
+    assert_eq!(size, Size::new(108.0, 20.0));
 
-    let baris = wadah(&tree);
-    assert_eq!(tree.offset(anak(&tree, baris, 0)), Point::ZERO);
-    assert_eq!(tree.offset(anak(&tree, baris, 1)), Point::new(48.0, 0.0));
+    let row_view = container(&tree);
+    assert_eq!(tree.offset(child(&tree, row_view, 0)), Point::ZERO);
+    assert_eq!(
+        tree.offset(child(&tree, row_view, 1)),
+        Point::new(48.0, 0.0)
+    );
 }
 
 #[test]
-fn spacing_hanya_mengenai_sumbu_utama() {
+fn spacing_applies_only_to_the_main_axis() {
     let mut tree = RenderTree::new();
     // If `spacing` were wrongly mapped to both axes, `row` would push its
     // children downwards too — a bug that slips through easily without this
@@ -60,76 +63,85 @@ fn spacing_hanya_mengenai_sumbu_utama() {
         row([fixed(40.0, 10.0), fixed(40.0, 10.0)]).spacing(12.0),
     );
     tree.layout(window(400.0, 400.0));
-    let baris = wadah(&tree);
-    assert_eq!(tree.offset(anak(&tree, baris, 1)), Point::new(52.0, 0.0));
-    assert_eq!(tree.size(baris).height, 10.0, "tidak ada gap vertikal");
+    let row_view = container(&tree);
+    assert_eq!(
+        tree.offset(child(&tree, row_view, 1)),
+        Point::new(52.0, 0.0)
+    );
+    assert_eq!(tree.size(row_view).height, 10.0, "there is no vertical gap");
 }
 
 #[test]
-fn gap_memakai_skala_spacing_empat_poin() {
+fn gap_uses_the_four_point_spacing_scale() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
         column([fixed(10.0, 10.0), fixed(10.0, 10.0)]).gap_3(),
     );
     tree.layout(window(400.0, 400.0));
-    let kolom = wadah(&tree);
+    let column_view = container(&tree);
     assert_eq!(
-        tree.offset(anak(&tree, kolom, 1)).y,
+        tree.offset(child(&tree, column_view, 1)).y,
         22.0,
         "gap_3 = 3 x 4pt"
     );
 }
 
 #[test]
-fn gap_x_dan_gap_y_terpisah() {
+fn gap_x_and_gap_y_are_separate() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
         row([fixed(10.0, 10.0), fixed(10.0, 10.0)]).gap(6.0, 99.0),
     );
     tree.layout(window(400.0, 400.0));
-    let baris = wadah(&tree);
-    assert_eq!(tree.offset(anak(&tree, baris, 1)), Point::new(16.0, 0.0));
+    let row_view = container(&tree);
+    assert_eq!(
+        tree.offset(child(&tree, row_view, 1)),
+        Point::new(16.0, 0.0)
+    );
 }
 
 #[test]
-fn main_space_between_mendorong_anak_ke_kedua_tepi() {
+fn main_space_between_pushes_children_to_both_edges() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
         row([fixed(20.0, 10.0), fixed(20.0, 10.0)]).main(MainAlign::SpaceBetween),
     );
     tree.layout(BoxConstraints::tight(Size::new(100.0, 10.0)));
-    let baris = wadah(&tree);
-    assert_eq!(tree.offset(anak(&tree, baris, 0)).x, 0.0);
-    assert_eq!(tree.offset(anak(&tree, baris, 1)).x, 80.0);
+    let row_view = container(&tree);
+    assert_eq!(tree.offset(child(&tree, row_view, 0)).x, 0.0);
+    assert_eq!(tree.offset(child(&tree, row_view, 1)).x, 80.0);
 }
 
 #[test]
-fn cross_center_memusatkan_pada_sumbu_silang() {
+fn cross_center_centers_on_the_cross_axis() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
         row([fixed(20.0, 10.0), fixed(20.0, 40.0)]).cross(CrossAlign::Center),
     );
     tree.layout(window(400.0, 400.0));
-    let baris = wadah(&tree);
-    assert_eq!(tree.offset(anak(&tree, baris, 0)).y, 15.0);
-    assert_eq!(tree.offset(anak(&tree, baris, 1)).y, 0.0);
+    let row_view = container(&tree);
+    assert_eq!(tree.offset(child(&tree, row_view, 0)).y, 15.0);
+    assert_eq!(tree.offset(child(&tree, row_view, 1)).y, 0.0);
 }
 
 #[test]
-fn padding_wadah_menggeser_semua_anak() {
+fn container_padding_shifts_every_child() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
         column([fixed(20.0, 10.0)]).padding(Insets::all(12.0)),
     );
-    let ukuran = tree.layout(window(400.0, 400.0));
-    let kolom = wadah(&tree);
-    assert_eq!(tree.offset(anak(&tree, kolom, 0)), Point::new(12.0, 12.0));
-    assert_eq!(ukuran, Size::new(44.0, 34.0));
+    let size = tree.layout(window(400.0, 400.0));
+    let column_view = container(&tree);
+    assert_eq!(
+        tree.offset(child(&tree, column_view, 0)),
+        Point::new(12.0, 12.0)
+    );
+    assert_eq!(size, Size::new(44.0, 34.0));
 }
 
 // ---------------------------------------------------------------------------
@@ -137,7 +149,7 @@ fn padding_wadah_menggeser_semua_anak() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn expanded_mengisi_sisa_ruang_sumbu_utama() {
+fn expanded_fills_the_remaining_main_axis_space() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -148,16 +160,16 @@ fn expanded_mengisi_sisa_ruang_sumbu_utama() {
     );
     tree.layout(BoxConstraints::tight(Size::new(200.0, 10.0)));
 
-    let baris = wadah(&tree);
-    let fleksibel = anak(&tree, baris, 1);
-    assert_eq!(tree.size(fleksibel).width, 160.0, "40 + sisa");
-    assert_eq!(tree.offset(fleksibel).x, 40.0);
+    let row_view = container(&tree);
+    let flexible = child(&tree, row_view, 1);
+    assert_eq!(tree.size(flexible).width, 160.0, "40 + the remainder");
+    assert_eq!(tree.offset(flexible).x, 40.0);
     // The tight constraints are passed through to the child inside the wrapper.
-    assert_eq!(tree.size(anak(&tree, fleksibel, 0)).width, 160.0);
+    assert_eq!(tree.size(child(&tree, flexible, 0)).width, 160.0);
 }
 
 #[test]
-fn dua_expanded_membagi_sisa_sesuai_bobot() {
+fn two_expanded_split_the_remainder_by_weight() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -167,13 +179,13 @@ fn dua_expanded_membagi_sisa_sesuai_bobot() {
         ]),
     );
     tree.layout(BoxConstraints::tight(Size::new(200.0, 10.0)));
-    let baris = wadah(&tree);
-    assert_eq!(tree.size(anak(&tree, baris, 0)).width, 50.0);
-    assert_eq!(tree.size(anak(&tree, baris, 1)).width, 150.0);
+    let row_view = container(&tree);
+    assert_eq!(tree.size(child(&tree, row_view, 0)).width, 50.0);
+    assert_eq!(tree.size(child(&tree, row_view, 1)).width, 150.0);
 }
 
 #[test]
-fn flexible_tumbuh_tapi_tetap_menghormati_ukuran_alami() {
+fn flexible_grows_but_still_respects_the_natural_size() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -183,25 +195,25 @@ fn flexible_tumbuh_tapi_tetap_menghormati_ukuran_alami() {
         ]),
     );
     tree.layout(BoxConstraints::tight(Size::new(200.0, 10.0)));
-    let baris = wadah(&tree);
+    let row_view = container(&tree);
     // basis auto = 120, then it absorbs the remaining 40.
-    assert_eq!(tree.size(anak(&tree, baris, 0)).width, 160.0);
+    assert_eq!(tree.size(child(&tree, row_view, 0)).width, 160.0);
 }
 
 #[test]
-fn anak_biasa_tidak_menyusut_walau_meluber() {
+fn an_ordinary_child_does_not_shrink_even_when_overflowing() {
     let mut tree = RenderTree::new();
     // The Flutter feel: an overfull `Row` overflows rather than quietly
     // collapsing.
     reconcile(&mut tree, row([fixed(300.0, 10.0), fixed(300.0, 10.0)]));
     tree.layout(BoxConstraints::tight(Size::new(200.0, 10.0)));
-    let baris = wadah(&tree);
-    assert_eq!(tree.size(anak(&tree, baris, 0)).width, 300.0);
-    assert_eq!(tree.size(anak(&tree, baris, 1)).width, 300.0);
+    let row_view = container(&tree);
+    assert_eq!(tree.size(child(&tree, row_view, 0)).width, 300.0);
+    assert_eq!(tree.size(child(&tree, row_view, 1)).width, 300.0);
 }
 
 #[test]
-fn shrink_eksplisit_mengembalikan_perilaku_css() {
+fn explicit_shrink_restores_the_css_behavior() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -211,27 +223,30 @@ fn shrink_eksplisit_mengembalikan_perilaku_css() {
         ]),
     );
     tree.layout(BoxConstraints::tight(Size::new(200.0, 10.0)));
-    let baris = wadah(&tree);
-    assert_eq!(tree.size(anak(&tree, baris, 0)).width, 100.0);
-    assert_eq!(tree.size(anak(&tree, baris, 1)).width, 100.0);
+    let row_view = container(&tree);
+    assert_eq!(tree.size(child(&tree, row_view, 0)).width, 100.0);
+    assert_eq!(tree.size(child(&tree, row_view, 1)).width, 100.0);
 }
 
 #[test]
-fn wrap_memindahkan_anak_ke_baris_berikutnya() {
+fn wrap_moves_children_to_the_next_row() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
         row([fixed(120.0, 10.0), fixed(120.0, 10.0)]).wrap(),
     );
     tree.layout(BoxConstraints::tight(Size::new(200.0, 40.0)));
-    let baris = wadah(&tree);
-    let kedua = anak(&tree, baris, 1);
-    assert_eq!(tree.offset(kedua).x, 0.0);
-    assert!(tree.offset(kedua).y > 0.0, "anak kedua turun satu baris");
+    let row_view = container(&tree);
+    let second = child(&tree, row_view, 1);
+    assert_eq!(tree.offset(second).x, 0.0);
+    assert!(
+        tree.offset(second).y > 0.0,
+        "the second child moves down one row"
+    );
 }
 
 #[test]
-fn margin_item_menambah_jarak_di_luar_kotaknya() {
+fn an_item_margin_adds_distance_outside_its_box() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -239,9 +254,9 @@ fn margin_item_menambah_jarak_di_luar_kotaknya() {
             item(fixed(20.0, 10.0)).margin(Insets::symmetric(6.0, 0.0)),
         )]),
     );
-    let ukuran = tree.layout(window(400.0, 400.0));
-    assert_eq!(ukuran.width, 32.0);
-    assert_eq!(tree.offset(anak(&tree, wadah(&tree), 0)).x, 6.0);
+    let size = tree.layout(window(400.0, 400.0));
+    assert_eq!(size.width, 32.0);
+    assert_eq!(tree.offset(child(&tree, container(&tree), 0)).x, 6.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -249,7 +264,7 @@ fn margin_item_menambah_jarak_di_luar_kotaknya() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn row_rtl_mengisi_dari_kanan() {
+fn row_rtl_fills_from_the_right() {
     let mut tree = RenderTree::new();
     tree.set_direction(TextDirection::Rtl);
     reconcile(
@@ -258,22 +273,31 @@ fn row_rtl_mengisi_dari_kanan() {
     );
     tree.layout(window(400.0, 400.0));
 
-    let baris = wadah(&tree);
-    assert_eq!(tree.size(baris), Size::new(110.0, 10.0));
-    assert_eq!(tree.offset(anak(&tree, baris, 0)), Point::new(70.0, 0.0));
-    assert_eq!(tree.offset(anak(&tree, baris, 1)), Point::new(0.0, 0.0));
+    let row_view = container(&tree);
+    assert_eq!(tree.size(row_view), Size::new(110.0, 10.0));
+    assert_eq!(
+        tree.offset(child(&tree, row_view, 0)),
+        Point::new(70.0, 0.0)
+    );
+    assert_eq!(tree.offset(child(&tree, row_view, 1)), Point::new(0.0, 0.0));
 }
 
 #[test]
-fn column_rtl_mencerminkan_sumbu_silang() {
+fn column_rtl_mirrors_the_cross_axis() {
     let mut tree = RenderTree::new();
     tree.set_direction(TextDirection::Rtl);
     reconcile(&mut tree, column([fixed(40.0, 10.0), fixed(100.0, 10.0)]));
     tree.layout(window(400.0, 400.0));
 
-    let kolom = wadah(&tree);
-    assert_eq!(tree.offset(anak(&tree, kolom, 0)), Point::new(60.0, 0.0));
-    assert_eq!(tree.offset(anak(&tree, kolom, 1)), Point::new(0.0, 10.0));
+    let column_view = container(&tree);
+    assert_eq!(
+        tree.offset(child(&tree, column_view, 0)),
+        Point::new(60.0, 0.0)
+    );
+    assert_eq!(
+        tree.offset(child(&tree, column_view, 1)),
+        Point::new(0.0, 10.0)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -281,7 +305,7 @@ fn column_rtl_mencerminkan_sumbu_silang() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn grid_membagi_kolom_fraksional_rata() {
+fn grid_splits_fractional_columns_evenly() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -291,16 +315,16 @@ fn grid_membagi_kolom_fraksional_rata() {
     );
     tree.layout(BoxConstraints::tight(Size::new(300.0, 20.0)));
 
-    let g = wadah(&tree);
+    let g = container(&tree);
     for (i, x) in [0.0_f32, 100.0, 200.0].into_iter().enumerate() {
-        let sel = anak(&tree, g, i);
-        assert_eq!(tree.offset(sel).x, x, "kolom ke-{i}");
-        assert_eq!(tree.size(sel), Size::new(100.0, 20.0));
+        let cell = child(&tree, g, i);
+        assert_eq!(tree.offset(cell).x, x, "column {i}");
+        assert_eq!(tree.size(cell), Size::new(100.0, 20.0));
     }
 }
 
 #[test]
-fn grid_gap_mengurangi_lebar_track() {
+fn grid_gap_reduces_the_track_width() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -310,13 +334,13 @@ fn grid_gap_mengurangi_lebar_track() {
             .spacing(20.0),
     );
     tree.layout(BoxConstraints::tight(Size::new(220.0, 10.0)));
-    let g = wadah(&tree);
-    assert_eq!(tree.size(anak(&tree, g, 0)).width, 100.0);
-    assert_eq!(tree.offset(anak(&tree, g, 1)).x, 120.0);
+    let g = container(&tree);
+    assert_eq!(tree.size(child(&tree, g, 0)).width, 100.0);
+    assert_eq!(tree.offset(child(&tree, g, 1)).x, 120.0);
 }
 
 #[test]
-fn grid_menghormati_penempatan_eksplisit() {
+fn grid_respects_explicit_placement() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -329,14 +353,14 @@ fn grid_menghormati_penempatan_eksplisit() {
     );
     tree.layout(BoxConstraints::tight(Size::new(100.0, 10.0)));
 
-    let g = wadah(&tree);
+    let g = container(&tree);
     // The child order in the tree is unchanged; what moves is their boxes.
-    assert_eq!(tree.offset(anak(&tree, g, 0)).x, 50.0);
-    assert_eq!(tree.offset(anak(&tree, g, 1)).x, 0.0);
+    assert_eq!(tree.offset(child(&tree, g, 0)).x, 50.0);
+    assert_eq!(tree.offset(child(&tree, g, 1)).x, 0.0);
 }
 
 #[test]
-fn grid_span_menutupi_beberapa_kolom() {
+fn grid_span_covers_several_columns() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -347,11 +371,11 @@ fn grid_span_menutupi_beberapa_kolom() {
         .rows([Track::fixed(10.0)]),
     );
     tree.layout(BoxConstraints::tight(Size::new(100.0, 10.0)));
-    assert_eq!(tree.size(anak(&tree, wadah(&tree), 0)).width, 100.0);
+    assert_eq!(tree.size(child(&tree, container(&tree), 0)).width, 100.0);
 }
 
 #[test]
-fn grid_track_auto_seukuran_isi() {
+fn an_auto_grid_track_is_the_size_of_its_content() {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
@@ -359,8 +383,8 @@ fn grid_track_auto_seukuran_isi() {
             .cols([Track::AUTO, Track::AUTO])
             .rows([Track::AUTO]),
     );
-    let ukuran = tree.layout(window(400.0, 400.0));
-    assert_eq!(ukuran, Size::new(100.0, 10.0));
+    let size = tree.layout(window(400.0, 400.0));
+    assert_eq!(size, Size::new(100.0, 10.0));
 }
 
 // ---------------------------------------------------------------------------
@@ -368,60 +392,60 @@ fn grid_track_auto_seukuran_isi() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn daun_terukur_dipanggil_dengan_lebar_dari_taffy() {
-    let terlihat: Rc<Cell<f32>> = Rc::new(Cell::new(f32::NAN));
-    let catat = Rc::clone(&terlihat);
-    let ukur = move |c: BoxConstraints| {
-        catat.set(c.max_width);
+fn a_measured_leaf_is_called_with_the_width_from_taffy() {
+    let visible: Rc<Cell<f32>> = Rc::new(Cell::new(f32::NAN));
+    let note_down = Rc::clone(&visible);
+    let measure = move |c: BoxConstraints| {
+        note_down.set(c.max_width);
         Size::new(c.max_width.min(50.0), 12.0)
     };
 
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
-        row([View::from(expanded(measured(ukur).label("isi")))]),
+        row([View::from(expanded(measured(measure).label("content")))]),
     );
     tree.layout(BoxConstraints::tight(Size::new(200.0, 12.0)));
 
-    let daun = anak(&tree, anak(&tree, wadah(&tree), 0), 0);
+    let leaf = child(&tree, child(&tree, container(&tree), 0), 0);
     assert!(
-        terlihat.get().is_finite(),
-        "fungsi ukur harus menerima lebar berhingga dari taffy"
+        visible.get().is_finite(),
+        "the measure function must receive a finite width from taffy"
     );
     // Under `expanded` the child's size really is dictated by the container, so
     // its measured result (50) is stretched to the box it was given. What this
     // test proves is that the measure function really was called with a width
     // from Taffy.
-    assert_eq!(tree.size(daun), Size::new(200.0, 12.0));
+    assert_eq!(tree.size(leaf), Size::new(200.0, 12.0));
 }
 
 #[test]
-fn pengukuran_teks_asli_mengalir_lewat_flex() {
+fn real_text_measurement_flows_through_flex() {
     // The most important test in this file: `silka-text` really is used as
     // Taffy's measure-function leaf (§3.4), not just in theory.
-    let mesin = Rc::new(RefCell::new(TextEngine::bundled_only()));
-    let gaya = TextStyle::new().size(17.0);
-    let kalimat = "Halo dunia dari silka";
+    let engine = Rc::new(RefCell::new(TextEngine::bundled_only()));
+    let style = TextStyle::new().size(17.0);
+    let sentence = "Hello earth from silka";
 
-    let ukur_teks = {
-        let mesin = Rc::clone(&mesin);
-        let gaya = gaya.clone();
+    let measure_text = {
+        let engine = Rc::clone(&engine);
+        let style = style.clone();
         move |c: BoxConstraints| {
-            mesin
+            engine
                 .borrow_mut()
-                .measure(kalimat, &gaya, TextConstraints::width(c.max_width))
+                .measure(sentence, &style, TextConstraints::width(c.max_width))
                 .size
         }
     };
 
     // The text's natural size, as a reference point.
-    let alami = mesin
+    let natural = engine
         .borrow_mut()
-        .measure(kalimat, &gaya, TextConstraints::UNBOUNDED)
+        .measure(sentence, &style, TextConstraints::UNBOUNDED)
         .size;
     assert!(
-        alami.width > 0.0,
-        "font bundel harus menghasilkan teks nyata"
+        natural.width > 0.0,
+        "the bundled font must produce real text"
     );
 
     let mut tree = RenderTree::new();
@@ -429,52 +453,52 @@ fn pengukuran_teks_asli_mengalir_lewat_flex() {
         &mut tree,
         row([
             View::from(fixed(40.0, 10.0)),
-            View::from(measured(ukur_teks).label(kalimat)),
+            View::from(measured(measure_text).label(sentence)),
         ])
         .spacing(8.0),
     );
-    let ukuran = tree.layout(window(4000.0, 400.0));
+    let size = tree.layout(window(4000.0, 400.0));
 
-    let teks = anak(&tree, wadah(&tree), 1);
+    let text = child(&tree, container(&tree), 1);
     assert_eq!(
-        tree.size(teks).width,
-        alami.width,
-        "flex harus memakai lebar hasil ukur teks, bukan menebak"
+        tree.size(text).width,
+        natural.width,
+        "flex must use the measured text width, not a guess"
     );
-    assert_eq!(ukuran.width, 40.0 + 8.0 + alami.width);
-    assert_eq!(tree.offset(teks).x, 48.0);
+    assert_eq!(size.width, 40.0 + 8.0 + natural.width);
+    assert_eq!(tree.offset(text).x, 48.0);
 }
 
 #[test]
-fn teks_di_dalam_kolom_sempit_dipenggal_lewat_measure() {
-    let mesin = Rc::new(RefCell::new(TextEngine::bundled_only()));
-    let gaya = TextStyle::new().size(17.0);
-    let kalimat = "Kalimat panjang yang harus dipenggal ketika kolomnya sempit";
+fn text_in_a_narrow_column_wraps_through_measure() {
+    let engine = Rc::new(RefCell::new(TextEngine::bundled_only()));
+    let style = TextStyle::new().size(17.0);
+    let sentence = "A long sentence that must wrap when its column is narrow";
 
-    let ukur_teks = {
-        let mesin = Rc::clone(&mesin);
-        let gaya = gaya.clone();
+    let measure_text = {
+        let engine = Rc::clone(&engine);
+        let style = style.clone();
         move |c: BoxConstraints| {
-            mesin
+            engine
                 .borrow_mut()
-                .measure(kalimat, &gaya, TextConstraints::width(c.max_width))
+                .measure(sentence, &style, TextConstraints::width(c.max_width))
                 .size
         }
     };
-    let satu_baris = mesin
+    let one_row = engine
         .borrow_mut()
-        .measure(kalimat, &gaya, TextConstraints::UNBOUNDED)
+        .measure(sentence, &style, TextConstraints::UNBOUNDED)
         .size;
 
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, column([measured(ukur_teks)]));
+    reconcile(&mut tree, column([measured(measure_text)]));
     tree.layout(BoxConstraints::tight(Size::new(120.0, 400.0)));
 
-    let teks = anak(&tree, wadah(&tree), 0);
-    assert!(tree.size(teks).width <= 120.0);
+    let text = child(&tree, container(&tree), 0);
+    assert!(tree.size(text).width <= 120.0);
     assert!(
-        tree.size(teks).height > satu_baris.height,
-        "teks yang dipenggal harus lebih tinggi dari satu baris"
+        tree.size(text).height > one_row.height,
+        "wrapped text must be taller than one line"
     );
 }
 
@@ -483,83 +507,92 @@ fn teks_di_dalam_kolom_sempit_dipenggal_lewat_measure() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn perubahan_ukuran_anak_merambat_sampai_wadah() {
+fn a_child_size_change_propagates_up_to_the_container() {
     // A flex child receives tight constraints derived from measuring itself. If
     // that were treated as an ordinary relayout boundary, content changes would
     // never reach its container and layout would freeze silently.
     let mut tree = RenderTree::new();
     reconcile(&mut tree, row([fixed(40.0, 10.0), fixed(20.0, 10.0)]));
     tree.layout(window(400.0, 400.0));
-    let baris = wadah(&tree);
-    assert_eq!(tree.size(baris).width, 60.0);
+    let row_view = container(&tree);
+    assert_eq!(tree.size(row_view).width, 60.0);
 
-    let daun = anak(&tree, baris, 0);
+    let leaf = child(&tree, row_view, 0);
     assert!(
-        !tree.is_relayout_boundary(daun),
-        "ketat hasil pengukuran sendiri bukan boundary"
+        !tree.is_relayout_boundary(leaf),
+        "tight from its own measurement is not a boundary"
     );
 
     reconcile(&mut tree, row([fixed(140.0, 10.0), fixed(20.0, 10.0)]));
-    assert!(tree.needs_layout(tree.root()), "rambatan sampai akar");
+    assert!(tree.needs_layout(tree.root()), "propagates to the root");
     tree.perform_layout(window(400.0, 400.0));
-    assert_eq!(tree.size(baris).width, 160.0);
+    assert_eq!(tree.size(row_view).width, 160.0);
 }
 
 #[test]
-fn viewport_tetap_menahan_rambatan_di_dalam_flex() {
-    let bangun = |tinggi: f32| -> View {
+fn the_viewport_still_stops_propagation_inside_flex() {
+    let build = |height: f32| -> View {
         View::from(column([
             View::from(constrained(
                 BoxConstraints::tight(Size::new(200.0, 150.0)),
-                viewport(column([fixed(50.0, tinggi)])),
+                viewport(column([fixed(50.0, height)])),
             )),
             View::from(fixed(20.0, 20.0)),
         ]))
     };
 
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, bangun(100.0));
+    reconcile(&mut tree, build(100.0));
     tree.layout(BoxConstraints::tight(Size::new(200.0, 300.0)));
 
-    let luar = wadah(&tree);
-    let vp = anak(&tree, anak(&tree, luar, 0), 0);
-    let dalam = anak(&tree, vp, 0);
-    let sebelum = (
+    let outer = container(&tree);
+    let vp = child(&tree, child(&tree, outer, 0), 0);
+    let inner = child(&tree, vp, 0);
+    let before = (
         tree.layout_count(tree.root()),
-        tree.layout_count(luar),
-        tree.layout_count(dalam),
+        tree.layout_count(outer),
+        tree.layout_count(inner),
     );
 
-    reconcile(&mut tree, bangun(900.0));
+    reconcile(&mut tree, build(900.0));
     tree.flush_layout();
 
-    assert_eq!(tree.layout_count(tree.root()), sebelum.0, "akar tidak ikut");
-    assert_eq!(tree.layout_count(luar), sebelum.1, "kolom luar tidak ikut");
-    assert_eq!(tree.layout_count(dalam), sebelum.2 + 1);
-    assert_eq!(tree.size(dalam).height, 900.0);
+    assert_eq!(
+        tree.layout_count(tree.root()),
+        before.0,
+        "the root is not included"
+    );
+    assert_eq!(
+        tree.layout_count(outer),
+        before.1,
+        "the outer column is not included"
+    );
+    assert_eq!(tree.layout_count(inner), before.2 + 1);
+    assert_eq!(tree.size(inner).height, 900.0);
     assert_eq!(tree.size(vp), Size::new(200.0, 150.0));
 }
 
 #[test]
-fn gaya_wadah_yang_sama_tidak_menandai_apa_pun() {
+fn an_equal_container_style_marks_nothing() {
     let mut tree = RenderTree::new();
     reconcile(&mut tree, row([fixed(10.0, 10.0)]).spacing(4.0));
     tree.layout(window(400.0, 400.0));
     tree.take_dirty();
 
     let stat = reconcile(&mut tree, row([fixed(10.0, 10.0)]).spacing(4.0));
-    assert!(stat.is_noop(), "props identik = nol pekerjaan");
+    assert!(stat.is_noop(), "identical props = zero work");
     assert_eq!(tree.take_dirty(), crate::scheduler::Dirty::NONE);
 }
 
 #[test]
-fn menambah_anak_menyusun_ulang_slot_taffy() {
+fn adding_a_child_rebuilds_the_taffy_slots() {
     let mut tree = RenderTree::new();
     reconcile(&mut tree, row([fixed(10.0, 10.0)]));
     tree.layout(window(400.0, 400.0));
-    let baris = wadah(&tree);
+    let row_view = container(&tree);
     assert_eq!(
-        tree.node_ref::<TaffyBox>(baris).map(TaffyBox::slot_count),
+        tree.node_ref::<TaffyBox>(row_view)
+            .map(TaffyBox::slot_count),
         Some(1)
     );
 
@@ -569,31 +602,32 @@ fn menambah_anak_menyusun_ulang_slot_taffy() {
     );
     tree.perform_layout(window(400.0, 400.0));
     assert_eq!(
-        tree.node_ref::<TaffyBox>(baris).map(TaffyBox::slot_count),
+        tree.node_ref::<TaffyBox>(row_view)
+            .map(TaffyBox::slot_count),
         Some(3)
     );
-    assert_eq!(tree.size(baris).width, 30.0);
+    assert_eq!(tree.size(row_view).width, 30.0);
 }
 
 #[test]
-fn wadah_flex_tetap_terbaca_sebagai_grup_oleh_a11y() {
+fn a_flex_container_is_still_read_as_a_group_by_a11y() {
     use crate::access::AccessRole;
 
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
-        row([View::from(expanded(fixed(10.0, 10.0).label("Judul")))]),
+        row([View::from(expanded(fixed(10.0, 10.0).label("Title")))]),
     );
     tree.layout(BoxConstraints::tight(Size::new(100.0, 10.0)));
 
-    let pohon = tree.access_tree(None);
+    let sample_tree = tree.access_tree(None);
     assert!(
-        pohon.find_role(AccessRole::Group).is_some(),
-        "row/column adalah pengelompokan yang berarti"
+        sample_tree.find_role(AccessRole::Group).is_some(),
+        "row/column is a meaningful grouping"
     );
     // The item wrapper is purely structural: it is filtered out and its label
     // rises in its place.
-    assert!(pohon.find_label("Judul").is_some());
+    assert!(sample_tree.find_label("Title").is_some());
 }
 
 // ---------------------------------------------------------------------------

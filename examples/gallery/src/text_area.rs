@@ -35,46 +35,46 @@ use silka_theme::Theme;
 use silka_widgets::{active_fonts, text, text_area, TabBehavior};
 
 /// The page title.
-pub const JUDUL: &str = "Text Area";
+pub const TITLE: &str = "Text Area";
 /// The note field's a11y name.
-pub const CATATAN: &str = "Meeting notes";
+pub const NOTES: &str = "Meeting notes";
 /// The code field's a11y name.
-pub const KODE: &str = "Code snippet";
+pub const CODE: &str = "Code snippet";
 /// The read-only field's a11y name.
-pub const SYARAT: &str = "Licence terms";
+pub const TERMS: &str = "Licence terms";
 /// The read-only field's fixed content.
-pub const ISI_SYARAT: &str = "This software is provided as is, without warranty \
+pub const TERMS_CONTENT: &str = "This software is provided as is, without warranty \
 of any kind. The authors are not liable for any damage arising from its \
 use.\n\nThe licence is valid for as long as the subscription is active.";
 /// The code field's starting content.
-pub const ISI_KODE: &str = "fn greet(name: &str) -> String {\n\tformat!(\"Hello, {name}\")\n}";
+pub const CODE_CONTENT: &str = "fn greet(name: &str) -> String {\n\tformat!(\"Hello, {name}\")\n}";
 
 /// The field width in spacing-scale steps (4pt) — 110 steps = 440pt.
-const LEBAR: f32 = 110.0;
+const WIDTH: f32 = 110.0;
 
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
-    let catatan = use_signal(String::new);
-    let terkirim = use_signal(|| 0u32);
+    let notes = use_signal(String::new);
+    let sent = use_signal(|| 0u32);
 
     column([
-        crate::kepala::pembuka(
+        crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "Type a long sentence: the text wraps to the width rather than \
                  scrolling sideways. Hold the down arrow past a short line — \
                  the caret returns to the same column (the goal column). Enter \
                  opens a new line, ⌘Enter sends.",
         ),
-        formulir(&t, catatan, terkirim),
-        gema(catatan, terkirim),
+        form(&t, notes, sent),
+        echo(notes, sent),
     ])
     .spacing(t.space(4.0))
     .main(MainAlign::Start)
@@ -85,7 +85,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
 
 /// One labelled field: the label above, the area below — the shape a
 /// multi-line field wants, unlike the label-left row a one-line field uses.
-fn kolom(t: &Theme, label: &str, area: View) -> View {
+fn column_view(t: &Theme, label: &str, area: View) -> View {
     column([
         View::from(
             text(label)
@@ -99,7 +99,7 @@ fn kolom(t: &Theme, label: &str, area: View) -> View {
                 .role(AccessRole::Container),
         ),
         View::from(constrained(
-            BoxConstraints::new(t.space(LEBAR), t.space(LEBAR), 0.0, f32::INFINITY),
+            BoxConstraints::new(t.space(WIDTH), t.space(WIDTH), 0.0, f32::INFINITY),
             area,
         )),
     ])
@@ -111,34 +111,34 @@ fn kolom(t: &Theme, label: &str, area: View) -> View {
 /// Three areas: one that grows, one that indents and numbers its lines, and one
 /// that can only be read.
 ///
-/// They live in their own component so that writing `catatan` rebuilds this
+/// They live in their own component so that writing `notes` rebuilds this
 /// form and nothing else — which is exactly why the node the user is typing
 /// into is never rebuilt out from under them (§2.5).
-fn formulir(t: &Theme, catatan: Signal<String>, terkirim: Signal<u32>) -> View {
+fn form(t: &Theme, notes: Signal<String>, sent: Signal<u32>) -> View {
     let theme = *t;
-    component("formulir-area", move |cx| {
+    component("form-area", move |cx| {
         let t: Theme = cx.env::<Signal<Theme>>().map(|s| s.get()).unwrap_or(theme);
         column([
-            kolom(
+            column_view(
                 &t,
-                CATATAN,
-                text_area(catatan.get())
-                    .key("catatan")
+                NOTES,
+                text_area(notes.get())
+                    .key("notes")
                     .placeholder("Write the meeting notes…")
-                    .label(CATATAN)
+                    .label(NOTES)
                     // Grows with what is written, then scrolls — the shape of
                     // every comment box worth using.
                     .auto_grow(3, 8)
-                    .on_change(move |s| catatan.set(s.to_string()))
-                    .on_submit(move |_| terkirim.update(|n| *n += 1))
+                    .on_change(move |s| notes.set(s.to_string()))
+                    .on_submit(move |_| sent.update(|n| *n += 1))
                     .into(),
             ),
-            kolom(
+            column_view(
                 &t,
-                KODE,
-                text_area(ISI_KODE)
-                    .key("kode")
-                    .label(KODE)
+                CODE,
+                text_area(CODE_CONTENT)
+                    .key("code")
+                    .label(CODE)
                     .rows(6)
                     .line_numbers(true)
                     // Opt-in, because Tab in a text box is a keyboard trap
@@ -146,12 +146,12 @@ fn formulir(t: &Theme, catatan: Signal<String>, terkirim: Signal<u32>) -> View {
                     .tab(TabBehavior::InsertTab)
                     .into(),
             ),
-            kolom(
+            column_view(
                 &t,
-                SYARAT,
-                text_area(ISI_SYARAT)
-                    .key("syarat")
-                    .label(SYARAT)
+                TERMS,
+                text_area(TERMS_CONTENT)
+                    .key("terms")
+                    .label(TERMS)
                     .rows(4)
                     .read_only(true)
                     .into(),
@@ -168,24 +168,24 @@ fn formulir(t: &Theme, catatan: Signal<String>, terkirim: Signal<u32>) -> View {
 /// The only place the note's contents are read for display, which makes it
 /// living proof that an IME preedit has not yet reached the application: while
 /// a composition is in progress, this row does not move.
-fn gema(catatan: Signal<String>, terkirim: Signal<u32>) -> View {
-    component("gema-area", move |cx| {
+fn echo(notes: Signal<String>, sent: Signal<u32>) -> View {
+    component("echo-area", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let isi = catatan.get();
-        let baris = isi.lines().count().max(1);
-        let huruf = isi.chars().count();
-        let kirim = terkirim.get();
-        let teks = if isi.is_empty() {
+        let content = notes.get();
+        let row = content.lines().count().max(1);
+        let letter = content.chars().count();
+        let send = sent.get();
+        let body_text = if content.is_empty() {
             "The notes are still empty.".to_string()
         } else {
-            format!("{baris} lines · {huruf} characters")
+            format!("{row} lines · {letter} characters")
         };
-        let teks = if kirim > 0 {
-            format!("{teks} (⌘Enter pressed {kirim}×)")
+        let body_text = if send > 0 {
+            format!("{body_text} (⌘Enter pressed {send}×)")
         } else {
-            teks
+            body_text
         };
-        text(teks)
+        text(body_text)
             .size(t.typography.footnote.size)
             .color(t.color.secondary_label)
             .single_line()
@@ -211,109 +211,106 @@ mod tests {
 
     /// A headless app assembled **exactly the way `run_app_with` does it**.
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
     /// One complete frame, animation tick included — the same order as the
     /// shell (`silka_platform::run_app_with`).
-    fn frame(ui: &mut AppRuntime, waktu: Instant) {
-        ui.animate_at(waktu, silka_widgets::advance);
+    fn frame(ui: &mut AppRuntime, time: Instant) {
+        ui.animate_at(time, silka_widgets::advance);
         ui.frame();
     }
 
     /// A node's rectangle **according to the accessibility tree** — that way
     /// the tests click exactly where a screen reader announces (§3.8).
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn nilai(ui: &AppRuntime, label: &str) -> String {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
+    fn value(ui: &AppRuntime, label: &str) -> String {
+        let tree = ui.access_tree();
+        tree.find_label(label)
             .and_then(|e| e.node.value.clone())
-            .unwrap_or_else(|| panic!("kolom {label:?} tanpa nilai:\n{}", pohon.dump()))
+            .unwrap_or_else(|| panic!("field {label:?} has no value:\n{}", tree.dump()))
     }
 
     /// The echo row below the form.
-    fn gema_terbaca(ui: &AppRuntime) -> String {
-        let pohon = ui.access_tree();
-        pohon
-            .entries()
+    fn echo_is_readable(ui: &AppRuntime) -> String {
+        let tree = ui.access_tree();
+        tree.entries()
             .iter()
             .filter_map(|e| e.node.label.clone())
             .find(|l| l.contains("characters") || l.contains("empty"))
-            .unwrap_or_else(|| panic!("tidak ada baris gema:\n{}", pohon.dump()))
+            .unwrap_or_else(|| panic!("there is no echo row:\n{}", tree.dump()))
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
         }
     }
 
-    fn ketik(ui: &mut AppRuntime, teks: &str) {
-        for (i, c) in teks.chars().enumerate() {
-            let waktu = Duration::from_millis(100 + i as u64 * 20);
+    fn type_text(ui: &mut AppRuntime, body_text: &str) {
+        for (i, c) in body_text.chars().enumerate() {
+            let time = Duration::from_millis(100 + i as u64 * 20);
             let e = match c {
-                ' ' => KeyEvent::pressed(KeyCode::Named(NamedKey::Space), waktu),
-                '\n' => KeyEvent::pressed(KeyCode::Named(NamedKey::Enter), waktu),
-                c => KeyEvent::pressed(KeyCode::Character(c), waktu),
+                ' ' => KeyEvent::pressed(KeyCode::Named(NamedKey::Space), time),
+                '\n' => KeyEvent::pressed(KeyCode::Named(NamedKey::Enter), time),
+                c => KeyEvent::pressed(KeyCode::Character(c), time),
             };
             ui.dispatch(&Event::Key(e));
         }
     }
 
     #[test]
-    fn halaman_menampilkan_tiga_area_multiline_yang_bisa_dibacakan() {
+    fn the_page_shows_three_multiline_areas_that_can_be_announced() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        for label in [CATATAN, KODE, SYARAT] {
-            let pohon = ui.access_tree();
-            let e = pohon
+        for label in [NOTES, CODE, TERMS] {
+            let tree = ui.access_tree();
+            let e = tree
                 .find_label(label)
-                .unwrap_or_else(|| panic!("{label} hilang:\n{}", pohon.dump()));
+                .unwrap_or_else(|| panic!("{label} is missing:\n{}", tree.dump()));
             assert_eq!(
                 e.node.role,
                 AccessRole::MultilineTextInput,
-                "{label} harus berperan multiline, bukan kolom satu baris"
+                "{label} must have the multiline role, not that of a single-line field"
             );
             assert!(
                 e.node.text_selection.is_some(),
-                "{label} harus melaporkan caret"
+                "{label} must report the caret"
             );
         }
-        assert_eq!(nilai(&ui, SYARAT), ISI_SYARAT);
-        assert!(ui.is_idle(), "halaman diam tidak menyisakan pekerjaan");
+        assert_eq!(value(&ui, TERMS), TERMS_CONTENT);
+        assert!(ui.is_idle(), "an idle page leaves no work behind");
     }
 
     #[test]
-    fn enter_membuka_baris_baru_dan_command_enter_mengirim() {
+    fn enter_opens_a_new_line_and_command_enter_submits() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
-        assert!(gema_terbaca(&ui).contains("empty"));
+        assert!(echo_is_readable(&ui).contains("empty"));
 
-        let titik = kotak(&ui, CATATAN).center();
-        klik(&mut ui, titik);
-        ketik(&mut ui, "satu\ndua");
+        let point = bounds(&ui, NOTES).center();
+        click(&mut ui, point);
+        type_text(&mut ui, "one\ntwo");
         ui.frame();
 
-        assert_eq!(nilai(&ui, CATATAN), "satu\ndua");
+        assert_eq!(value(&ui, NOTES), "one\ntwo");
         assert!(
-            gema_terbaca(&ui).starts_with("2 lines"),
+            echo_is_readable(&ui).starts_with("2 lines"),
             "echo: {}",
-            gema_terbaca(&ui)
+            echo_is_readable(&ui)
         );
 
         ui.dispatch(&Event::Key(
@@ -321,34 +318,34 @@ mod tests {
                 .modifiers(Modifiers::COMMAND),
         ));
         ui.frame();
-        assert!(gema_terbaca(&ui).contains("pressed 1×"));
-        assert_eq!(nilai(&ui, CATATAN), "satu\ndua", "kirim bukan baris baru");
+        assert!(echo_is_readable(&ui).contains("pressed 1×"));
+        assert_eq!(value(&ui, NOTES), "one\ntwo", "submit is not a new line");
     }
 
     #[test]
-    fn area_catatan_tumbuh_saat_barisnya_bertambah() {
+    fn the_notes_area_grows_as_lines_are_added() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        let mut jam = Instant::now();
-        frame(&mut ui, jam);
-        let kecil = kotak(&ui, CATATAN).size.height;
+        let mut clock = Instant::now();
+        frame(&mut ui, clock);
+        let small = bounds(&ui, NOTES).size.height;
 
-        let titik = kotak(&ui, CATATAN).center();
-        klik(&mut ui, titik);
-        ketik(&mut ui, "satu\ndua\ntiga\nempat\nlima");
+        let point = bounds(&ui, NOTES).center();
+        click(&mut ui, point);
+        type_text(&mut ui, "one\ntwo\nthree\nfour\nfive");
         for _ in 0..8 {
-            jam += Duration::from_millis(16);
-            frame(&mut ui, jam);
+            clock += Duration::from_millis(16);
+            frame(&mut ui, clock);
         }
-        let besar = kotak(&ui, CATATAN).size.height;
-        assert!(besar > kecil, "auto_grow tidak tumbuh: {kecil} -> {besar}");
+        let large = bounds(&ui, NOTES).size.height;
+        assert!(large > small, "auto_grow did not grow: {small} -> {large}");
     }
 
     #[test]
-    fn tab_di_area_kode_menyisipkan_indentasi_bukan_pindah_fokus() {
+    fn tab_in_the_code_area_inserts_indentation_instead_of_moving_focus() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
-        let titik = kotak(&ui, KODE).center();
-        klik(&mut ui, titik);
+        let point = bounds(&ui, CODE).center();
+        click(&mut ui, point);
 
         ui.dispatch(&Event::Key(KeyEvent::pressed(
             KeyCode::Named(NamedKey::Tab),
@@ -356,55 +353,55 @@ mod tests {
         )));
         ui.frame();
         assert!(
-            nilai(&ui, KODE).contains("\t"),
-            "area kode memilih indentasi lewat TabBehavior::InsertTab"
+            value(&ui, CODE).contains("\t"),
+            "the code area chooses indentation through TabBehavior::InsertTab"
         );
     }
 
     #[test]
-    fn tab_di_area_catatan_meninggalkan_kolom() {
+    fn tab_in_the_notes_area_leaves_the_field() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
-        let titik = kotak(&ui, CATATAN).center();
-        klik(&mut ui, titik);
+        let point = bounds(&ui, NOTES).center();
+        click(&mut ui, point);
         ui.dispatch(&Event::Key(KeyEvent::pressed(
             KeyCode::Named(NamedKey::Tab),
             Duration::from_millis(300),
         )));
-        ketik(&mut ui, "x");
+        type_text(&mut ui, "x");
         ui.frame();
         assert_eq!(
-            nilai(&ui, CATATAN),
+            value(&ui, NOTES),
             "",
-            "Tab harus keluar dari kolom, bukan ditelan olehnya"
+            "Tab must leave the field, not be swallowed by it"
         );
     }
 
     #[test]
-    fn area_read_only_tidak_bisa_diubah() {
+    fn the_read_only_area_cannot_be_changed() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
-        let titik = kotak(&ui, SYARAT).center();
-        klik(&mut ui, titik);
-        ketik(&mut ui, "x\ny");
+        let point = bounds(&ui, TERMS).center();
+        click(&mut ui, point);
+        type_text(&mut ui, "x\ny");
         ui.frame();
-        assert_eq!(nilai(&ui, SYARAT), ISI_SYARAT);
+        assert_eq!(value(&ui, TERMS), TERMS_CONTENT);
 
-        let pohon = ui.access_tree();
-        assert!(!pohon
-            .find_label(SYARAT)
-            .expect("tetap dibacakan")
+        let tree = ui.access_tree();
+        assert!(!tree
+            .find_label(TERMS)
+            .expect("is still announced")
             .node
             .actions
             .contains(AccessActions::SET_VALUE));
     }
 
     #[test]
-    fn preedit_ime_belum_sampai_ke_aplikasi_sampai_commit() {
+    fn the_ime_preedit_does_not_reach_the_app_until_commit() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
-        let titik = kotak(&ui, CATATAN).center();
-        klik(&mut ui, titik);
+        let point = bounds(&ui, NOTES).center();
+        click(&mut ui, point);
 
         ui.dispatch(&Event::Ime(ImeEvent::Enabled));
         ui.dispatch(&Event::Ime(ImeEvent::Preedit {
@@ -412,37 +409,37 @@ mod tests {
             cursor: None,
         }));
         ui.frame();
-        assert_eq!(nilai(&ui, CATATAN), "", "komposisi belum jadi isi");
-        assert!(gema_terbaca(&ui).contains("empty"));
+        assert_eq!(value(&ui, NOTES), "", "the composition is not content yet");
+        assert!(echo_is_readable(&ui).contains("empty"));
 
         ui.dispatch(&Event::Ime(ImeEvent::Commit("日本".into())));
         ui.frame();
-        assert_eq!(nilai(&ui, CATATAN), "日本");
+        assert_eq!(value(&ui, NOTES), "日本");
     }
 
     #[test]
-    fn fokus_menyalakan_transisi_lalu_halaman_kembali_diam() {
+    fn focus_starts_a_transition_and_then_the_page_goes_idle_again() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        let mut jam = Instant::now();
-        frame(&mut ui, jam);
+        let mut clock = Instant::now();
+        frame(&mut ui, clock);
 
-        let titik = kotak(&ui, CATATAN).center();
-        klik(&mut ui, titik);
-        assert!(!ui.is_idle(), "fokus harus menjadwalkan frame");
+        let point = bounds(&ui, NOTES).center();
+        click(&mut ui, point);
+        assert!(!ui.is_idle(), "focus must schedule a frame");
 
         // The spring stops on its own; otherwise the GPU never sleeps (§3.5).
         for _ in 0..800 {
-            jam += Duration::from_millis(8);
-            frame(&mut ui, jam);
+            clock += Duration::from_millis(8);
+            frame(&mut ui, clock);
             if ui.is_idle() {
                 break;
             }
         }
-        assert!(ui.is_idle(), "transisi fokus tidak pernah settle");
+        assert!(ui.is_idle(), "the focus transition never settles");
     }
 
     #[test]
-    fn latar_halaman_selalu_token_background_di_kedua_preset() {
+    fn the_page_background_is_always_the_background_token_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);

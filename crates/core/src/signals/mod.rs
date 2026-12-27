@@ -19,7 +19,7 @@
 //!
 //! // A component that reads a signal while building subscribes to it.
 //! rt.build_root(|| {
-//!     let _teks = format!("Value: {}", count.get());
+//!     let _text = format!("Value: {}", count.get());
 //! });
 //! assert!(!rt.is_dirty(rt.root()));
 //!
@@ -228,6 +228,11 @@ impl<T: 'static> Signal<T> {
         self.with(|v| v.clone())
     }
 
+    /// Subscribe the component being built, without reading the value.
+    pub(crate) fn track(&self) {
+        runtime_of(self.id).track(self.id);
+    }
+
     /// Read by reference **without** tracking.
     pub fn peek_with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
         runtime_of(self.id).with_value(self.id, f)
@@ -412,19 +417,19 @@ pub fn scope<R>(key: impl Into<Key>, body: impl FnOnce() -> R) -> R {
 /// use silka_core::signals::{list, use_signal, Key, Runtime};
 ///
 /// let rt = Runtime::new();
-/// let mut baris: Vec<i64> = vec![1, 2, 3];
+/// let mut row: Vec<i64> = vec![1, 2, 3];
 ///
 /// rt.build_root(|| {
-///     list(baris.iter().copied(), |id| Key::num(*id), |id| use_signal(|| *id))
+///     list(row.iter().copied(), |id| Key::num(*id), |id| use_signal(|| *id))
 /// });
-/// let awal = rt.children(rt.root());
+/// let initial = rt.children(rt.root());
 ///
 /// // The items are reordered: their scopes move with them, identity is kept.
-/// baris.swap(0, 2);
+/// row.swap(0, 2);
 /// rt.build_root(|| {
-///     list(baris.iter().copied(), |id| Key::num(*id), |id| use_signal(|| *id))
+///     list(row.iter().copied(), |id| Key::num(*id), |id| use_signal(|| *id))
 /// });
-/// assert_eq!(rt.children(rt.root()), vec![awal[2], awal[1], awal[0]]);
+/// assert_eq!(rt.children(rt.root()), vec![initial[2], initial[1], initial[0]]);
 /// ```
 pub fn list<I, K, F, R>(items: I, key: K, mut body: F) -> Vec<R>
 where

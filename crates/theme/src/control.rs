@@ -183,26 +183,26 @@ mod tests {
     use crate::{Appearance, Preset, Theme};
 
     #[test]
-    fn urutan_tinggi_kontrol_masuk_akal() {
+    fn control_height_order_makes_sense() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light);
             let c = t.control;
-            assert!(c.sm < c.md, "{preset:?}: sm harus lebih pendek dari md");
-            assert!(c.md < c.lg, "{preset:?}: md harus lebih pendek dari lg");
+            assert!(c.sm < c.md, "{preset:?}: sm must be shorter than md");
+            assert!(c.md < c.lg, "{preset:?}: md must be shorter than lg");
             // A row is content: denser than the control that sits in it.
-            assert!(c.row < c.md, "{preset:?}: baris harus lebih rapat dari md");
+            assert!(c.row < c.md, "{preset:?}: row must be tighter than md");
             assert!(c.menu_row <= c.row, "{preset:?}");
         }
     }
 
     #[test]
-    fn setiap_tinggi_positif_di_kedua_preset() {
+    fn every_height_is_positive_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Dark);
             for token in ControlToken::ALL {
                 assert!(
                     t.control_of(token) > 0.0,
-                    "{preset:?}: {} tidak boleh nol",
+                    "{preset:?}: {} must not be zero",
                     token.name()
                 );
             }
@@ -212,15 +212,15 @@ mod tests {
     /// The point of the module: the two measurements are allowed to disagree, and
     /// a control shorter than 44pt still answers a 44pt target.
     #[test]
-    fn tinggi_visual_dan_hit_target_dua_hal_berbeda() {
+    fn visual_height_and_hit_target_are_two_different_things() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light);
 
             // A small control is genuinely shorter than the floor…
             assert!(
                 t.control_of(ControlToken::Sm) < MIN_HIT_TARGET,
-                "{preset:?}: sm seharusnya lebih pendek dari 44pt, kalau tidak \
-                 pemisahan ini tak ada gunanya"
+                "{preset:?}: sm should be shorter than 44pt, otherwise \
+                 this separation is pointless"
             );
             // …and its target is not.
             for token in ControlToken::ALL {
@@ -229,12 +229,12 @@ mod tests {
                 }
                 assert!(
                     t.hit_target_of(token) >= MIN_HIT_TARGET,
-                    "{preset:?}: {} melanggar batas 44pt HIG",
+                    "{preset:?}: {} violates the 44pt HIG floor",
                     token.name()
                 );
                 assert!(
                     t.hit_target_of(token) >= t.control_of(token),
-                    "{preset:?}: {} — target tidak boleh lebih kecil dari visual",
+                    "{preset:?}: {} — the target must not be smaller than the visual",
                     token.name()
                 );
             }
@@ -245,7 +245,7 @@ mod tests {
     /// gained a 44pt floor, every dense table in the framework would silently
     /// become 60% taller.
     #[test]
-    fn baris_dikecualikan_dari_batas_44pt() {
+    fn rows_are_exempt_from_the_44pt_limit() {
         let t = Theme::default();
         for token in [ControlToken::Row, ControlToken::MenuRow] {
             assert_eq!(t.hit_target_of(token), t.control_of(token));
@@ -254,16 +254,16 @@ mod tests {
     }
 
     #[test]
-    fn nama_token_unik() {
-        let mut nama: Vec<&str> = ControlToken::ALL.iter().map(|t| t.name()).collect();
-        nama.sort_unstable();
-        let sebelum = nama.len();
-        nama.dedup();
-        assert_eq!(nama.len(), sebelum);
+    fn token_names_are_unique() {
+        let mut name: Vec<&str> = ControlToken::ALL.iter().map(|t| t.name()).collect();
+        name.sort_unstable();
+        let before = name.len();
+        name.dedup();
+        assert_eq!(name.len(), before);
     }
 
     #[test]
-    fn tinggi_kontrol_mengikuti_ritme_spasi() {
+    fn control_heights_follow_the_spacing_rhythm() {
         // Not decoration: a height off the scale is what makes a control look
         // "almost aligned" beside a padded box.
         for preset in [Preset::Cupertino, Preset::Tailwind] {
@@ -274,7 +274,7 @@ mod tests {
                 let steps = h / unit;
                 assert!(
                     (steps - steps.round()).abs() < 1e-4,
-                    "{preset:?}: {} = {h} bukan kelipatan {unit}",
+                    "{preset:?}: {} = {h} is not a multiple of {unit}",
                     token.name()
                 );
             }
@@ -282,9 +282,9 @@ mod tests {
     }
 
     #[test]
-    fn geometri_tidak_ikut_dark_mode() {
-        let terang = Theme::cupertino(Appearance::Light);
-        let gelap = terang.with_appearance(Appearance::Dark);
-        assert_eq!(terang.control, gelap.control);
+    fn geometry_does_not_change_in_dark_mode() {
+        let light = Theme::cupertino(Appearance::Light);
+        let dark = light.with_appearance(Appearance::Dark);
+        assert_eq!(light.control, dark.control);
     }
 }

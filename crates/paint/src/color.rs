@@ -209,12 +209,12 @@ pub fn linear_to_srgb(c: f32) -> f32 {
 mod tests {
     use super::*;
 
-    fn dekat(a: f32, b: f32) -> bool {
+    fn near(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
     }
 
     #[test]
-    fn hex_dan_rgba8_setara() {
+    fn hex_and_rgba8_are_equivalent() {
         assert_eq!(Color::hex(0x0A84FF), Color::rgba8(0x0A, 0x84, 0xFF, 0xFF));
         assert_eq!(
             Color::hexa(0x0A84FF80),
@@ -223,49 +223,49 @@ mod tests {
     }
 
     #[test]
-    fn titik_ujung_srgb_stabil() {
-        assert!(dekat(srgb_to_linear(0.0), 0.0));
-        assert!(dekat(srgb_to_linear(1.0), 1.0));
+    fn srgb_endpoints_are_stable() {
+        assert!(near(srgb_to_linear(0.0), 0.0));
+        assert!(near(srgb_to_linear(1.0), 1.0));
     }
 
     #[test]
-    fn setengah_srgb_bukan_setengah_linear() {
+    fn half_srgb_is_not_half_linear() {
         // Common reference value: 0.5 sRGB ≈ 0.2140 linear. Skipping this
         // conversion makes the clear color look far brighter than its token.
-        assert!(dekat(srgb_to_linear(0.5), 0.214_041));
+        assert!(near(srgb_to_linear(0.5), 0.214_041));
     }
 
     #[test]
-    fn konversi_bolak_balik_konsisten() {
+    fn round_trip_conversion_is_consistent() {
         for i in 0..=20 {
             let c = i as f32 / 20.0;
-            assert!(dekat(linear_to_srgb(srgb_to_linear(c)), c), "gagal di {c}");
+            assert!(near(linear_to_srgb(srgb_to_linear(c)), c), "failed at {c}");
         }
     }
 
     #[test]
-    fn alpha_tidak_ikut_dilinearkan() {
+    fn alpha_is_not_linearised() {
         let c = Color::srgba(0.5, 0.5, 0.5, 0.5);
         assert_eq!(c.to_linear()[3], 0.5);
     }
 
     #[test]
-    fn segmen_linear_dipakai_untuk_nilai_kecil() {
+    fn the_linear_segment_is_used_for_small_values() {
         // Below the threshold the curve is a straight line — not a 2.4 power.
-        assert!(dekat(srgb_to_linear(0.02), 0.02 / 12.92));
+        assert!(near(srgb_to_linear(0.02), 0.02 / 12.92));
     }
 
     #[test]
-    fn lerp_di_clamp() {
+    fn lerp_is_clamped() {
         let a = Color::BLACK;
         let b = Color::WHITE;
         assert_eq!(a.lerp(b, -1.0), a);
         assert_eq!(a.lerp(b, 2.0), b);
-        assert!(dekat(a.lerp(b, 0.5).r, 0.5));
+        assert!(near(a.lerp(b, 0.5).r, 0.5));
     }
 
     #[test]
-    fn with_alpha_menjaga_kanal_warna() {
+    fn with_alpha_keeps_the_color_channels() {
         let c = Color::hex(0x123456).with_alpha(0.6);
         assert_eq!(
             c.components()[0..3],

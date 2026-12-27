@@ -276,9 +276,9 @@ impl ChartBox {
     pub(crate) fn sync_springs(&mut self, initial: bool) {
         let animated = self.spec.animated;
         let spring = Spring::smooth();
-        let skala = value_scale(&self.data);
-        let konversi = (self.value_scale / skala) as f32;
-        self.value_scale = skala;
+        let scale = value_scale(&self.data);
+        let conversion = (self.value_scale / scale) as f32;
+        self.value_scale = scale;
 
         // Marks that hang off a baseline grow out of it. Dots and candles have
         // none, and zero is usually far outside their axis, so they spread out
@@ -286,7 +286,7 @@ impl ChartBox {
         let origin = match self.spec.kind {
             ChartKind::Scatter | ChartKind::Candlestick => {
                 let (lo, hi) = self.data.value_domain(false);
-                ((lo + hi) * 0.5 / skala) as f32
+                ((lo + hi) * 0.5 / scale) as f32
             }
             _ => 0.0,
         };
@@ -295,34 +295,34 @@ impl ChartBox {
         self.anim.truncate(self.data.series.len());
 
         for (si, series) in self.data.series.iter().enumerate() {
-            let baris = &mut self.anim[si];
+            let row = &mut self.anim[si];
             let n = series.values.len();
-            if baris.len() > n {
-                baris.truncate(n);
+            if row.len() > n {
+                row.truncate(n);
             }
-            if konversi != 1.0 && konversi.is_finite() {
-                for v in baris.iter_mut() {
-                    let posisi = v.position() * konversi;
-                    let laju = v.velocity() * konversi;
-                    v.jump_to(posisi);
-                    v.set_velocity(laju);
+            if conversion != 1.0 && conversion.is_finite() {
+                for v in row.iter_mut() {
+                    let position = v.position() * conversion;
+                    let rate = v.velocity() * conversion;
+                    v.jump_to(position);
+                    v.set_velocity(rate);
                 }
             }
-            while baris.len() < n {
+            while row.len() < n {
                 // A point that did not exist a frame ago has no history to
                 // carry: it starts at zero and springs to its value, which
                 // reads as growth rather than as a jump.
                 let mut v = SpringValue::new(origin).with_spring(spring);
                 v.set_role(MotionRole::Essential);
-                baris.push(v);
+                row.push(v);
             }
-            for (i, spring_value) in baris.iter_mut().enumerate() {
-                let mentah = series.values[i];
+            for (i, spring_value) in row.iter_mut().enumerate() {
+                let raw = series.values[i];
                 // A gap animates to zero rather than to `NaN`: a spring fed a
                 // NaN target never settles either, and the mark is not drawn at
                 // all (see `drawn_value`), so where it "goes" is invisible.
-                let target = if mentah.is_finite() {
-                    (mentah / skala) as f32
+                let target = if raw.is_finite() {
+                    (raw / scale) as f32
                 } else {
                     0.0
                 };
@@ -353,11 +353,11 @@ impl ChartBox {
     /// Advance every spring one frame. Returns whether anything moved.
     pub fn advance(&mut self, tick: &AnimTick) -> bool {
         let mut moved = false;
-        for baris in &mut self.anim {
-            for v in baris.iter_mut() {
-                let sebelum = v.position();
+        for row in &mut self.anim {
+            for v in row.iter_mut() {
+                let before = v.position();
                 tick.advance(v);
-                if (v.position() - sebelum).abs() > f32::EPSILON {
+                if (v.position() - before).abs() > f32::EPSILON {
                     moved = true;
                 }
             }
@@ -374,8 +374,8 @@ impl ChartBox {
 
     /// Put every value where it belongs, instantly (tests, snapshots).
     pub fn settle(&mut self) {
-        for baris in &mut self.anim {
-            for v in baris.iter_mut() {
+        for row in &mut self.anim {
+            for v in row.iter_mut() {
                 v.settle();
             }
         }
@@ -414,34 +414,34 @@ impl ChartBox {
         }
 
         // -- title ---------------------------------------------------------
-        if let Some(judul) = self.spec.title.clone() {
-            let gaya = self.style.title_text.clone();
-            let warna = self.style.label;
-            let ukuran = self.measure(&judul, &gaya);
+        if let Some(title) = self.spec.title.clone() {
+            let style = self.style.title_text.clone();
+            let color = self.style.label;
+            let dims = self.measure(&title, &style);
             // A title starts where the reading starts (§9.8).
-            let asal = Point::new(self.leading_x(content, ukuran.width), content.min_y());
-            self.push_label(&judul, asal, warna, &gaya);
-            content = shrink_top(content, ukuran.height + self.style.title_gap);
+            let origin = Point::new(self.leading_x(content, dims.width), content.min_y());
+            self.push_label(&title, origin, color, &style);
+            content = shrink_top(content, dims.height + self.style.title_gap);
         }
 
         // -- empty state ---------------------------------------------------
         if self.data.is_empty() {
-            let pesan = self.spec.empty_message.clone();
-            let gaya = self.style.empty_text.clone();
-            let warna = self.style.empty_label;
-            let ukuran = self.measure(&pesan, &gaya);
-            let asal = Point::new(
-                content.min_x() + (content.size.width - ukuran.width) * 0.5,
-                content.min_y() + (content.size.height - ukuran.height) * 0.5,
+            let message = self.spec.empty_message.clone();
+            let style = self.style.empty_text.clone();
+            let color = self.style.empty_label;
+            let dims = self.measure(&message, &style);
+            let origin = Point::new(
+                content.min_x() + (content.size.width - dims.width) * 0.5,
+                content.min_y() + (content.size.height - dims.height) * 0.5,
             );
-            self.push_label(&pesan, asal, warna, &gaya);
+            self.push_label(&message, origin, color, &style);
             return;
         }
 
         // -- legend --------------------------------------------------------
         if self.spec.legend && self.legend_entries().len() > 1 {
-            let tinggi = self.layout_legend(content);
-            content = shrink_top(content, tinggi + self.style.legend_gap);
+            let height = self.layout_legend(content);
+            content = shrink_top(content, height + self.style.legend_gap);
         }
         if content.size.width <= 1.0 || content.size.height <= 1.0 {
             return;
@@ -453,31 +453,31 @@ impl ChartBox {
         }
 
         // -- pass one: how much room do the labels want? -------------------
-        let sementara = PlotGeometry::build_in(content, &self.spec, &self.data, self.rtl);
-        let gaya_tick = self.style.tick_text.clone();
-        let lebar_nilai = if self.spec.value_axis {
-            sementara
+        let temporary = PlotGeometry::build_in(content, &self.spec, &self.data, self.rtl);
+        let tick_style = self.style.tick_text.clone();
+        let value_width = if self.spec.value_axis {
+            temporary
                 .value_ticks
                 .iter()
-                .map(|t| self.measure(&t.label, &gaya_tick).width)
+                .map(|t| self.measure(&t.label, &tick_style).width)
                 .fold(0.0f32, f32::max)
         } else {
             0.0
         };
-        let tinggi_nilai = if self.spec.value_axis {
-            sementara
+        let value_height = if self.spec.value_axis {
+            temporary
                 .value_ticks
                 .first()
-                .map(|t| self.measure(&t.label, &gaya_tick).height)
+                .map(|t| self.measure(&t.label, &tick_style).height)
                 .unwrap_or(0.0)
         } else {
             0.0
         };
-        let (lebar_kategori, tinggi_kategori) = if self.spec.category_axis {
+        let (category_width, category_height) = if self.spec.category_axis {
             let mut w = 0.0f32;
             let mut h = 0.0f32;
-            for t in &sementara.category_ticks {
-                let s = self.measure(&t.label, &gaya_tick);
+            for t in &temporary.category_ticks {
+                let s = self.measure(&t.label, &tick_style);
                 w = w.max(s.width);
                 h = h.max(s.height);
             }
@@ -494,89 +494,89 @@ impl ChartBox {
         // document the labels would be drawn outside the node's own box, where
         // the clip eats them (§9.8).
         let gap = self.style.tick_gap;
-        let (lebar_label, tinggi_label, sisa_seberang, atas) = match self.spec.orientation {
+        let (label_width, label_height, opposite_remaining, top) = match self.spec.orientation {
             // Half a value label pokes above the topmost gridline, and half a
             // category label past each end of the axis; reserving both keeps
             // the outermost labels inside the node's own box.
             Orientation::Vertical => (
-                lebar_nilai,
-                tinggi_kategori,
-                lebar_kategori * 0.5,
-                tinggi_nilai * 0.5,
+                value_width,
+                category_height,
+                category_width * 0.5,
+                value_height * 0.5,
             ),
-            Orientation::Horizontal => (lebar_kategori, tinggi_nilai, lebar_nilai * 0.5, 0.0),
+            Orientation::Horizontal => (category_width, value_height, value_width * 0.5, 0.0),
         };
-        let sisi_label = if lebar_label > 0.0 {
-            lebar_label + gap
+        let label_side = if label_width > 0.0 {
+            label_width + gap
         } else {
             0.0
         };
-        let sisi_seberang = sisa_seberang.min(content.size.width * 0.15);
-        let (kiri, kanan) = if self.rtl {
-            (sisi_seberang, sisi_label)
+        let opposite_side = opposite_remaining.min(content.size.width * 0.15);
+        let (left, right) = if self.rtl {
+            (opposite_side, label_side)
         } else {
-            (sisi_label, sisi_seberang)
+            (label_side, opposite_side)
         };
         let plot = content.deflate(Insets {
-            top: atas,
-            right: kanan,
-            bottom: if tinggi_label > 0.0 {
-                tinggi_label + gap
+            top,
+            right,
+            bottom: if label_height > 0.0 {
+                label_height + gap
             } else {
                 0.0
             },
-            left: kiri,
+            left,
         });
         if plot.size.width <= 1.0 || plot.size.height <= 1.0 {
             return;
         }
 
         let geometry = PlotGeometry::build_in(plot, &self.spec, &self.data, self.rtl);
-        self.place_tick_labels(&geometry, &gaya_tick);
+        self.place_tick_labels(&geometry, &tick_style);
         self.geometry = Some(geometry);
     }
 
     /// Lay the legend out, wrapping onto more rows as needed, and return its
     /// total height.
     fn layout_legend(&mut self, content: Rect) -> f32 {
-        let gaya = self.style.legend_text.clone();
+        let style = self.style.legend_text.clone();
         let swatch = self.style.swatch_size;
         let gap_swatch = self.style.swatch_gap;
-        let gap_entri = self.style.legend_entry_gap;
-        let gap_baris = self.style.legend_row_gap;
-        let warna_teks = self.style.label;
+        let entry_gap = self.style.legend_entry_gap;
+        let row_gap = self.style.legend_row_gap;
+        let text_color = self.style.label;
 
-        let entri = self.legend_entries();
+        let entry = self.legend_entries();
 
         // A legend that wrapped without limit would eat the plot it exists to
         // explain, so it may not claim more than half the content height —
         // the first row is exempt from that budget (there is always room for
         // at least one), and whatever does not fit past it is dropped rather
         // than squeezed in; the tooltip still names every series.
-        let tinggi_maks = (content.size.height * 0.5).max(swatch);
+        let max_height = (content.size.height * 0.5).max(swatch);
 
         // `x` walks along the reading direction and is turned into a screen
         // coordinate at the end: the first series is the leading one, and its
         // swatch always sits on the side the eye starts from (§9.8).
         let mut x = 0.0f32;
         let mut y = 0.0f32;
-        let mut tinggi_baris = swatch;
-        for (nama, warna) in entri {
-            let ukuran = self.measure(&nama, &gaya);
-            let lebar = swatch + gap_swatch + ukuran.width;
-            if x > 0.0 && x + lebar > content.size.width {
-                let y_baru = y + tinggi_baris + gap_baris;
-                if y_baru + ukuran.height.max(swatch) > tinggi_maks {
+        let mut row_height = swatch;
+        for (name, color) in entry {
+            let dims = self.measure(&name, &style);
+            let width = swatch + gap_swatch + dims.width;
+            if x > 0.0 && x + width > content.size.width {
+                let new_y = y + row_height + row_gap;
+                if new_y + dims.height.max(swatch) > max_height {
                     break;
                 }
-                y = y_baru;
+                y = new_y;
                 x = 0.0;
-                tinggi_baris = swatch;
+                row_height = swatch;
             }
-            let baris_y = content.min_y() + y;
-            tinggi_baris = tinggi_baris.max(ukuran.height);
-            let (x_swatch, x_teks) = if self.rtl {
-                (content.max_x() - x - swatch, content.max_x() - x - lebar)
+            let row_y = content.min_y() + y;
+            row_height = row_height.max(dims.height);
+            let (x_swatch, text_x) = if self.rtl {
+                (content.max_x() - x - swatch, content.max_x() - x - width)
             } else {
                 (
                     content.min_x() + x,
@@ -586,16 +586,16 @@ impl ChartBox {
             self.swatches.push(Swatch {
                 rect: Rect::new(
                     x_swatch,
-                    baris_y + (ukuran.height - swatch).max(0.0) * 0.5,
+                    row_y + (dims.height - swatch).max(0.0) * 0.5,
                     swatch,
                     swatch,
                 ),
-                color: warna,
+                color,
             });
-            self.push_label(&nama, Point::new(x_teks, baris_y), warna_teks, &gaya);
-            x += lebar + gap_entri;
+            self.push_label(&name, Point::new(text_x, row_y), text_color, &style);
+            x += width + entry_gap;
         }
-        y + tinggi_baris
+        y + row_height
     }
 
     /// The x a run of `width` points starts at when it hugs the **leading**
@@ -624,40 +624,40 @@ impl ChartBox {
     }
 
     /// Place the tick labels around the plot.
-    fn place_tick_labels(&mut self, geometry: &PlotGeometry, gaya: &TextStyle) {
+    fn place_tick_labels(&mut self, geometry: &PlotGeometry, style: &TextStyle) {
         let gap = self.style.tick_gap;
         let plot = geometry.plot;
-        let warna = self.style.tick_label;
+        let color = self.style.tick_label;
 
         if self.spec.value_axis {
             for t in geometry.value_ticks.clone() {
-                let ukuran = self.measure(&t.label, gaya);
-                let asal = match self.spec.orientation {
+                let dims = self.measure(&t.label, style);
+                let origin = match self.spec.orientation {
                     Orientation::Vertical => Point::new(
-                        self.axis_label_x(plot, gap, ukuran.width),
-                        t.position - ukuran.height * 0.5,
+                        self.axis_label_x(plot, gap, dims.width),
+                        t.position - dims.height * 0.5,
                     ),
                     Orientation::Horizontal => {
-                        Point::new(t.position - ukuran.width * 0.5, plot.max_y() + gap)
+                        Point::new(t.position - dims.width * 0.5, plot.max_y() + gap)
                     }
                 };
-                self.push_label(&t.label, asal, warna, gaya);
+                self.push_label(&t.label, origin, color, style);
             }
         }
 
         if self.spec.category_axis {
             for t in geometry.category_ticks.clone() {
-                let ukuran = self.measure(&t.label, gaya);
-                let asal = match self.spec.orientation {
+                let dims = self.measure(&t.label, style);
+                let origin = match self.spec.orientation {
                     Orientation::Vertical => {
-                        Point::new(t.position - ukuran.width * 0.5, plot.max_y() + gap)
+                        Point::new(t.position - dims.width * 0.5, plot.max_y() + gap)
                     }
                     Orientation::Horizontal => Point::new(
-                        self.axis_label_x(plot, gap, ukuran.width),
-                        t.position - ukuran.height * 0.5,
+                        self.axis_label_x(plot, gap, dims.width),
+                        t.position - dims.height * 0.5,
                     ),
                 };
-                self.push_label(&t.label, asal, warna, gaya);
+                self.push_label(&t.label, origin, color, style);
             }
         }
     }
@@ -723,36 +723,36 @@ impl ChartBox {
 
     fn paint_lines(&self, ctx: &mut PaintCtx<'_>, geometry: &PlotGeometry) {
         let plot = geometry.plot;
-        let bulat = |w: f32| Corners::uniform(w * 0.5, silka_paint::CornerStyle::Arc);
+        let round = |w: f32| Corners::uniform(w * 0.5, silka_paint::CornerStyle::Arc);
         for (si, series) in self.data.series.iter().enumerate() {
-            let warna = self.style.series_color(si, series.color);
+            let color = self.style.series_color(si, series.color);
             let width = self.style.line_width;
-            for titik in self.series_points(si, geometry) {
+            for point in self.series_points(si, geometry) {
                 // ONE stroke command for the whole run. This used to be one
                 // vertical box per pixel column, with its height corrected by
                 // √(1+m²) so steep segments did not thin out; a real stroke has
                 // the right thickness by construction, and round joins mean two
                 // segments meet without a notch.
-                if titik.len() >= 2 {
-                    let mut garis = Stroke::with_capacity(warna, width, titik.len())
+                if point.len() >= 2 {
+                    let mut line = Stroke::with_capacity(color, width, point.len())
                         .cap(LineCap::Round)
                         .join(LineJoin::Round)
                         .clip(plot);
-                    garis.extend(titik.iter().copied());
-                    ctx.stroke(garis);
-                } else if let Some(p) = titik.first() {
+                    line.extend(point.iter().copied());
+                    ctx.stroke(line);
+                } else if let Some(p) = point.first() {
                     // A run of one point is a dot, not a line — a single reading
                     // between two gaps still has to be visible.
                     if plot.contains(*p) {
                         ctx.quad(
                             Quad::new(stroke::marker_rect(*p, width))
-                                .background(warna)
-                                .corners(bulat(width)),
+                                .background(color)
+                                .corners(round(width)),
                         );
                     }
                 }
                 if self.spec.markers {
-                    for p in &titik {
+                    for p in &point {
                         if !plot.contains(*p) {
                             continue;
                         }
@@ -760,8 +760,8 @@ impl ChartBox {
                         let r = stroke::marker_rect(*p, size);
                         ctx.quad(
                             Quad::new(r)
-                                .background(warna)
-                                .corners(bulat(size))
+                                .background(color)
+                                .corners(round(size))
                                 // A ring in the page's own color, so two series
                                 // crossing stay two lines rather than a blob.
                                 .border(self.style.hover_ring, self.style.segment_gap_color),
@@ -775,14 +775,14 @@ impl ChartBox {
     fn paint_areas(&self, ctx: &mut PaintCtx<'_>, geometry: &PlotGeometry) {
         let plot = geometry.plot;
         for (si, series) in self.data.series.iter().enumerate() {
-            let warna = self
+            let color = self
                 .style
                 .palette
                 .fill(self.style.series_color(si, series.color));
-            for titik in self.series_points(si, geometry) {
-                for r in stroke::area_columns(&titik, geometry.baseline, COLUMN_STEP) {
+            for point in self.series_points(si, geometry) {
+                for r in stroke::area_columns(&point, geometry.baseline, COLUMN_STEP) {
                     if let Some(r) = r.intersect(plot) {
-                        ctx.quad(Quad::new(r).background(warna));
+                        ctx.quad(Quad::new(r).background(color));
                     }
                 }
             }
@@ -792,35 +792,35 @@ impl ChartBox {
     fn paint_bars(&self, ctx: &mut PaintCtx<'_>, geometry: &PlotGeometry) {
         let plot = geometry.plot;
         let stacked = self.spec.is_stacked();
-        let jumlah = self.data.series.len().max(1);
-        let lebar_band = match &geometry.category {
+        let count = self.data.series.len().max(1);
+        let band_width = match &geometry.category {
             CategoryScale::Band(b) => b.band_width(),
             other => other.band_width(self.data.len()),
         };
 
         for (si, series) in self.data.series.iter().enumerate() {
-            let warna = self.style.series_color(si, series.color);
+            let color = self.style.series_color(si, series.color);
             for i in 0..self.data.len() {
-                let Some(nilai) = self.drawn_value(si, i) else {
+                let Some(value) = self.drawn_value(si, i) else {
                     continue;
                 };
-                let (center, lebar) = if stacked {
-                    (geometry.category.position(i, self.data.x[i]), lebar_band)
+                let (center, width) = if stacked {
+                    (geometry.category.position(i, self.data.x[i]), band_width)
                 } else {
-                    let sub = lebar_band / jumlah as f32;
-                    let mulai = geometry.category.position(i, self.data.x[i]) - lebar_band * 0.5;
+                    let sub = band_width / count as f32;
+                    let start = geometry.category.position(i, self.data.x[i]) - band_width * 0.5;
                     // The first series leads inside the group, and "first" is
                     // the side the reader starts from — otherwise the legend
                     // reads one way and the bars the other (§9.8).
-                    let ke = if self.rtl { jumlah - si - 1 } else { si };
-                    (mulai + sub * (ke as f32 + 0.5), sub)
+                    let to = if self.rtl { count - si - 1 } else { si };
+                    (start + sub * (to as f32 + 0.5), sub)
                 };
-                let dasar = if stacked {
+                let base = if stacked {
                     self.data.stack_base(si, i)
                 } else {
                     0.0
                 };
-                let mut r = geometry.bar_rect(center, lebar, dasar, dasar + nilai);
+                let mut r = geometry.bar_rect(center, width, base, base + value);
                 if stacked && si > 0 {
                     // A 2pt gap of the page's own color between segments — the
                     // eye reads separated fills as separate quantities, and
@@ -835,7 +835,7 @@ impl ChartBox {
                 if let Some(r) = r.intersect(plot) {
                     ctx.quad(
                         Quad::new(r)
-                            .background(warna)
+                            .background(color)
                             .corners(self.style.bar_corners.clamp_to(r.size)),
                     );
                 }
@@ -853,8 +853,8 @@ impl ChartBox {
         if index >= self.data.len() {
             return;
         }
-        let posisi = geometry.category.position(index, self.data.x[index]);
-        let r = geometry.category_gridline(posisi, self.style.hairline);
+        let position = geometry.category.position(index, self.data.x[index]);
+        let r = geometry.category_gridline(position, self.style.hairline);
         if let Some(r) = r.intersect(geometry.plot) {
             ctx.quad(Quad::new(r).background(self.style.crosshair));
         }
@@ -873,7 +873,7 @@ impl ChartBox {
         if self.data.is_empty() {
             return self.spec.empty_message.clone();
         }
-        let jenis = match self.spec.kind {
+        let kind = match self.spec.kind {
             ChartKind::Line => "line chart",
             ChartKind::Area => "area chart",
             ChartKind::Bar => "bar chart",
@@ -888,7 +888,7 @@ impl ChartBox {
         let f = &self.spec.value_format;
         let l = &self.spec.locale;
         let mut out = format!(
-            "{jenis}, {} series, {} points, {} to {}",
+            "{kind}, {} series, {} points, {} to {}",
             self.data.series.len(),
             self.data.len(),
             f.format(lo, l),
@@ -896,8 +896,8 @@ impl ChartBox {
         );
         if self.data.series.len() > 1 {
             out.push_str(": ");
-            let nama: Vec<&str> = self.data.series.iter().map(|s| s.name.as_str()).collect();
-            out.push_str(&nama.join(", "));
+            let name: Vec<&str> = self.data.series.iter().map(|s| s.name.as_str()).collect();
+            out.push_str(&name.join(", "));
         }
         out
     }
@@ -928,23 +928,23 @@ impl ChartBox {
                 })
             })
             .collect();
-        let posisi = geometry.category.position(
+        let position = geometry.category.position(
             index,
             self.data.x.get(index).copied().unwrap_or(index as f64),
         );
         // The anchor is the whole column at the hovered position: anchoring to
         // a single mark would make the panel jump up and down as the reader
         // sweeps across the chart.
-        let lokal = match geometry.orientation {
+        let local = match geometry.orientation {
             Orientation::Vertical => Rect::new(
-                posisi - 1.0,
+                position - 1.0,
                 geometry.plot.min_y(),
                 2.0,
                 geometry.plot.size.height,
             ),
             Orientation::Horizontal => Rect::new(
                 geometry.plot.min_x(),
-                posisi - 1.0,
+                position - 1.0,
                 geometry.plot.size.width,
                 2.0,
             ),
@@ -955,7 +955,7 @@ impl ChartBox {
                 .data
                 .label(index, &self.spec.locale, &self.spec.category_format),
             entries,
-            anchor: lokal.translated(node_origin),
+            anchor: local.translated(node_origin),
             layer_origin: Point::ZERO,
         }
     }
@@ -1002,24 +1002,24 @@ impl RenderNode for ChartBox {
     }
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
-        let ukuran = constraints.constrain(preferred_size(
+        let dims = constraints.constrain(preferred_size(
             Size::new(constraints.max_width, constraints.max_height),
             self.spec.kind,
         ));
-        self.size = ukuran;
+        self.size = dims;
         // A chart draws everything itself, so the direction has to be carried
         // out of layout the way every self-drawing widget carries it (§9.8,
         // `AUDIT.md` P-6).
         self.rtl = ctx.direction().is_rtl();
-        let skala = self.fonts.scale_factor();
+        let scale = self.fonts.scale_factor();
         if self.stale
-            || self.built_for != ukuran
+            || self.built_for != dims
             || self.built_rtl != self.rtl
-            || self.built_scale != skala
+            || self.built_scale != scale
         {
-            self.rebuild(ukuran);
+            self.rebuild(dims);
         }
-        ukuran
+        dims
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
@@ -1069,7 +1069,7 @@ impl RenderNode for ChartBox {
         // The axis rules, drawn after the marks so a bar sitting on the axis
         // does not swallow it.
         if has_value_axis && (self.spec.category_axis || self.spec.value_axis) {
-            let sumbu = match geometry.orientation {
+            let axis = match geometry.orientation {
                 Orientation::Vertical => Rect::new(
                     plot.min_x(),
                     geometry.baseline.max(plot.min_y()).min(plot.max_y())
@@ -1085,7 +1085,7 @@ impl RenderNode for ChartBox {
                     plot.size.height,
                 ),
             };
-            ctx.quad(Quad::new(sumbu).background(self.style.axis));
+            ctx.quad(Quad::new(axis).background(self.style.axis));
         }
 
         self.paint_swatches(ctx);
@@ -1123,8 +1123,8 @@ impl RenderNode for ChartBox {
         };
         match p.phase {
             PointerPhase::Move | PointerPhase::Enter | PointerPhase::Down => {
-                let lokal = ctx.local();
-                self.set_hover(self.mark_at(lokal), ctx);
+                let local = ctx.local();
+                self.set_hover(self.mark_at(local), ctx);
             }
             PointerPhase::Leave | PointerPhase::Cancel => self.set_hover(None, ctx),
             _ => {}
@@ -1140,14 +1140,14 @@ impl RenderNode for ChartBox {
 /// modest dataset into astronomically large spring positions — the same failure
 /// as the one this normalisation exists to fix, reached from the other end.
 fn value_scale(data: &ChartData) -> f64 {
-    let mut skala = 0.0f64;
+    let mut scale = 0.0f64;
     for s in &data.series {
         for v in s.values.iter().filter(|v| v.is_finite()) {
-            skala = skala.max(v.abs());
+            scale = scale.max(v.abs());
         }
     }
-    if skala.is_finite() && skala > 1.0 {
-        skala
+    if scale.is_finite() && scale > 1.0 {
+        scale
     } else {
         1.0
     }
@@ -1192,17 +1192,17 @@ fn inset_along_value(rect: Rect, orientation: Orientation, gap: f32, rtl: bool) 
 /// Advance every chart in a tree by one frame — see [`crate::advance`].
 pub(crate) fn walk(tree: &silka_core::tree::RenderTree) -> Vec<silka_core::tree::NodeId> {
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
-fn kumpulkan(
+fn collect(
     tree: &silka_core::tree::RenderTree,
     id: silka_core::tree::NodeId,
     out: &mut Vec<silka_core::tree::NodeId>,
 ) {
     out.push(id);
-    for anak in tree.children(id) {
-        kumpulkan(tree, *anak, out);
+    for child in tree.children(id) {
+        collect(tree, *child, out);
     }
 }

@@ -289,6 +289,20 @@ impl Watch {
 /// # Ok::<(), silka_platform::watch::WatchError>(())
 /// ```
 pub fn watch(path: impl AsRef<Path>, recursion: Recursion) -> Result<Watch, WatchError> {
+    watch_with(path, recursion, |_| {})
+}
+
+/// [`watch`], calling `on_change` on the watcher's own thread for every change
+/// after it has been queued for [`Watch::poll`].
+///
+/// The place to wake an idle window from
+/// ([`wake_notifier`](crate::wake_notifier)): without that, a change waits in
+/// the queue until something else causes a frame.
+pub fn watch_with(
+    path: impl AsRef<Path>,
+    recursion: Recursion,
+    on_change: impl Fn(&FileChange) + Send + 'static,
+) -> Result<Watch, WatchError> {
     let path = path.as_ref().to_path_buf();
     if !path.exists() {
         return Err(WatchError::NotFound(path));
@@ -304,7 +318,8 @@ pub fn watch(path: impl AsRef<Path>, recursion: Recursion) -> Result<Watch, Watc
         };
         for change in changes_from_notify(&event) {
             // The receiver being gone is the normal shutdown race.
-            let _ = tx.send(change);
+            let _ = tx.send(change.clone());
+            on_change(&change);
         }
     })
     .map_err(from_notify)?;
@@ -376,7 +391,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn satu_simpanan_hanya_jadi_satu_perubahan() {
+    fn one_save_becomes_only_one_change() {
         // A safe-save is three kernel events for one user action; reloading
         // three times is what makes an application flicker.
         let burst = vec![
@@ -390,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn perubahan_terkuat_yang_menang() {
+    fn the_strongest_change_wins() {
         // The last fact about the file is the one worth acting on.
         let burst = vec![
             FileChange::new(ChangeKind::Modified, "/tmp/a"),
@@ -401,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_kemunculan_pertama_dipertahankan() {
+    fn the_order_of_first_appearance_is_kept() {
         let burst = vec![
             FileChange::new(ChangeKind::Modified, "/tmp/b"),
             FileChange::new(ChangeKind::Modified, "/tmp/a"),
@@ -414,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn tujuan_rename_tidak_hilang_saat_digabung() {
+    fn the_rename_target_is_not_lost_when_merged() {
         let burst = vec![
             FileChange::new(ChangeKind::Modified, "/tmp/a"),
             FileChange::renamed("/tmp/a", "/tmp/b"),
@@ -426,12 +441,12 @@ mod tests {
     }
 
     #[test]
-    fn daftar_kosong_tetap_kosong() {
+    fn an_empty_list_stays_empty() {
         assert!(coalesce(Vec::new()).is_empty());
     }
 
     #[test]
-    fn membaca_berkas_bukan_perubahan() {
+    fn reading_a_file_is_not_a_change() {
         // An editor merely opening the file must not make us offer a reload.
         let event = notify::Event {
             kind: notify::EventKind::Access(notify::event::AccessKind::Open(
@@ -444,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn rename_dengan_dua_ujung_jadi_satu_perubahan() {
+    fn a_rename_with_both_ends_becomes_one_change() {
         let event = notify::Event {
             kind: notify::EventKind::Modify(notify::event::ModifyKind::Name(
                 notify::event::RenameMode::Both,
@@ -459,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn penghapusan_dilaporkan_untuk_setiap_lintasan() {
+    fn a_deletion_is_reported_for_every_path() {
         let event = notify::Event {
             kind: notify::EventKind::Remove(notify::event::RemoveKind::File),
             paths: vec![PathBuf::from("/tmp/a"), PathBuf::from("/tmp/b")],
@@ -471,9 +486,9 @@ mod tests {
     }
 
     #[test]
-    fn menonton_yang_tidak_ada_ditolak_bukan_diam() {
+    fn watching_something_missing_is_refused_not_silent() {
         // A watch that never fires looks exactly like a watch that works.
-        let missing = std::env::temp_dir().join("silka-watch-tidak-ada-sama-sekali");
+        let missing = std::env::temp_dir().join("silka-watch-does-not-exist-at-all");
         let _ = std::fs::remove_file(&missing);
         assert!(matches!(
             watch(&missing, Recursion::Off),
@@ -482,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn rekursi_bawaan_mati() {
+    fn recursion_is_off_by_default() {
         // A recursive watch on a home directory is thousands of handles for a
         // window that cares about one file.
         assert_eq!(Recursion::default(), Recursion::Off);

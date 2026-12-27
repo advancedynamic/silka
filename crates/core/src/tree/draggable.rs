@@ -77,7 +77,7 @@ impl DragArea {
     /// The callback is **cloned out first**: it almost always writes a signal,
     /// and a signal write may rebuild the very tree this node is borrowed from
     /// — the same rule [`super::Interactive`] follows for `on_press`.
-    fn lapor(&self, update: crate::input::DragUpdate) {
+    fn report_back(&self, update: crate::input::DragUpdate) {
         if let Some(cb) = self.on_drag.clone() {
             cb.call(update);
         }
@@ -156,7 +156,7 @@ impl RenderNode for DragArea {
         match event {
             Event::Pointer(p) => {
                 if let Some(update) = self.gesture.pointer(ctx, p) {
-                    self.lapor(update);
+                    self.report_back(update);
                 }
             }
             // `Esc` is accepted whether or not the node has focus — a drag in
@@ -164,7 +164,7 @@ impl RenderNode for DragArea {
             Event::Key(k) if self.gesture.is_active() || ctx.is_focused() => {
                 if let Some(nudge) = self.gesture.key(ctx, k) {
                     for update in nudge {
-                        self.lapor(update);
+                        self.report_back(update);
                     }
                 }
             }

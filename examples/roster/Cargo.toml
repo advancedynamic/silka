@@ -8,9 +8,13 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+silka.workspace = true
 silka-core.workspace = true
 silka-paint.workspace = true
 silka-platform.workspace = true
 silka-text.workspace = true
 silka-theme.workspace = true
 silka-widgets.workspace = true
+
+[dev-dependencies]
+silka = { workspace = true, features = ["testing"] }

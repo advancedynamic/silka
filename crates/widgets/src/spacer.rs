@@ -146,17 +146,17 @@ mod tests {
             ])
             .cross(CrossAlign::Center),
         );
-        let baris = tree.children(tree.root())[0];
-        let anak = tree.children(baris).to_vec();
-        assert_eq!(anak.len(), 3);
-        let terakhir = tree.bounds(anak[2]);
+        let row_view = tree.children(tree.root())[0];
+        let child = tree.children(row_view).to_vec();
+        assert_eq!(child.len(), 3);
+        let last = tree.bounds(child[2]);
         assert!(
-            terakhir.max_x() >= BOX.width - 0.5,
+            last.max_x() >= BOX.width - 0.5,
             "the trailing child stopped at {} instead of the far edge",
-            terakhir.max_x()
+            last.max_x()
         );
         // …and the leading child did not move at all.
-        assert_eq!(tree.bounds(anak[0]).min_x(), 0.0);
+        assert_eq!(tree.bounds(child[0]).min_x(), 0.0);
     }
 
     #[test]
@@ -169,13 +169,13 @@ mod tests {
             ])
             .cross(CrossAlign::Center),
         );
-        let baris = tree.children(tree.root())[0];
-        let anak = tree.children(baris).to_vec();
-        let kiri = tree.size(anak[0]).width;
-        let kanan = tree.size(anak[2]).width;
+        let row_view = tree.children(tree.root())[0];
+        let child = tree.children(row_view).to_vec();
+        let left = tree.size(child[0]).width;
+        let right = tree.size(child[2]).width;
         assert!(
-            (kanan - kiri * 2.0).abs() < 1.0,
-            "1:2 weights gave {kiri} and {kanan}"
+            (right - left * 2.0).abs() < 1.0,
+            "1:2 weights gave {left} and {right}"
         );
     }
 
@@ -188,8 +188,8 @@ mod tests {
             for token in SpaceToken::ALL {
                 let expected = theme.space_of(token);
                 let tree = laid_out(row([View::from(spacer_of_in(&theme, token))]));
-                let baris = tree.children(tree.root())[0];
-                let gap = tree.children(baris)[0];
+                let row_view = tree.children(tree.root())[0];
+                let gap = tree.children(row_view)[0];
                 assert_eq!(tree.size(gap).width, expected, "{token:?}");
             }
         }

@@ -17,7 +17,7 @@
 //!     .on_change(move |v| volume.set(v));
 //!
 //! // Two thumbs: price ranges, working hours, table filters.
-//! range_slider_in(&t, 20.0, 80.0).range(0.0..=100.0).label("Harga");
+//! range_slider_in(&t, 20.0, 80.0).range(0.0..=100.0).label("Price");
 //! ```
 //!
 //! Unlike [`mod@crate::button`], a slider is **not** a composition over
@@ -287,14 +287,19 @@ pub struct SliderGeometry {
 impl SliderGeometry {
     /// Compute the geometry for a node size.
     pub fn new(size: Size, style: &SliderStyle) -> Self {
-        let jari = (style.thumb_size.max(0.0) + style.thumb_grow.max(0.0)) * 0.5;
+        let finger = (style.thumb_size.max(0.0) + style.thumb_grow.max(0.0)) * 0.5;
         let center_y = size.height * 0.5;
-        let tebal = style.track_height.clamp(0.0, size.height.max(0.0));
-        let track = Rect::new(0.0, center_y - tebal * 0.5, size.width.max(0.0), tebal);
+        let thickness = style.track_height.clamp(0.0, size.height.max(0.0));
+        let track = Rect::new(
+            0.0,
+            center_y - thickness * 0.5,
+            size.width.max(0.0),
+            thickness,
+        );
         // The thumb never leaves the node's box: its centre stops one radius
         // (press-time growth included) away from each edge.
-        let start_x = jari.min(size.width.max(0.0) * 0.5);
-        let end_x = (size.width.max(0.0) - jari).max(start_x);
+        let start_x = finger.min(size.width.max(0.0) * 0.5);
+        let end_x = (size.width.max(0.0) - finger).max(start_x);
         Self {
             track,
             start_x,
@@ -430,7 +435,7 @@ pub fn denormalize(t: f32, min: f32, max: f32) -> f32 {
 }
 
 /// Value text for screen readers: whole numbers still read as whole.
-fn teks_angka(v: f32) -> String {
+fn number_text(v: f32) -> String {
     if (v - v.round()).abs() < 1e-4 {
         format!("{}", v.round() as i64)
     } else {
@@ -526,12 +531,12 @@ pub struct Slider {
 impl Default for Slider {
     fn default() -> Self {
         let style = SliderStyle::from_theme(&Theme::default());
-        Self::baru(0.0, 1.0, [0.0, 1.0], 1, style, Spring::snappy())
+        Self::new(0.0, 1.0, [0.0, 1.0], 1, style, Spring::snappy())
     }
 }
 
 impl Slider {
-    fn baru(
+    fn new(
         min: f32,
         max: f32,
         values: [f32; MAX_THUMBS],
@@ -631,13 +636,13 @@ impl Slider {
     /// when dirty" (§3.5) can only be promised if one party knows whether
     /// anything is still moving.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let mut pindah = false;
+        let mut relocate = false;
         for s in self.pos.iter_mut().chain(self.lift.iter_mut()) {
-            let sebelum = s.position();
+            let before = s.position();
             tick.advance(s);
-            pindah |= s.position() != sebelum;
+            relocate |= s.position() != before;
         }
-        pindah
+        relocate
     }
 
     /// Swap the spring on every motion without disturbing what is in flight.
@@ -663,11 +668,11 @@ impl Slider {
         if self.thumbs > 1 {
             format!(
                 "{} – {}",
-                teks_angka(self.values[0]),
-                teks_angka(self.values[1])
+                number_text(self.values[0]),
+                number_text(self.values[1])
             )
         } else {
-            teks_angka(self.values[0])
+            number_text(self.values[0])
         }
     }
 
@@ -703,15 +708,15 @@ impl Slider {
         if self.thumbs > 1 && a > b {
             core::mem::swap(&mut a, &mut b);
         }
-        let mut berubah = false;
+        let mut changed = false;
         for (i, v) in [a, b].into_iter().enumerate() {
             if self.values[i] != v {
                 self.values[i] = v;
                 self.retarget(i, normalize(v, self.min, self.max));
-                berubah = true;
+                changed = true;
             }
         }
-        berubah
+        changed
     }
 
     /// Aim thumb `i`'s position spring at `t`.
@@ -735,7 +740,7 @@ impl Slider {
     /// a signal write may trigger anything — what must not happen is it
     /// running while this node is still borrowed `&mut` (the same pattern as
     /// [`silka_core::tree::Interactive`]).
-    fn beritahu(&self) {
+    fn notify(&self) {
         if let Some(cb) = self.on_change.clone() {
             let (a, b) = self.values();
             cb.call(a, b);
@@ -764,7 +769,7 @@ impl Slider {
         if self.disabled {
             return false;
         }
-        let berubah = match action {
+        let changed = match action {
             AccessAction::Increment => self.increment(1.0),
             AccessAction::Decrement => self.decrement(1.0),
             AccessAction::SetValue => match value.and_then(|v| v.trim().parse::<f32>().ok()) {
@@ -776,10 +781,10 @@ impl Slider {
             },
             _ => false,
         };
-        if berubah {
-            self.beritahu();
+        if changed {
+            self.notify();
         }
-        berubah
+        changed
     }
 
     /// The "lift" target of each thumb for the current state.
@@ -796,7 +801,7 @@ impl Slider {
         }
     }
 
-    fn perbarui_lift(&mut self) {
+    fn update_lift(&mut self) {
         for i in 0..MAX_THUMBS {
             let target = self.lift_target(i);
             self.lift[i].set_target(target);
@@ -816,7 +821,7 @@ impl Slider {
     }
 
     /// The thumb nearest point `x` (always 0 for a one-thumb slider).
-    fn thumb_terdekat(&self, g: &SliderGeometry, x: f32) -> usize {
+    fn nearest_thumb(&self, g: &SliderGeometry, x: f32) -> usize {
         if self.thumbs < 2 {
             return 0;
         }
@@ -831,13 +836,13 @@ impl Slider {
 
     /// The value requested by an x coordinate (grab offset already applied).
     /// Put thumb `i` at `v`, telling the application only when it really moved.
-    fn pindahkan(&mut self, i: usize, v: f32) {
+    fn move_to(&mut self, i: usize, v: f32) {
         if self.set_thumb(i, v) {
-            self.beritahu();
+            self.notify();
         }
     }
 
-    fn nilai_di(&self, g: &SliderGeometry, x: f32) -> f32 {
+    fn value_at(&self, g: &SliderGeometry, x: f32) -> f32 {
         let t = g.t_at(x - self.grab, self.direction);
         denormalize(t, self.min, self.max)
     }
@@ -849,22 +854,22 @@ impl RenderNode for Slider {
         // no access to `LayoutCtx` — and RTL mirroring is not a bolt-on (§9.8).
         self.direction = ctx.direction();
 
-        let lebar = if constraints.max_width.is_finite() {
+        let width = if constraints.max_width.is_finite() {
             constraints.max_width
         } else {
             self.style.preferred_width
         };
         // Hit target ≥ 44pt even when the track is as thin as 4pt (HIG).
-        let tinggi = self
+        let height = self
             .style
             .min_height
             .max(self.style.thumb_size + self.style.thumb_grow + self.style.focus_ring_width * 2.0);
-        constraints.constrain(Size::new(lebar, tinggi))
+        constraints.constrain(Size::new(width, height))
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let g = SliderGeometry::new(ctx.size(), &self.style);
-        let bulat = |rect: Rect| {
+        let round = |rect: Rect| {
             Corners::uniform(rect.size.min_side() * 0.5, self.style.corner_style)
                 .clamp_to(rect.size)
         };
@@ -874,7 +879,7 @@ impl RenderNode for Slider {
             ctx.quad(
                 Quad::new(g.track)
                     .background(self.style.track)
-                    .corners(bulat(g.track)),
+                    .corners(round(g.track)),
             );
         }
 
@@ -884,7 +889,7 @@ impl RenderNode for Slider {
             .position()
             .max(self.lift[1].position())
             .clamp(0.0, 1.0);
-        let isi = if self.disabled {
+        let content = if self.disabled {
             self.style.fill_disabled
         } else {
             self.style.fill.lerp(self.style.fill_hover, lift)
@@ -900,10 +905,14 @@ impl RenderNode for Slider {
                 g.thumb_x(self.pos[0].position(), self.direction),
             )
         };
-        let (kiri, kanan) = if a <= b { (a, b) } else { (b, a) };
-        let terisi = Rect::new(kiri, g.track.min_y(), kanan - kiri, g.track.size.height);
-        if !terisi.size.is_empty() {
-            ctx.quad(Quad::new(terisi).background(isi).corners(bulat(g.track)));
+        let (left, right) = if a <= b { (a, b) } else { (b, a) };
+        let filled = Rect::new(left, g.track.min_y(), right - left, g.track.size.height);
+        if !filled.size.is_empty() {
+            ctx.quad(
+                Quad::new(filled)
+                    .background(content)
+                    .corners(round(g.track)),
+            );
         }
 
         // 3. Thumbs, complete with a focus ring on whichever one is active.
@@ -912,13 +921,13 @@ impl RenderNode for Slider {
             if rect.size.is_empty() {
                 continue;
             }
-            let corners = bulat(rect);
+            let corners = round(rect);
             if self.focused && !self.disabled && self.active == i {
                 let ring = self.style.focus_ring_width;
                 if ring > 0.0 && self.style.focus_ring.a > 0.0 {
-                    let luar = rect.deflate(silka_paint::Insets::all(-ring));
+                    let outer = rect.deflate(silka_paint::Insets::all(-ring));
                     ctx.quad(
-                        Quad::new(luar)
+                        Quad::new(outer)
                             .corners(Corners::new(
                                 CornerRadii::all(corners.radii.max() + ring),
                                 self.style.corner_style,
@@ -1000,8 +1009,8 @@ impl RenderNode for Slider {
                 // the recogniser below, which reports where it is.
                 PointerPhase::Enter | PointerPhase::Move if !self.drag.is_active() => {
                     self.hovered = true;
-                    self.hover_thumb = self.thumb_terdekat(&g, ctx.local().x);
-                    self.perbarui_lift();
+                    self.hover_thumb = self.nearest_thumb(&g, ctx.local().x);
+                    self.update_lift();
                     ctx.request_paint();
                     if self.is_animating() {
                         ctx.request_animation();
@@ -1009,7 +1018,7 @@ impl RenderNode for Slider {
                 }
                 PointerPhase::Leave => {
                     self.hovered = false;
-                    self.perbarui_lift();
+                    self.update_lift();
                     ctx.request_paint();
                     if self.is_animating() {
                         ctx.request_animation();
@@ -1020,7 +1029,7 @@ impl RenderNode for Slider {
                         return;
                     };
                     if u.phase == DragPhase::Down {
-                        let i = self.thumb_terdekat(&g, u.local.x);
+                        let i = self.nearest_thumb(&g, u.local.x);
                         self.active = i;
                         self.hover_thumb = i;
                         self.hovered = true;
@@ -1038,7 +1047,7 @@ impl RenderNode for Slider {
                     }
                     if let Some(i) = self.dragging {
                         if u.phase != DragPhase::Cancel {
-                            self.pindahkan(i, self.nilai_di(&g, u.local.x));
+                            self.move_to(i, self.value_at(&g, u.local.x));
                         }
                         if u.phase.is_final() {
                             // Let go = the finger no longer holds it: the thumb
@@ -1049,20 +1058,20 @@ impl RenderNode for Slider {
                             self.grab = 0.0;
                         }
                     }
-                    self.perbarui_lift();
+                    self.update_lift();
                     ctx.request_paint();
                     // A finger sliding along a settled thumb must not keep the
                     // GPU awake for nothing; a press or a release retargets the
                     // lift and always does (§3.5).
-                    let batas = !matches!(u.phase, DragPhase::Start | DragPhase::Update);
-                    if batas || self.is_animating() {
+                    let limit = !matches!(u.phase, DragPhase::Start | DragPhase::Update);
+                    if limit || self.is_animating() {
                         ctx.request_animation();
                     }
                 }
             },
 
             Event::Key(k) if k.is_pressed() && k.modifiers.is_empty() => {
-                let langkah = match &k.code {
+                let step = match &k.code {
                     KeyCode::Named(NamedKey::ArrowUp) => Some(1.0),
                     KeyCode::Named(NamedKey::ArrowDown) => Some(-1.0),
                     // The horizontal arrows flip in a right-to-left
@@ -1078,22 +1087,22 @@ impl RenderNode for Slider {
                     KeyCode::Named(NamedKey::PageDown) => Some(-PAGE_STEPS),
                     _ => None,
                 };
-                let batas = match &k.code {
+                let limit = match &k.code {
                     KeyCode::Named(NamedKey::Home) => Some(self.min),
                     KeyCode::Named(NamedKey::End) => Some(self.max),
                     _ => None,
                 };
 
-                let berubah = if let Some(n) = langkah {
+                let changed = if let Some(n) = step {
                     self.increment(n)
-                } else if let Some(v) = batas {
+                } else if let Some(v) = limit {
                     let i = self.active.min(self.thumbs - 1);
                     self.set_thumb(i, v)
                 } else {
                     return;
                 };
-                if berubah {
-                    self.beritahu();
+                if changed {
+                    self.notify();
                 }
                 ctx.request_paint();
                 ctx.request_animation();
@@ -1105,7 +1114,7 @@ impl RenderNode for Slider {
                 if !self.focused {
                     self.dragging = None;
                     self.drag.reset();
-                    self.perbarui_lift();
+                    self.update_lift();
                 }
                 ctx.request_paint();
             }
@@ -1160,7 +1169,7 @@ pub struct SliderProps {
 
 impl SliderProps {
     fn node(&self) -> Slider {
-        let mut n = Slider::baru(
+        let mut n = Slider::new(
             self.min,
             self.max,
             self.values,
@@ -1221,7 +1230,7 @@ impl ViewNode for SliderProps {
             if self.disabled {
                 n.dragging = None;
                 n.hovered = false;
-                n.perbarui_lift();
+                n.update_lift();
             }
             dirty |= Dirty::PAINT;
         }
@@ -1497,16 +1506,16 @@ impl core::fmt::Debug for SliderBuilder {
 /// ```
 pub fn sliders(tree: &RenderTree) -> Vec<NodeId> {
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
-fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
     if tree.node_ref::<Slider>(id).is_some() {
         out.push(id);
     }
-    for anak in tree.children(id) {
-        kumpulkan(tree, *anak, out);
+    for child in tree.children(id) {
+        collect(tree, *child, out);
     }
 }
 
@@ -1540,13 +1549,13 @@ pub fn apply_access_action(tree: &mut RenderTree, request: &AccessActionRequest)
     let Some(s) = tree.node_mut_ref::<Slider>(request.target) else {
         return false;
     };
-    let berubah = s.apply_access_action(request.action, request.value.as_deref());
-    if berubah {
+    let changed = s.apply_access_action(request.action, request.value.as_deref());
+    if changed {
         // A new value = new pixels, not a new layout: a slider's size never
         // depends on its value.
         tree.mark_needs_paint(request.target);
     }
-    berubah
+    changed
 }
 
 #[cfg(test)]
@@ -1564,9 +1573,9 @@ mod tests {
     use std::rc::Rc;
     use std::time::Duration;
 
-    const RUANG: Size = Size::new(320.0, 60.0);
+    const SPACE: Size = Size::new(320.0, 60.0);
 
-    fn tema() -> Theme {
+    fn theme() -> Theme {
         Theme::cupertino(Appearance::Dark)
     }
 
@@ -1574,10 +1583,10 @@ mod tests {
     /// column. Tight constraints turn the node into a relayout boundary, and a
     /// boundary caches its painting — something that never happens to a slider
     /// in a real layout and would only blur what is being tested.
-    fn pohon(view: impl Into<View>) -> RenderTree {
+    fn sample_tree(view: impl Into<View>) -> RenderTree {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, view);
-        tree.layout(BoxConstraints::loose(RUANG));
+        tree.layout(BoxConstraints::loose(SPACE));
         tree
     }
 
@@ -1586,34 +1595,34 @@ mod tests {
         tree.node_ref::<Slider>(id).expect("node slider")
     }
 
-    fn geometri(tree: &RenderTree) -> SliderGeometry {
+    fn geometry(tree: &RenderTree) -> SliderGeometry {
         let id = sliders(tree)[0];
         SliderGeometry::new(tree.size(id), &tree.node_ref::<Slider>(id).unwrap().style)
     }
 
-    fn titik(tree: &RenderTree, x: f32) -> Point {
+    fn point(tree: &RenderTree, x: f32) -> Point {
         let id = sliders(tree)[0];
-        let asal = tree.global_offset(id);
-        Point::new(asal.x + x, asal.y + tree.size(id).height * 0.5)
+        let origin = tree.global_offset(id);
+        Point::new(origin.x + x, origin.y + tree.size(id).height * 0.5)
     }
 
-    /// One full drag: press at `dari`, move to `ke`, release.
-    fn seret(tree: &mut RenderTree, router: &mut InputRouter, dari: Point, ke: Point) {
-        for (fase, p, ms) in [
-            (PointerPhase::Move, dari, 0),
-            (PointerPhase::Down, dari, 8),
-            (PointerPhase::Move, ke, 24),
-            (PointerPhase::Up, ke, 40),
+    /// One full drag: press at `from`, move to `to`, release.
+    fn drag_by(tree: &mut RenderTree, router: &mut InputRouter, from: Point, to: Point) {
+        for (phase, p, ms) in [
+            (PointerPhase::Move, from, 0),
+            (PointerPhase::Down, from, 8),
+            (PointerPhase::Move, to, 24),
+            (PointerPhase::Up, to, 40),
         ] {
-            let mut e = PointerEvent::new(fase, p, Duration::from_millis(ms));
-            if matches!(fase, PointerPhase::Down | PointerPhase::Up) {
+            let mut e = PointerEvent::new(phase, p, Duration::from_millis(ms));
+            if matches!(phase, PointerPhase::Down | PointerPhase::Up) {
                 e = e.button(PointerButton::Primary);
             }
             router.dispatch(tree, &Event::Pointer(e));
         }
     }
 
-    fn tekan_tombol(tree: &mut RenderTree, router: &mut InputRouter, key: NamedKey) {
+    fn press_key(tree: &mut RenderTree, router: &mut InputRouter, key: NamedKey) {
         router.dispatch(
             tree,
             &Event::Key(KeyEvent::pressed(KeyCode::Named(key), Duration::ZERO)),
@@ -1623,7 +1632,7 @@ mod tests {
     // -- pure logic ----------------------------------------------------------
 
     #[test]
-    fn snap_membulatkan_ke_kelipatan_step_dan_menjepit_rentang() {
+    fn snap_rounds_to_a_step_multiple_and_clamps_to_the_range() {
         assert_eq!(snap(37.0, 0.0, 100.0, Some(5.0)), 35.0);
         assert_eq!(snap(38.0, 0.0, 100.0, Some(5.0)), 40.0);
         assert_eq!(snap(-10.0, 0.0, 100.0, Some(5.0)), 0.0);
@@ -1637,7 +1646,7 @@ mod tests {
     }
 
     #[test]
-    fn normalisasi_bolak_balik_konsisten() {
+    fn normalization_round_trips_consistently() {
         for v in [0.0f32, 25.0, 50.0, 99.9, 100.0] {
             let t = normalize(v, 0.0, 100.0);
             assert!((denormalize(t, 0.0, 100.0) - v).abs() < 1e-3, "{v}");
@@ -1647,25 +1656,31 @@ mod tests {
     }
 
     #[test]
-    fn geometri_menempatkan_thumb_di_dalam_kotak_node() {
-        let style = SliderStyle::from_theme(&tema());
-        let g = SliderGeometry::new(RUANG, &style);
-        let kiri = g.thumb_x(0.0, TextDirection::Ltr);
-        let kanan = g.thumb_x(1.0, TextDirection::Ltr);
-        let jari = (style.thumb_size + style.thumb_grow) * 0.5;
-        assert!(kiri - jari >= -1e-3, "thumb keluar kiri: {kiri}");
-        assert!(kanan + jari <= RUANG.width + 1e-3, "thumb keluar kanan");
+    fn geometry_places_the_thumb_inside_the_node_box() {
+        let style = SliderStyle::from_theme(&theme());
+        let g = SliderGeometry::new(SPACE, &style);
+        let left = g.thumb_x(0.0, TextDirection::Ltr);
+        let right = g.thumb_x(1.0, TextDirection::Ltr);
+        let finger = (style.thumb_size + style.thumb_grow) * 0.5;
+        assert!(
+            left - finger >= -1e-3,
+            "the thumb leaves on the left: {left}"
+        );
+        assert!(
+            right + finger <= SPACE.width + 1e-3,
+            "the thumb leaves on the right"
+        );
         // The track is always vertically centered.
-        assert!((g.track.center().y - RUANG.height * 0.5).abs() < 1e-3);
+        assert!((g.track.center().y - SPACE.height * 0.5).abs() < 1e-3);
         // Round trip position ↔ value.
         let x = g.thumb_x(0.4, TextDirection::Ltr);
         assert!((g.t_at(x, TextDirection::Ltr) - 0.4).abs() < 1e-3);
     }
 
     #[test]
-    fn geometri_membalik_arah_pada_rtl() {
-        let style = SliderStyle::from_theme(&tema());
-        let g = SliderGeometry::new(RUANG, &style);
+    fn geometry_flips_direction_in_rtl() {
+        let style = SliderStyle::from_theme(&theme());
+        let g = SliderGeometry::new(SPACE, &style);
         assert!(g.thumb_x(1.0, TextDirection::Rtl) < g.thumb_x(0.0, TextDirection::Rtl));
         let x = g.thumb_x(0.25, TextDirection::Rtl);
         assert!((g.t_at(x, TextDirection::Rtl) - 0.25).abs() < 1e-3);
@@ -1674,25 +1689,25 @@ mod tests {
     // -- Definition of Done --------------------------------------------------
 
     #[test]
-    fn hit_target_minimal_44pt_walau_tracknya_setipis_4pt() {
-        let t = tema();
+    fn hit_target_is_at_least_44pt_even_when_the_track_is_4pt_thin() {
+        let t = theme();
         let mut tree = RenderTree::new();
         reconcile(&mut tree, slider_in(&t, 0.5));
         // Loose constraints: the node picks its own height.
         tree.layout(BoxConstraints::loose(Size::new(320.0, 400.0)));
         let id = sliders(&tree)[0];
-        let ukuran = tree.size(id);
+        let size = tree.size(id);
         assert!(
-            ukuran.height >= MIN_HIT_TARGET,
-            "hit target cuma {ukuran:?} (HIG minta {MIN_HIT_TARGET}pt)"
+            size.height >= MIN_HIT_TARGET,
+            "the hit target is only {size:?} (HIG asks for {MIN_HIT_TARGET}pt)"
         );
         assert!(tree.node_ref::<Slider>(id).unwrap().style.track_height < 8.0);
     }
 
     #[test]
-    fn node_a11y_slider_membawa_nilai_dan_aksi() {
-        let t = tema();
-        let tree = pohon(slider_in(&t, 42.0).range(0.0..=100.0).label("Volume"));
+    fn slider_a11y_node_carries_value_and_actions() {
+        let t = theme();
+        let tree = sample_tree(slider_in(&t, 42.0).range(0.0..=100.0).label("Volume"));
         let a11y = tree.access_tree(None);
         let e = a11y
             .find_label("Volume")
@@ -1707,11 +1722,11 @@ mod tests {
     }
 
     #[test]
-    fn slider_dimatikan_dibacakan_dimmed_dan_tidak_bisa_difokuskan() {
-        let t = tema();
-        let tree = pohon(slider_in(&t, 0.5).label("Mati").disabled(true));
+    fn disabled_slider_is_announced_dimmed_and_cannot_be_focused() {
+        let t = theme();
+        let tree = sample_tree(slider_in(&t, 0.5).label("Off").disabled(true));
         let a11y = tree.access_tree(None);
-        let e = a11y.find_label("Mati").unwrap();
+        let e = a11y.find_label("Off").unwrap();
         assert!(e.node.disabled);
         assert!(e.node.actions.is_empty());
         let id = sliders(&tree)[0];
@@ -1725,15 +1740,15 @@ mod tests {
     }
 
     #[test]
-    fn warna_dan_bentuk_selalu_datang_dari_token_di_kedua_preset() {
+    fn colors_and_shape_always_come_from_tokens_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let mut tree = pohon(slider_in(&t, 0.5));
+                let mut tree = sample_tree(slider_in(&t, 0.5));
                 let mut scene = Scene::new(t.color.background);
                 tree.paint_into(&mut scene);
 
-                let kotak: Vec<_> = scene
+                let bounds: Vec<_> = scene
                     .commands()
                     .iter()
                     .filter_map(|c| match c {
@@ -1741,31 +1756,31 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                assert_eq!(kotak.len(), 3, "track + isian + thumb ({preset:?})");
-                assert_eq!(kotak[0].background, t.color.surface_sunken);
-                assert_eq!(kotak[1].background, t.color.accent);
-                assert_eq!(kotak[2].background, t.color.surface_elevated);
-                assert_eq!(kotak[2].border_color, t.color.separator);
+                assert_eq!(bounds.len(), 3, "track + fill + thumb ({preset:?})");
+                assert_eq!(bounds[0].background, t.color.surface_sunken);
+                assert_eq!(bounds[1].background, t.color.accent);
+                assert_eq!(bounds[2].background, t.color.surface_elevated);
+                assert_eq!(bounds[2].border_color, t.color.separator);
                 // Corner geometry is a parameter, not a constant (§2.7).
-                for q in &kotak {
+                for q in &bounds {
                     assert_eq!(q.corners.style, t.radius.style);
                 }
                 // The thumb always carries the HIG-style paired shadow.
-                let bayangan = scene
+                let shadow = scene
                     .commands()
                     .iter()
                     .filter(|c| matches!(c, Command::Shadow(_)))
                     .count();
-                assert_eq!(bayangan, 2, "ambient + key");
+                assert_eq!(shadow, 2, "ambient + key");
             }
         }
     }
 
     #[test]
-    fn nilai_menentukan_lebar_isian() {
-        let t = tema();
-        let lebar = |v: f32| {
-            let mut tree = pohon(slider_in(&t, v).range(0.0..=100.0));
+    fn value_determines_the_fill_width() {
+        let t = theme();
+        let width = |v: f32| {
+            let mut tree = sample_tree(slider_in(&t, v).range(0.0..=100.0));
             let mut scene = Scene::new(t.color.background);
             tree.paint_into(&mut scene);
             scene
@@ -1778,67 +1793,67 @@ mod tests {
                 .next()
                 .unwrap_or(0.0)
         };
-        let (a, b, c) = (lebar(0.0), lebar(50.0), lebar(100.0));
+        let (a, b, c) = (width(0.0), width(50.0), width(100.0));
         assert!(a < b && b < c, "{a} {b} {c}");
-        assert!(c > RUANG.width * 0.8, "isian penuh nyaris selebar track");
+        assert!(
+            c > SPACE.width * 0.8,
+            "a full fill is nearly as wide as the track"
+        );
     }
 
     // -- interaction ---------------------------------------------------------
 
     #[test]
-    fn klik_di_track_memindahkan_thumb_ke_titik_itu_dan_memanggil_on_change() {
-        let t = tema();
-        let catat = Rc::new(RefCell::new(Vec::<f32>::new()));
-        let tulis = catat.clone();
-        let mut tree = pohon(
+    fn clicking_the_track_moves_the_thumb_there_and_calls_on_change() {
+        let t = theme();
+        let note_down = Rc::new(RefCell::new(Vec::<f32>::new()));
+        let write = note_down.clone();
+        let mut tree = sample_tree(
             slider_in(&t, 0.0)
                 .range(0.0..=100.0)
-                .on_change(move |v| tulis.borrow_mut().push(v)),
+                .on_change(move |v| write.borrow_mut().push(v)),
         );
         let mut router = InputRouter::new();
 
-        let g = geometri(&tree);
-        let tengah = titik(&tree, g.thumb_x(0.5, TextDirection::Ltr));
-        seret(&mut tree, &mut router, tengah, tengah);
+        let g = geometry(&tree);
+        let center = point(&tree, g.thumb_x(0.5, TextDirection::Ltr));
+        drag_by(&mut tree, &mut router, center, center);
 
         let v = node(&tree).value();
-        assert!((v - 50.0).abs() < 2.0, "klik di tengah → {v}");
-        assert!(
-            !catat.borrow().is_empty(),
-            "on_change tidak pernah dipanggil"
-        );
+        assert!((v - 50.0).abs() < 2.0, "click in the middle → {v}");
+        assert!(!note_down.borrow().is_empty(), "on_change was never called");
     }
 
     #[test]
-    fn drag_mengikuti_jari_dan_berhenti_di_tepi() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 50.0).range(0.0..=100.0));
+    fn drag_follows_the_finger_and_stops_at_the_edge() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 50.0).range(0.0..=100.0));
         let mut router = InputRouter::new();
-        let g = geometri(&tree);
+        let g = geometry(&tree);
 
-        let dari = titik(&tree, g.thumb_x(0.5, TextDirection::Ltr));
-        let ke = titik(&tree, g.thumb_x(0.9, TextDirection::Ltr));
-        seret(&mut tree, &mut router, dari, ke);
+        let from = point(&tree, g.thumb_x(0.5, TextDirection::Ltr));
+        let to = point(&tree, g.thumb_x(0.9, TextDirection::Ltr));
+        drag_by(&mut tree, &mut router, from, to);
         let v = node(&tree).value();
-        assert!((v - 90.0).abs() < 2.0, "drag ke 90% → {v}");
+        assert!((v - 90.0).abs() < 2.0, "drag to 90% → {v}");
 
         // Far outside the node box: the value stops at the bound, it does not blow up.
-        let jauh = Point::new(titik(&tree, 0.0).x - 500.0, titik(&tree, 0.0).y);
-        seret(&mut tree, &mut router, ke, jauh);
+        let far = Point::new(point(&tree, 0.0).x - 500.0, point(&tree, 0.0).y);
+        drag_by(&mut tree, &mut router, to, far);
         assert_eq!(node(&tree).value(), 0.0);
         assert!(!node(&tree).is_dragging());
     }
 
     #[test]
-    fn menggenggam_thumb_tidak_membuat_nilainya_melompat() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 50.0).range(0.0..=100.0));
+    fn gripping_the_thumb_does_not_make_the_value_jump() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 50.0).range(0.0..=100.0));
         let mut router = InputRouter::new();
-        let g = geometri(&tree);
+        let g = geometry(&tree);
 
         // Press slightly off the thumb's edge — not at its centre.
         let x = g.thumb_x(0.5, TextDirection::Ltr) + 6.0;
-        let p = titik(&tree, x);
+        let p = point(&tree, x);
         router.dispatch(
             &mut tree,
             &Event::Pointer(
@@ -1846,69 +1861,69 @@ mod tests {
                     .button(PointerButton::Primary),
             ),
         );
-        assert_eq!(node(&tree).value(), 50.0, "genggaman tidak boleh melompat");
+        assert_eq!(node(&tree).value(), 50.0, "the grip must not jump");
     }
 
     #[test]
-    fn keyboard_menggeser_nilai_dan_menghormati_step() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 50.0).range(0.0..=100.0).step(5.0));
+    fn keyboard_shifts_the_value_and_respects_the_step() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 50.0).range(0.0..=100.0).step(5.0));
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
 
-        tekan_tombol(&mut tree, &mut router, NamedKey::ArrowRight);
+        press_key(&mut tree, &mut router, NamedKey::ArrowRight);
         assert_eq!(node(&tree).value(), 55.0);
-        tekan_tombol(&mut tree, &mut router, NamedKey::ArrowLeft);
-        tekan_tombol(&mut tree, &mut router, NamedKey::ArrowDown);
+        press_key(&mut tree, &mut router, NamedKey::ArrowLeft);
+        press_key(&mut tree, &mut router, NamedKey::ArrowDown);
         assert_eq!(node(&tree).value(), 45.0);
-        tekan_tombol(&mut tree, &mut router, NamedKey::PageUp);
+        press_key(&mut tree, &mut router, NamedKey::PageUp);
         assert_eq!(node(&tree).value(), 95.0);
-        tekan_tombol(&mut tree, &mut router, NamedKey::Home);
+        press_key(&mut tree, &mut router, NamedKey::Home);
         assert_eq!(node(&tree).value(), 0.0);
-        tekan_tombol(&mut tree, &mut router, NamedKey::End);
+        press_key(&mut tree, &mut router, NamedKey::End);
         assert_eq!(node(&tree).value(), 100.0);
         // Already at the bound: it does not go past.
-        tekan_tombol(&mut tree, &mut router, NamedKey::ArrowUp);
+        press_key(&mut tree, &mut router, NamedKey::ArrowUp);
         assert_eq!(node(&tree).value(), 100.0);
     }
 
     #[test]
-    fn keyboard_kontinu_melangkah_satu_persen_rentang() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 0.0).range(0.0..=200.0));
+    fn continuous_keyboard_steps_one_percent_of_the_range() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 0.0).range(0.0..=200.0));
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
-        tekan_tombol(&mut tree, &mut router, NamedKey::ArrowRight);
+        press_key(&mut tree, &mut router, NamedKey::ArrowRight);
         assert!((node(&tree).value() - 2.0).abs() < 1e-3);
     }
 
     #[test]
-    fn panah_mendatar_terbalik_pada_arah_kanan_ke_kiri() {
-        let t = tema();
+    fn horizontal_arrows_are_reversed_in_right_to_left() {
+        let t = theme();
         let mut tree = RenderTree::new();
         tree.set_direction(TextDirection::Rtl);
         reconcile(&mut tree, slider_in(&t, 50.0).range(0.0..=100.0).step(10.0));
-        tree.layout(BoxConstraints::loose(RUANG));
+        tree.layout(BoxConstraints::loose(SPACE));
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
 
         // In RTL, "right" visually means a smaller value.
-        tekan_tombol(&mut tree, &mut router, NamedKey::ArrowRight);
+        press_key(&mut tree, &mut router, NamedKey::ArrowRight);
         assert_eq!(node(&tree).value(), 40.0);
-        tekan_tombol(&mut tree, &mut router, NamedKey::ArrowLeft);
+        press_key(&mut tree, &mut router, NamedKey::ArrowLeft);
         assert_eq!(node(&tree).value(), 50.0);
         // Up/down never flip.
-        tekan_tombol(&mut tree, &mut router, NamedKey::ArrowUp);
+        press_key(&mut tree, &mut router, NamedKey::ArrowUp);
         assert_eq!(node(&tree).value(), 60.0);
     }
 
     #[test]
-    fn modifier_dibiarkan_lewat_agar_pintasan_aplikasi_tidak_ditelan() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 50.0).range(0.0..=100.0).step(5.0));
+    fn modifiers_pass_through_so_app_shortcuts_are_not_swallowed() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 50.0).range(0.0..=100.0).step(5.0));
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
@@ -1923,24 +1938,24 @@ mod tests {
     }
 
     #[test]
-    fn slider_mati_tidak_bergerak_oleh_apa_pun() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 50.0).range(0.0..=100.0).disabled(true));
+    fn disabled_slider_is_moved_by_nothing() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 50.0).range(0.0..=100.0).disabled(true));
         let mut router = InputRouter::new();
-        let g = geometri(&tree);
-        let p = titik(&tree, g.thumb_x(0.9, TextDirection::Ltr));
-        seret(&mut tree, &mut router, p, p);
+        let g = geometry(&tree);
+        let p = point(&tree, g.thumb_x(0.9, TextDirection::Ltr));
+        drag_by(&mut tree, &mut router, p, p);
         assert_eq!(node(&tree).value(), 50.0);
     }
 
     #[test]
-    fn fokus_menggambar_cincin_di_thumb_aktif() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 0.5).label("Fokus"));
+    fn focus_draws_a_ring_on_the_active_thumb() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 0.5).label("Focus"));
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
 
-        let cincin = |tree: &mut RenderTree| {
+        let ring = |tree: &mut RenderTree| {
             let mut scene = Scene::new(t.color.background);
             tree.paint_into(&mut scene);
             scene
@@ -1949,73 +1964,73 @@ mod tests {
                 .filter(|c| matches!(c, Command::Quad(q) if q.border_color == t.color.focus_ring))
                 .count()
         };
-        assert_eq!(cincin(&mut tree), 0);
+        assert_eq!(ring(&mut tree), 0);
         router.focus_node(&mut tree, Some(id));
         assert!(node(&tree).is_focused());
-        assert_eq!(cincin(&mut tree), 1, "cincin fokus tidak digambar");
+        assert_eq!(ring(&mut tree), 1, "the focus ring is not drawn");
         router.focus_node(&mut tree, None);
-        assert_eq!(cincin(&mut tree), 0);
+        assert_eq!(ring(&mut tree), 0);
     }
 
     // -- range ---------------------------------------------------------------
 
     #[test]
-    fn range_dua_thumb_tidak_pernah_saling_melewati() {
-        let t = tema();
-        let catat = Rc::new(RefCell::new((0.0f32, 0.0f32)));
-        let tulis = catat.clone();
-        let mut tree = pohon(
+    fn two_range_thumbs_never_cross() {
+        let t = theme();
+        let note_down = Rc::new(RefCell::new((0.0f32, 0.0f32)));
+        let write = note_down.clone();
+        let mut tree = sample_tree(
             range_slider_in(&t, 20.0, 80.0)
                 .range(0.0..=100.0)
-                .on_range_change(move |a, b| *tulis.borrow_mut() = (a, b)),
+                .on_range_change(move |a, b| *write.borrow_mut() = (a, b)),
         );
         let mut router = InputRouter::new();
-        let g = geometri(&tree);
+        let g = geometry(&tree);
 
         // Drag the lower thumb far past the upper one.
-        let dari = titik(&tree, g.thumb_x(0.2, TextDirection::Ltr));
-        let ke = titik(&tree, g.thumb_x(0.95, TextDirection::Ltr));
-        seret(&mut tree, &mut router, dari, ke);
+        let from = point(&tree, g.thumb_x(0.2, TextDirection::Ltr));
+        let to = point(&tree, g.thumb_x(0.95, TextDirection::Ltr));
+        drag_by(&mut tree, &mut router, from, to);
         let (a, b) = node(&tree).values();
-        assert!(a <= b, "thumb bertukar tempat: {a} > {b}");
-        assert_eq!(b, 80.0, "thumb atas tidak boleh ikut terdorong");
-        assert_eq!(*catat.borrow(), (a, b));
+        assert!(a <= b, "the thumbs swapped places: {a} > {b}");
+        assert_eq!(b, 80.0, "the upper thumb must not be pushed along");
+        assert_eq!(*note_down.borrow(), (a, b));
     }
 
     #[test]
-    fn range_memilih_thumb_terdekat_dari_titik_tekan() {
-        let t = tema();
-        let mut tree = pohon(range_slider_in(&t, 20.0, 80.0).range(0.0..=100.0));
+    fn range_picks_the_thumb_nearest_to_the_press_point() {
+        let t = theme();
+        let mut tree = sample_tree(range_slider_in(&t, 20.0, 80.0).range(0.0..=100.0));
         let mut router = InputRouter::new();
-        let g = geometri(&tree);
+        let g = geometry(&tree);
 
-        let dekat_atas = titik(&tree, g.thumb_x(0.75, TextDirection::Ltr));
-        seret(&mut tree, &mut router, dekat_atas, dekat_atas);
+        let near_top = point(&tree, g.thumb_x(0.75, TextDirection::Ltr));
+        drag_by(&mut tree, &mut router, near_top, near_top);
         let (a, b) = node(&tree).values();
-        assert_eq!(a, 20.0, "thumb bawah tidak boleh ikut pindah");
-        assert!((b - 75.0).abs() < 2.0, "thumb atas → {b}");
+        assert_eq!(a, 20.0, "the lower thumb must not move along");
+        assert!((b - 75.0).abs() < 2.0, "upper thumb → {b}");
         assert_eq!(node(&tree).active_thumb(), 1);
     }
 
     #[test]
-    fn nilai_range_dibacakan_sebagai_dua_angka() {
-        let t = tema();
-        let tree = pohon(
+    fn range_value_is_announced_as_two_numbers() {
+        let t = theme();
+        let tree = sample_tree(
             range_slider_in(&t, 20.0, 80.0)
                 .range(0.0..=100.0)
-                .label("Harga"),
+                .label("Price"),
         );
         let a11y = tree.access_tree(None);
-        let e = a11y.find_label("Harga").unwrap();
+        let e = a11y.find_label("Price").unwrap();
         assert_eq!(e.node.value.as_deref(), Some("20 – 80"));
     }
 
     // -- animation -----------------------------------------------------------
 
     #[test]
-    fn spring_bergerak_saat_dipompa_lalu_berhenti_sendiri() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 0.0).range(0.0..=100.0).step(10.0));
+    fn spring_moves_when_pumped_then_stops_by_itself() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 0.0).range(0.0..=100.0).step(10.0));
         let tick = |ms: u64| Tick::manual(Duration::from_millis(ms), Motion::Full);
 
         // First frame: the pump is wired up, nothing is moving yet.
@@ -2024,13 +2039,13 @@ mod tests {
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
-        tekan_tombol(&mut tree, &mut router, NamedKey::End);
+        press_key(&mut tree, &mut router, NamedKey::End);
 
         // The value is right immediately, but the thumb is still on its way.
         assert_eq!(node(&tree).value(), 100.0);
         assert!(
             node(&tree).positions()[0] < 1.0,
-            "thumb melompat, bukan spring"
+            "the thumb jumped instead of springing"
         );
         assert!(is_animating(&tree));
 
@@ -2040,24 +2055,27 @@ mod tests {
             assert!(dirty.contains(Dirty::ANIMATION) || !is_animating(&tree));
             frame += 1;
         }
-        assert!(frame > 1, "gerakan selesai dalam satu frame — itu lompatan");
-        assert!(frame < 600, "spring tidak pernah settle");
+        assert!(
+            frame > 1,
+            "the motion finished in one frame — that is a jump"
+        );
+        assert!(frame < 600, "the spring never settles");
         assert_eq!(node(&tree).positions()[0], 1.0);
         // Settled: no next frame is requested (§3.5).
         assert_eq!(advance(&mut tree, &tick(8)), Dirty::NONE);
     }
 
     #[test]
-    fn nilai_tidak_pernah_menunggu_animasi() {
+    fn value_never_waits_for_the_animation() {
         // What the screen reader announces and what is sent to the
         // application is the value, not the thumb position: neither may lag a
         // frame behind just because a spring is still running.
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 0.0).range(0.0..=100.0));
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 0.0).range(0.0..=100.0));
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
-        tekan_tombol(&mut tree, &mut router, NamedKey::End);
+        press_key(&mut tree, &mut router, NamedKey::End);
 
         assert_eq!(node(&tree).value(), 100.0);
         let a11y = tree.access_tree(None);
@@ -2075,17 +2093,17 @@ mod tests {
     }
 
     #[test]
-    fn reduced_motion_membuang_pembesaran_thumb_tapi_tetap_menggerakkan_nilai() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 0.0).range(0.0..=100.0));
-        let tick_penuh = Tick::manual(Duration::from_millis(16), Motion::Full);
-        advance(&mut tree, &tick_penuh);
+    fn reduced_motion_drops_the_thumb_growth_but_still_moves_the_value() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 0.0).range(0.0..=100.0));
+        let full_tick = Tick::manual(Duration::from_millis(16), Motion::Full);
+        advance(&mut tree, &full_tick);
 
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
-        let g = geometri(&tree);
-        let p = titik(&tree, g.thumb_x(0.5, TextDirection::Ltr));
+        let g = geometry(&tree);
+        let p = point(&tree, g.thumb_x(0.5, TextDirection::Ltr));
         router.dispatch(
             &mut tree,
             &Event::Pointer(
@@ -2095,61 +2113,64 @@ mod tests {
         );
 
         // Reduced-motion: the decorative "lift" vanishes at once…
-        let tick_kurang = Tick::manual(Duration::from_millis(16), Motion::Reduced);
-        advance(&mut tree, &tick_kurang);
+        let reduced_tick = Tick::manual(Duration::from_millis(16), Motion::Reduced);
+        advance(&mut tree, &reduced_tick);
         let n = node(&tree);
-        assert!(!n.lift[0].is_animating(), "gerakan dekoratif harus mati");
-        assert_eq!(n.lift[0].position(), 1.0, "keadaan tetap terbaca");
+        assert!(!n.lift[0].is_animating(), "decorative motion must be off");
+        assert_eq!(n.lift[0].position(), 1.0, "the state is still readable");
 
         // …but motion that explains the value keeps running (without bounce).
-        let mut tree = pohon(slider_in(&t, 0.0).range(0.0..=100.0));
-        advance(&mut tree, &tick_penuh);
+        let mut tree = sample_tree(slider_in(&t, 0.0).range(0.0..=100.0));
+        advance(&mut tree, &full_tick);
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
-        tekan_tombol(&mut tree, &mut router, NamedKey::End);
-        advance(&mut tree, &tick_kurang);
-        let posisi = node(&tree).positions()[0];
-        assert!(posisi > 0.0 && posisi < 1.0, "nilai ikut hilang: {posisi}");
+        press_key(&mut tree, &mut router, NamedKey::End);
+        advance(&mut tree, &reduced_tick);
+        let position = node(&tree).positions()[0];
+        assert!(
+            position > 0.0 && position < 1.0,
+            "the value was lost too: {position}"
+        );
     }
 
     #[test]
-    fn spring_bisa_di_retarget_di_tengah_gerakan() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 0.0).range(0.0..=100.0));
+    fn spring_can_be_retargeted_mid_motion() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 0.0).range(0.0..=100.0));
         let tick = Tick::manual(Duration::from_millis(16), Motion::Full);
         advance(&mut tree, &tick);
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
 
-        tekan_tombol(&mut tree, &mut router, NamedKey::End);
+        press_key(&mut tree, &mut router, NamedKey::End);
         advance(&mut tree, &tick);
         advance(&mut tree, &tick);
-        let tengah = node(&tree).positions()[0];
-        assert!(tengah > 0.0 && tengah < 1.0);
+        let center = node(&tree).positions()[0];
+        assert!(center > 0.0 && center < 1.0);
 
         // Reversing direction mid-flight: no jump back to zero.
-        tekan_tombol(&mut tree, &mut router, NamedKey::Home);
+        press_key(&mut tree, &mut router, NamedKey::Home);
         assert_eq!(node(&tree).value(), 0.0);
-        let sesudah = node(&tree).positions()[0];
+        let after = node(&tree).positions()[0];
         assert!(
-            (sesudah - tengah).abs() < 1e-6,
-            "retarget membuang posisi: {tengah} → {sesudah}"
+            (after - center).abs() < 1e-6,
+            "the retarget dropped the position: {center} → {after}"
         );
         assert!(is_animating(&tree));
     }
 
     #[test]
-    fn settle_menyelesaikan_semuanya_seketika() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 0.0).range(0.0..=100.0));
+    fn settle_finishes_everything_immediately() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 0.0).range(0.0..=100.0));
         let tick = Tick::manual(Duration::from_millis(16), Motion::Full);
         advance(&mut tree, &tick);
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
-        tekan_tombol(&mut tree, &mut router, NamedKey::End);
+        press_key(&mut tree, &mut router, NamedKey::End);
         assert!(is_animating(&tree));
         settle(&mut tree);
         assert!(!is_animating(&tree));
@@ -2159,18 +2180,18 @@ mod tests {
     // -- props ---------------------------------------------------------------
 
     #[test]
-    fn nilai_dari_aplikasi_menang_kecuali_saat_jari_menempel() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 10.0).range(0.0..=100.0));
+    fn app_value_wins_except_while_a_finger_is_down() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 10.0).range(0.0..=100.0));
         // Rebuild with a new value: the node follows.
         reconcile(&mut tree, slider_in(&t, 70.0).range(0.0..=100.0));
-        tree.layout(BoxConstraints::loose(RUANG));
+        tree.layout(BoxConstraints::loose(SPACE));
         assert_eq!(node(&tree).value(), 70.0);
 
         // While the finger is down, stale props must not pull the thumb back.
         let mut router = InputRouter::new();
-        let g = geometri(&tree);
-        let p = titik(&tree, g.thumb_x(0.3, TextDirection::Ltr));
+        let g = geometry(&tree);
+        let p = point(&tree, g.thumb_x(0.3, TextDirection::Ltr));
         router.dispatch(
             &mut tree,
             &Event::Pointer(
@@ -2178,16 +2199,16 @@ mod tests {
                     .button(PointerButton::Primary),
             ),
         );
-        let sedang = node(&tree).value();
+        let settled = node(&tree).value();
         reconcile(&mut tree, slider_in(&t, 70.0).range(0.0..=100.0));
-        tree.layout(BoxConstraints::loose(RUANG));
-        assert_eq!(node(&tree).value(), sedang);
+        tree.layout(BoxConstraints::loose(SPACE));
+        assert_eq!(node(&tree).value(), settled);
     }
 
     #[test]
-    fn rebuild_tidak_menghapus_keadaan_interaksi() {
-        let t = tema();
-        let mut tree = pohon(slider_in(&t, 50.0).range(0.0..=100.0));
+    fn rebuild_does_not_erase_interaction_state() {
+        let t = theme();
+        let mut tree = sample_tree(slider_in(&t, 50.0).range(0.0..=100.0));
         let mut router = InputRouter::new();
         let id = sliders(&tree)[0];
         router.focus_node(&mut tree, Some(id));
@@ -2195,26 +2216,29 @@ mod tests {
 
         reconcile(
             &mut tree,
-            slider_in(&t, 50.0).range(0.0..=100.0).label("Baru"),
+            slider_in(&t, 50.0).range(0.0..=100.0).label("New"),
         );
-        tree.layout(BoxConstraints::loose(RUANG));
-        assert!(node(&tree).is_focused(), "fokus hilang saat rebuild");
-        assert_eq!(sliders(&tree)[0], id, "node diganti, bukan diperbarui");
+        tree.layout(BoxConstraints::loose(SPACE));
+        assert!(
+            node(&tree).is_focused(),
+            "focus was lost during the rebuild"
+        );
+        assert_eq!(sliders(&tree)[0], id, "the node was replaced, not updated");
     }
 
     #[test]
-    fn permintaan_teknologi_bantu_menggerakkan_nilai() {
-        let t = tema();
-        let catat = Rc::new(RefCell::new(Vec::<f32>::new()));
-        let tulis = catat.clone();
-        let mut tree = pohon(
+    fn assistive_technology_request_moves_the_value() {
+        let t = theme();
+        let note_down = Rc::new(RefCell::new(Vec::<f32>::new()));
+        let write = note_down.clone();
+        let mut tree = sample_tree(
             slider_in(&t, 50.0)
                 .range(0.0..=100.0)
                 .step(5.0)
-                .on_change(move |v| tulis.borrow_mut().push(v)),
+                .on_change(move |v| write.borrow_mut().push(v)),
         );
         let id = sliders(&tree)[0];
-        let minta = |action, value: Option<&str>| AccessActionRequest {
+        let ask = |action, value: Option<&str>| AccessActionRequest {
             target: id,
             action,
             value: value.map(str::to_string),
@@ -2222,23 +2246,27 @@ mod tests {
 
         assert!(apply_access_action(
             &mut tree,
-            &minta(AccessAction::Increment, None)
+            &ask(AccessAction::Increment, None)
         ));
         assert_eq!(node(&tree).value(), 55.0);
         assert!(apply_access_action(
             &mut tree,
-            &minta(AccessAction::Decrement, None)
+            &ask(AccessAction::Decrement, None)
         ));
         assert_eq!(node(&tree).value(), 50.0);
         assert!(apply_access_action(
             &mut tree,
-            &minta(AccessAction::SetValue, Some("77"))
+            &ask(AccessAction::SetValue, Some("77"))
         ));
-        assert_eq!(node(&tree).value(), 75.0, "nilai dikte ikut snap ke step");
+        assert_eq!(
+            node(&tree).value(),
+            75.0,
+            "a dictated value also snaps to the step"
+        );
         assert!(!apply_access_action(
             &mut tree,
-            &minta(AccessAction::SetValue, Some("bukan angka"))
+            &ask(AccessAction::SetValue, Some("not a number"))
         ));
-        assert_eq!(catat.borrow().len(), 3);
+        assert_eq!(note_down.borrow().len(), 3);
     }
 }

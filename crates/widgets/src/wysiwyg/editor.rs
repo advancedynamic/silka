@@ -47,7 +47,7 @@ pub struct RichPreedit {
 #[derive(Debug, Clone)]
 pub struct RichEdit {
     doc: Document,
-    sel: DocSelection,
+    cell: DocSelection,
     history: History,
     pending: Option<InlineStyle>,
     preedit: Option<RichPreedit>,
@@ -63,7 +63,7 @@ impl RichEdit {
     /// An editor over `doc`, caret at the start.
     pub fn new(doc: Document) -> Self {
         Self {
-            sel: DocSelection::caret(DocPos::START),
+            cell: DocSelection::caret(DocPos::START),
             doc,
             history: History::new(),
             pending: None,
@@ -78,7 +78,7 @@ impl RichEdit {
 
     /// The current selection.
     pub fn selection(&self) -> DocSelection {
-        self.sel
+        self.cell
     }
 
     /// True when there is something to undo.
@@ -117,7 +117,7 @@ impl RichEdit {
     /// Replace the whole document (the application handed down a new value).
     pub fn set_document(&mut self, doc: Document) {
         self.doc = doc;
-        self.sel = self.doc.clamp_selection(self.sel);
+        self.cell = self.doc.clamp_selection(self.cell);
         self.pending = None;
         self.preedit = None;
         self.history.clear();
@@ -128,21 +128,21 @@ impl RichEdit {
     /// Move the selection, or extend it from its anchor.
     pub fn place_caret(&mut self, pos: DocPos, extend: bool) -> bool {
         let pos = self.doc.clamp(pos);
-        let baru = if extend {
-            DocSelection::new(self.sel.anchor, pos)
+        let new = if extend {
+            DocSelection::new(self.cell.anchor, pos)
         } else {
             DocSelection::caret(pos)
         };
-        self.set_selection(baru)
+        self.set_selection(new)
     }
 
     /// Set the selection outright.
-    pub fn set_selection(&mut self, sel: DocSelection) -> bool {
-        let sel = self.doc.clamp_selection(sel);
-        if sel == self.sel {
+    pub fn set_selection(&mut self, cell: DocSelection) -> bool {
+        let cell = self.doc.clamp_selection(cell);
+        if cell == self.cell {
             return false;
         }
-        self.sel = sel;
+        self.cell = cell;
         // A moved caret ends the typing run and disarms the toolbar: bold armed
         // in one paragraph must not fire in another.
         self.pending = None;
@@ -173,56 +173,56 @@ impl RichEdit {
     /// One grapheme cluster left — into the previous block when there is
     /// nothing left in this one.
     pub fn move_prev(&mut self, extend: bool) -> bool {
-        let dari = if extend || self.sel.is_collapsed() {
-            self.sel.focus
+        let from = if extend || self.cell.is_collapsed() {
+            self.cell.focus
         } else {
-            self.sel.range().start
+            self.cell.range().start
         };
-        let tujuan = if !extend && !self.sel.is_collapsed() {
-            dari
+        let destination = if !extend && !self.cell.is_collapsed() {
+            from
         } else {
-            self.doc.prev_position(dari)
+            self.doc.prev_position(from)
         };
-        self.place_caret(tujuan, extend)
+        self.place_caret(destination, extend)
     }
 
     /// One grapheme cluster right.
     pub fn move_next(&mut self, extend: bool) -> bool {
-        let dari = if extend || self.sel.is_collapsed() {
-            self.sel.focus
+        let from = if extend || self.cell.is_collapsed() {
+            self.cell.focus
         } else {
-            self.sel.range().end
+            self.cell.range().end
         };
-        let tujuan = if !extend && !self.sel.is_collapsed() {
-            dari
+        let destination = if !extend && !self.cell.is_collapsed() {
+            from
         } else {
-            self.doc.next_position(dari)
+            self.doc.next_position(from)
         };
-        self.place_caret(tujuan, extend)
+        self.place_caret(destination, extend)
     }
 
     /// One word left (⌥←).
     pub fn move_prev_word(&mut self, extend: bool) -> bool {
-        let f = self.sel.focus;
-        let teks = self.doc.block(f.block).text();
-        let tujuan = if f.offset == 0 {
+        let f = self.cell.focus;
+        let text = self.doc.block(f.block).text();
+        let destination = if f.offset == 0 {
             self.doc.prev_position(f)
         } else {
-            DocPos::new(f.block, prev_word(&teks, f.offset))
+            DocPos::new(f.block, prev_word(&text, f.offset))
         };
-        self.place_caret(tujuan, extend)
+        self.place_caret(destination, extend)
     }
 
     /// One word right (⌥→).
     pub fn move_next_word(&mut self, extend: bool) -> bool {
-        let f = self.sel.focus;
-        let teks = self.doc.block(f.block).text();
-        let tujuan = if f.offset >= teks.len() {
+        let f = self.cell.focus;
+        let text = self.doc.block(f.block).text();
+        let destination = if f.offset >= text.len() {
             self.doc.next_position(f)
         } else {
-            DocPos::new(f.block, next_word(&teks, f.offset))
+            DocPos::new(f.block, next_word(&text, f.offset))
         };
-        self.place_caret(tujuan, extend)
+        self.place_caret(destination, extend)
     }
 
     /// The start of the document (⌘↑/⌘Home).
@@ -232,8 +232,8 @@ impl RichEdit {
 
     /// The end of the document (⌘↓/⌘End).
     pub fn move_document_end(&mut self, extend: bool) -> bool {
-        let akhir = self.doc.end();
-        self.place_caret(akhir, extend)
+        let end = self.doc.end();
+        self.place_caret(end, extend)
     }
 
     // -- style queries ------------------------------------------------------
@@ -244,61 +244,61 @@ impl RichEdit {
     /// every character in the selection is bold, which is what makes pressing
     /// it a predictable "make all of this bold".
     pub fn active_marks(&self) -> Marks {
-        if self.sel.is_collapsed() {
+        if self.cell.is_collapsed() {
             return self
                 .pending
                 .clone()
-                .unwrap_or_else(|| self.doc.style_at(self.sel.focus, true))
+                .unwrap_or_else(|| self.doc.style_at(self.cell.focus, true))
                 .marks;
         }
-        let mut hasil: Option<Marks> = None;
-        for rec in self.doc.style_runs(self.sel.range()) {
+        let mut result: Option<Marks> = None;
+        for rec in self.doc.style_runs(self.cell.range()) {
             for (n, style) in &rec.runs {
                 if *n == 0 {
                     continue;
                 }
-                hasil = Some(match hasil {
+                result = Some(match result {
                     Some(m) => m.intersection(style.marks),
                     None => style.marks,
                 });
             }
         }
-        hasil.unwrap_or(Marks::NONE)
+        result.unwrap_or(Marks::NONE)
     }
 
     /// The link under the caret, or the one covering the whole selection.
     pub fn active_link(&self) -> Option<String> {
-        if self.sel.is_collapsed() {
-            return self.doc.link_at(self.sel.focus).map(|(_, url)| url);
+        if self.cell.is_collapsed() {
+            return self.doc.link_at(self.cell.focus).map(|(_, url)| url);
         }
-        let mut hasil: Option<String> = None;
-        for rec in self.doc.style_runs(self.sel.range()) {
+        let mut result: Option<String> = None;
+        for rec in self.doc.style_runs(self.cell.range()) {
             for (n, style) in &rec.runs {
                 if *n == 0 {
                     continue;
                 }
-                match (&hasil, &style.link) {
+                match (&result, &style.link) {
                     (_, None) => return None,
-                    (None, Some(url)) => hasil = Some(url.clone()),
+                    (None, Some(url)) => result = Some(url.clone()),
                     (Some(a), Some(b)) if a != b => return None,
                     _ => {}
                 }
             }
         }
-        hasil
+        result
     }
 
     /// The kind every block in the selection shares, or `None` when they
     /// differ.
     pub fn active_kind(&self) -> Option<BlockKind> {
-        let kinds = self.doc.kinds(self.sel.range());
-        let pertama = *kinds.first()?;
-        kinds.iter().all(|k| *k == pertama).then_some(pertama)
+        let kinds = self.doc.kinds(self.cell.range());
+        let first = *kinds.first()?;
+        kinds.iter().all(|k| *k == first).then_some(first)
     }
 
     /// The text covered by the selection, styles and blocks included.
     pub fn selected_fragment(&self) -> Fragment {
-        self.doc.slice(self.sel.range())
+        self.doc.slice(self.cell.range())
     }
 
     // -- display (what the layout draws) ------------------------------------
@@ -311,23 +311,23 @@ impl RichEdit {
     /// composition started in the middle of a bold run is drawn bold and stays
     /// on the same line.
     pub fn display_spans(&self, index: usize) -> (Vec<Span>, Option<Range<usize>>) {
-        let blok = self.doc.block(index);
+        let block = self.doc.block(index);
         let Some(p) = self.preedit.as_ref().filter(|p| p.at.block == index) else {
-            return (blok.spans.clone(), None);
+            return (block.spans.clone(), None);
         };
-        let gaya = self.doc.style_at(p.at, true);
-        let (mut kiri, kanan) = super::document::split_spans(&blok.spans, p.at.offset);
-        kiri.push(Span::new(&p.text, gaya));
-        kiri.extend(kanan);
-        super::document::normalize(&mut kiri);
-        (kiri, Some(p.at.offset..p.at.offset + p.text.len()))
+        let style = self.doc.style_at(p.at, true);
+        let (mut left, right) = super::document::split_spans(&block.spans, p.at.offset);
+        left.push(Span::new(&p.text, style));
+        left.extend(right);
+        super::document::normalize(&mut left);
+        (left, Some(p.at.offset..p.at.offset + p.text.len()))
     }
 
     /// The selection **as drawn** — inside a composition the caret follows the
     /// IME's own cursor.
     pub fn display_selection(&self) -> DocSelection {
         let Some(p) = self.preedit.as_ref() else {
-            return self.sel;
+            return self.cell;
         };
         let (a, b) = p.cursor.unwrap_or((p.text.len(), p.text.len()));
         DocSelection::new(
@@ -356,12 +356,12 @@ impl RichEdit {
     /// Marks come from the left, or from what the toolbar armed. The link
     /// deliberately does **not** come along: see the module docs.
     fn typing_style(&self) -> InlineStyle {
-        let mut gaya = self
+        let mut style = self
             .pending
             .clone()
-            .unwrap_or_else(|| self.doc.style_at(self.sel.focus, true));
-        gaya.link = None;
-        gaya
+            .unwrap_or_else(|| self.doc.style_at(self.cell.focus, true));
+        style.link = None;
+        style
     }
 
     /// Apply already-built operations and record them as one undo step.
@@ -369,7 +369,7 @@ impl RichEdit {
         if ops.is_empty() {
             return false;
         }
-        let before = self.sel;
+        let before = self.cell;
         for op in &ops {
             op.apply(&mut self.doc);
         }
@@ -381,17 +381,17 @@ impl RichEdit {
             open,
         };
         self.history.push(step);
-        self.sel = after;
+        self.cell = after;
         self.pending = None;
         true
     }
 
     /// The op that removes the current selection, when there is one.
     fn delete_selection_op(&self) -> Option<Op> {
-        if self.sel.is_collapsed() {
+        if self.cell.is_collapsed() {
             return None;
         }
-        let range = self.sel.range();
+        let range = self.cell.range();
         Some(Op::Delete {
             at: range.start,
             fragment: self.doc.slice(range),
@@ -406,11 +406,11 @@ impl RichEdit {
         if text.is_empty() {
             return false;
         }
-        let gaya = self.typing_style();
+        let style = self.typing_style();
         let fragment = if text.contains('\n') {
-            Fragment::plain(text, &gaya)
+            Fragment::plain(text, &style)
         } else {
-            typed_fragment(text, &gaya)
+            typed_fragment(text, &style)
         };
         self.insert_fragment_internal(fragment, !text.contains('\n'))
     }
@@ -424,39 +424,39 @@ impl RichEdit {
         let mut ops = Vec::new();
         let at = match self.delete_selection_op() {
             Some(op) => {
-                let start = self.sel.range().start;
+                let start = self.cell.range().start;
                 ops.push(op);
                 start
             }
-            None => self.sel.focus,
+            None => self.cell.focus,
         };
-        let akhir = fragment.end_from(at);
+        let end = fragment.end_from(at);
         ops.push(Op::Insert { at, fragment });
         // A step made of two operations (delete the selection, then insert) is
         // never open to coalescing — the run has to start again after it.
-        let tunggal = ops.len() == 1;
-        self.commit(ops, DocSelection::caret(akhir), open && tunggal)
+        let single = ops.len() == 1;
+        self.commit(ops, DocSelection::caret(end), open && single)
     }
 
     /// Return: split the block at the caret.
     pub fn split_block(&mut self) -> bool {
         // An empty list item, quote, or code block leaves its kind instead of
         // splitting: the universal way out of a list.
-        let blok = self.doc.block(self.sel.focus.block);
-        if self.sel.is_collapsed() && blok.is_empty() && blok.kind != BlockKind::Paragraph {
+        let block = self.doc.block(self.cell.focus.block);
+        if self.cell.is_collapsed() && block.is_empty() && block.kind != BlockKind::Paragraph {
             return self.set_block_kind(BlockKind::Paragraph);
         }
 
         let mut ops = Vec::new();
         let at = match self.delete_selection_op() {
             Some(op) => {
-                let start = self.sel.range().start;
+                let start = self.cell.range().start;
                 ops.push(op);
                 start
             }
-            None => self.sel.focus,
+            None => self.cell.focus,
         };
-        let lanjutan = self.doc.block(at.block).kind.continuation();
+        let advanced = self.doc.block(at.block).kind.continuation();
         let fragment = Fragment {
             pieces: vec![
                 Piece {
@@ -464,23 +464,23 @@ impl RichEdit {
                     spans: Vec::new(),
                 },
                 Piece {
-                    kind: lanjutan,
+                    kind: advanced,
                     spans: Vec::new(),
                 },
             ],
         };
-        let akhir = fragment.end_from(at);
+        let end = fragment.end_from(at);
         ops.push(Op::Insert { at, fragment });
-        self.commit(ops, DocSelection::caret(akhir), false)
+        self.commit(ops, DocSelection::caret(end), false)
     }
 
     /// Backspace.
     pub fn delete_backward(&mut self) -> bool {
         if let Some(op) = self.delete_selection_op() {
-            let start = self.sel.range().start;
+            let start = self.cell.range().start;
             return self.commit(vec![op], DocSelection::caret(start), false);
         }
-        let f = self.sel.focus;
+        let f = self.cell.focus;
         if f.offset == 0 {
             let kind = self.doc.block(f.block).kind;
             if kind != BlockKind::Paragraph {
@@ -491,53 +491,53 @@ impl RichEdit {
             if f.block == 0 {
                 return false;
             }
-            let atas = DocPos::new(f.block - 1, self.doc.block(f.block - 1).len());
-            return self.delete_range(DocRange::new(atas, f), atas);
+            let top = DocPos::new(f.block - 1, self.doc.block(f.block - 1).len());
+            return self.delete_range(DocRange::new(top, f), top);
         }
-        let sebelum = self.doc.prev_position(f);
-        self.delete_range(DocRange::new(sebelum, f), sebelum)
+        let before = self.doc.prev_position(f);
+        self.delete_range(DocRange::new(before, f), before)
     }
 
     /// Delete (forward).
     pub fn delete_forward(&mut self) -> bool {
         if let Some(op) = self.delete_selection_op() {
-            let start = self.sel.range().start;
+            let start = self.cell.range().start;
             return self.commit(vec![op], DocSelection::caret(start), false);
         }
-        let f = self.sel.focus;
-        let sesudah = self.doc.next_position(f);
-        if sesudah == f {
+        let f = self.cell.focus;
+        let after = self.doc.next_position(f);
+        if after == f {
             return false;
         }
-        self.delete_range(DocRange::new(f, sesudah), f)
+        self.delete_range(DocRange::new(f, after), f)
     }
 
     /// ⌥Backspace: delete the word before the caret.
     pub fn delete_word_backward(&mut self) -> bool {
-        if !self.sel.is_collapsed() {
+        if !self.cell.is_collapsed() {
             return self.delete_backward();
         }
-        let f = self.sel.focus;
+        let f = self.cell.focus;
         if f.offset == 0 {
             return self.delete_backward();
         }
-        let teks = self.doc.block(f.block).text();
-        let mulai = DocPos::new(f.block, prev_word(&teks, f.offset));
-        self.delete_range(DocRange::new(mulai, f), mulai)
+        let text = self.doc.block(f.block).text();
+        let start = DocPos::new(f.block, prev_word(&text, f.offset));
+        self.delete_range(DocRange::new(start, f), start)
     }
 
     /// ⌥Delete: delete the word after the caret.
     pub fn delete_word_forward(&mut self) -> bool {
-        if !self.sel.is_collapsed() {
+        if !self.cell.is_collapsed() {
             return self.delete_forward();
         }
-        let f = self.sel.focus;
-        let teks = self.doc.block(f.block).text();
-        if f.offset >= teks.len() {
+        let f = self.cell.focus;
+        let text = self.doc.block(f.block).text();
+        if f.offset >= text.len() {
             return self.delete_forward();
         }
-        let akhir = DocPos::new(f.block, next_word(&teks, f.offset));
-        self.delete_range(DocRange::new(f, akhir), f)
+        let end = DocPos::new(f.block, next_word(&text, f.offset));
+        self.delete_range(DocRange::new(f, end), f)
     }
 
     /// Delete a range and put the caret at `caret`.
@@ -556,20 +556,20 @@ impl RichEdit {
 
     /// Toggle a mark over the selection, or arm it for the next keystroke.
     pub fn toggle_mark(&mut self, mark: Marks) -> bool {
-        let aktif = self.active_marks().contains(mark);
-        if self.sel.is_collapsed() {
-            let mut gaya = self
+        let active = self.active_marks().contains(mark);
+        if self.cell.is_collapsed() {
+            let mut style = self
                 .pending
                 .clone()
-                .unwrap_or_else(|| self.doc.style_at(self.sel.focus, true));
-            gaya.marks = gaya.marks.with(mark, !aktif);
-            self.pending = Some(gaya);
+                .unwrap_or_else(|| self.doc.style_at(self.cell.focus, true));
+            style.marks = style.marks.with(mark, !active);
+            self.pending = Some(style);
             // Nothing changed in the document, so nothing goes on the undo
             // stack — but the toolbar must still redraw.
             return true;
         }
         self.restyle(move |s| InlineStyle {
-            marks: s.marks.with(mark, !aktif),
+            marks: s.marks.with(mark, !active),
             link: s.link.clone(),
         })
     }
@@ -580,13 +580,13 @@ impl RichEdit {
     /// so ⌘K on an existing anchor edits it instead of making a second one
     /// inside it.
     pub fn set_link(&mut self, url: Option<String>) -> bool {
-        let range = if self.sel.is_collapsed() {
-            match self.doc.link_at(self.sel.focus) {
+        let range = if self.cell.is_collapsed() {
+            match self.doc.link_at(self.cell.focus) {
                 Some((r, _)) => r,
                 None => return false,
             }
         } else {
-            self.sel.range()
+            self.cell.range()
         };
         let before = self.doc.style_runs(range);
         if before.is_empty() {
@@ -604,13 +604,13 @@ impl RichEdit {
         if after == before {
             return false;
         }
-        let sel = DocSelection::new(range.start, range.end);
-        self.commit(vec![Op::Restyle { before, after }], sel, false)
+        let cell = DocSelection::new(range.start, range.end);
+        self.commit(vec![Op::Restyle { before, after }], cell, false)
     }
 
     /// Apply `f` to every style in the selection.
     fn restyle(&mut self, f: impl Fn(&InlineStyle) -> InlineStyle) -> bool {
-        let range = self.sel.range();
+        let range = self.cell.range();
         let before = self.doc.style_runs(range);
         if before.is_empty() {
             return false;
@@ -619,26 +619,26 @@ impl RichEdit {
         if after == before {
             return false;
         }
-        let sel = self.sel;
-        self.commit(vec![Op::Restyle { before, after }], sel, false)
+        let cell = self.cell;
+        self.commit(vec![Op::Restyle { before, after }], cell, false)
     }
 
     /// Set the kind of every block the selection touches.
     pub fn set_block_kind(&mut self, kind: BlockKind) -> bool {
-        let range = self.sel.range();
+        let range = self.cell.range();
         let before = self.doc.kinds(range);
         if before.is_empty() || before.iter().all(|k| *k == kind) {
             return false;
         }
         let after = vec![kind; before.len()];
-        let sel = self.sel;
+        let cell = self.cell;
         self.commit(
             vec![Op::Retype {
                 first: range.start.block,
                 before,
                 after,
             }],
-            sel,
+            cell,
             false,
         )
     }
@@ -649,8 +649,8 @@ impl RichEdit {
     pub fn undo(&mut self) -> bool {
         self.preedit = None;
         match self.history.undo(&mut self.doc) {
-            Some(sel) => {
-                self.sel = sel;
+            Some(cell) => {
+                self.cell = cell;
                 self.pending = None;
                 true
             }
@@ -662,8 +662,8 @@ impl RichEdit {
     pub fn redo(&mut self) -> bool {
         self.preedit = None;
         match self.history.redo(&mut self.doc) {
-            Some(sel) => {
-                self.sel = sel;
+            Some(cell) => {
+                self.cell = cell;
                 self.pending = None;
                 true
             }
@@ -680,22 +680,22 @@ impl RichEdit {
         }
         // A composition starting while text is selected replaces it first: the
         // platform expects the field to be in "insert here" state.
-        if !self.sel.is_collapsed() {
+        if !self.cell.is_collapsed() {
             if let Some(op) = self.delete_selection_op() {
-                let start = self.sel.range().start;
+                let start = self.cell.range().start;
                 self.commit(vec![op], DocSelection::caret(start), false);
             }
         }
-        let at = self.sel.focus;
-        let baru = RichPreedit {
+        let at = self.cell.focus;
+        let new = RichPreedit {
             at,
             text: text.to_string(),
             cursor,
         };
-        if self.preedit.as_ref() == Some(&baru) {
+        if self.preedit.as_ref() == Some(&new) {
             return false;
         }
-        self.preedit = Some(baru);
+        self.preedit = Some(new);
         self.history.break_run();
         true
     }
@@ -707,17 +707,17 @@ impl RichEdit {
 
     /// Commit what the IME finally decided on.
     pub fn commit_text(&mut self, text: &str) -> bool {
-        let ada = self.clear_preedit();
+        let exists = self.clear_preedit();
         // One chosen candidate is one undo step, never merged with the typing
         // around it (the rule `silka_text::edit` already follows).
         self.history.break_run();
-        let disisipkan = if text.is_empty() {
+        let inserted = if text.is_empty() {
             false
         } else {
             self.insert_text(text)
         };
         self.history.break_run();
-        disisipkan || ada
+        inserted || exists
     }
 
     // -- plain text ----------------------------------------------------------
@@ -762,13 +762,13 @@ mod tests {
 
     fn editor() -> RichEdit {
         RichEdit::new(Document::from_blocks(vec![
-            Block::plain(BlockKind::Heading1, "Judul"),
-            Block::plain(BlockKind::Paragraph, "halo dunia"),
+            Block::plain(BlockKind::Heading1, "Title"),
+            Block::plain(BlockKind::Paragraph, "good earth"),
         ]))
     }
 
     #[test]
-    fn menebalkan_sebagian_seleksi_memecah_rentang_gaya() {
+    fn bolding_part_of_a_selection_splits_the_style_span() {
         let mut e = editor();
         e.set_selection(DocSelection::new(DocPos::new(1, 0), DocPos::new(1, 4)));
         assert!(e.toggle_mark(Marks::BOLD));
@@ -777,20 +777,20 @@ mod tests {
         assert_eq!(
             spans.len(),
             2,
-            "gaya sebagian harus memecah satu span jadi dua"
+            "a partial style must split one span into two"
         );
-        assert_eq!(spans[0].text, "halo");
+        assert_eq!(spans[0].text, "good");
         assert!(spans[0].style.marks.contains(Marks::BOLD));
-        assert_eq!(spans[1].text, " dunia");
+        assert_eq!(spans[1].text, " earth");
         assert!(!spans[1].style.marks.contains(Marks::BOLD));
     }
 
     #[test]
-    fn toggle_di_caret_kosong_hanya_menyiapkan_gaya() {
+    fn a_toggle_at_an_empty_caret_only_primes_the_style() {
         let mut e = editor();
         e.set_selection(DocSelection::caret(DocPos::new(1, 4)));
         assert!(e.toggle_mark(Marks::ITALIC));
-        assert!(!e.can_undo(), "menyiapkan gaya bukan perubahan dokumen");
+        assert!(!e.can_undo(), "preparing a style is not a document change");
         assert!(e.active_marks().contains(Marks::ITALIC));
 
         e.insert_text("X");
@@ -801,32 +801,32 @@ mod tests {
     }
 
     #[test]
-    fn mengetik_di_tengah_tautan_tidak_memperluas_tautan() {
+    fn typing_inside_a_link_does_not_extend_the_link() {
         let mut e = RichEdit::new(Document::from_blocks(vec![Block::new(
             BlockKind::Paragraph,
-            vec![Span::new("silka", InlineStyle::link("https://contoh.id"))],
+            vec![Span::new("silka", InlineStyle::link("https://example.com"))],
         )]));
         e.set_selection(DocSelection::caret(DocPos::new(0, 3)));
         e.insert_text("XY");
 
         let b = e.document().block(0);
         assert_eq!(b.text(), "silXYka");
-        let bertaut: String = b
+        let linked: String = b
             .spans
             .iter()
             .filter(|s| s.style.is_link())
             .map(|s| s.text.clone())
             .collect();
-        assert_eq!(bertaut, "silka", "teks baru tidak boleh ikut jadi tautan");
+        assert_eq!(linked, "silka", "new text must not become part of the link");
         assert_eq!(
             b.spans.len(),
             3,
-            "tautan terpecah jadi dua, teks baru di tengah"
+            "the link is split in two, with the new text in the middle"
         );
     }
 
     #[test]
-    fn undo_mengembalikan_jenis_blok_bukan_cuma_teks() {
+    fn undo_restores_the_block_kind_not_just_the_text() {
         let mut e = editor();
         e.set_selection(DocSelection::new(DocPos::new(0, 2), DocPos::new(1, 4)));
         e.insert_text("X");
@@ -835,12 +835,12 @@ mod tests {
         assert!(e.undo());
         assert_eq!(e.document().block_count(), 2);
         assert_eq!(e.document().block(0).kind, BlockKind::Heading1);
-        assert_eq!(e.document().block(0).text(), "Judul");
-        assert_eq!(e.document().block(1).text(), "halo dunia");
+        assert_eq!(e.document().block(0).text(), "Title");
+        assert_eq!(e.document().block(1).text(), "good earth");
     }
 
     #[test]
-    fn enter_di_daftar_kosong_keluar_dari_daftar() {
+    fn enter_in_an_empty_list_item_leaves_the_list() {
         let mut e = RichEdit::new(Document::from_blocks(vec![Block::plain(
             BlockKind::Bullet,
             "",
@@ -851,10 +851,10 @@ mod tests {
     }
 
     #[test]
-    fn backspace_di_awal_blok_menurunkan_jenis_lalu_menggabung() {
+    fn backspace_at_a_block_start_demotes_the_kind_and_then_merges() {
         let mut e = RichEdit::new(Document::from_blocks(vec![
-            Block::plain(BlockKind::Paragraph, "atas"),
-            Block::plain(BlockKind::Bullet, "poin"),
+            Block::plain(BlockKind::Paragraph, "top"),
+            Block::plain(BlockKind::Bullet, "point"),
         ]));
         e.set_selection(DocSelection::caret(DocPos::new(1, 0)));
         assert!(e.delete_backward());
@@ -863,31 +863,31 @@ mod tests {
 
         assert!(e.delete_backward());
         assert_eq!(e.document().block_count(), 1);
-        assert_eq!(e.document().block(0).text(), "ataspoin");
+        assert_eq!(e.document().block(0).text(), "toppoint");
     }
 
     #[test]
-    fn preedit_ime_tidak_masuk_dokumen_sampai_commit() {
+    fn the_ime_preedit_stays_out_of_the_document_until_commit() {
         let mut e = editor();
         e.set_selection(DocSelection::caret(DocPos::new(1, 4)));
         assert!(e.set_preedit("にほn", None));
-        assert_eq!(e.document().block(1).text(), "halo dunia");
+        assert_eq!(e.document().block(1).text(), "good earth");
         assert_eq!(
             e.display_text(1),
-            "haloにほn dunia",
-            "preedit tampil di tempatnya"
+            "goodにほn earth",
+            "the preedit is shown in its place"
         );
-        assert!(!e.can_undo(), "komposisi bukan langkah undo");
+        assert!(!e.can_undo(), "a composition is not an undo step");
 
         assert!(e.commit_text("日本"));
-        assert_eq!(e.document().block(1).text(), "halo日本 dunia");
+        assert_eq!(e.document().block(1).text(), "good日本 earth");
     }
 
     #[test]
-    fn seleksi_lintas_blok_melaporkan_jenis_campuran() {
+    fn a_selection_across_blocks_reports_a_mixed_kind() {
         let mut e = editor();
         e.set_selection(DocSelection::new(DocPos::new(0, 0), DocPos::new(1, 2)));
-        assert_eq!(e.active_kind(), None, "judul + paragraf = campuran");
+        assert_eq!(e.active_kind(), None, "heading + paragraph = mixed");
         assert!(e.set_block_kind(BlockKind::Quote));
         assert_eq!(e.active_kind(), Some(BlockKind::Quote));
         assert!(e.undo());
@@ -895,12 +895,12 @@ mod tests {
     }
 
     #[test]
-    fn tautan_di_caret_diedit_seluruhnya() {
+    fn a_link_at_the_caret_is_edited_as_a_whole() {
         let mut e = RichEdit::new(Document::from_blocks(vec![Block::new(
             BlockKind::Paragraph,
             vec![
-                Span::plain("lihat "),
-                Span::new("situs", InlineStyle::link("https://a.id")),
+                Span::plain("visit "),
+                Span::new("pages", InlineStyle::link("https://a.id")),
             ],
         )]));
         e.set_selection(DocSelection::caret(DocPos::new(0, 8)));
@@ -914,7 +914,7 @@ mod tests {
         assert_eq!(
             e.document().block(0).spans.len(),
             1,
-            "tautan dilepas menyatu lagi"
+            "a removed link merges back"
         );
     }
 }

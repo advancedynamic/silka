@@ -6,10 +6,10 @@
 //! screen.
 //!
 //! ```text
-//! klik → hit-test squircle (§3.6)          crates/core: input
+//! click → hit-test squircle (§3.6)          crates/core: input
 //!      → Interactive::event → on_press      crates/core: tree
 //!      → Signal::update                     crates/core: signals
-//!      → scope "angka" marked dirty          crates/core: signals
+//!      → scope "number" marked dirty          crates/core: signals
 //!      → FrameScheduler::request            crates/core: scheduler
 //!      → AppRuntime::frame: rebuild ONLY that component  (§2.5)
 //!      → view-diff → box constraints + Taffy (§2, §3.4)
@@ -31,14 +31,14 @@ use silka_widgets::{active_fonts, button, button_variant, text, ButtonVariant};
 /// The increment button's name — also used by the tests to find it in the
 /// accessibility tree, so what the tests click is **exactly** what a screen
 /// reader announces (§3.8).
-pub const TOMBOL_TAMBAH: &str = "Increment";
+pub const ADD_BUTTON: &str = "Increment";
 /// The decrement button's name.
-pub const TOMBOL_KURANG: &str = "Decrement";
+pub const SUBTRACT_BUTTON: &str = "Decrement";
 /// The reset button's name.
-pub const TOMBOL_RESET: &str = "Reset";
+pub const RESET_BUTTON: &str = "Reset";
 
 /// The page title.
-pub const JUDUL: &str = "Counter";
+pub const TITLE: &str = "Counter";
 
 /// The view tree for the whole page — this is what gets handed to `run_app`.
 ///
@@ -46,7 +46,7 @@ pub const JUDUL: &str = "Counter";
 /// in its entirety (every value here is a token), but **the counter is not read
 /// here** — that is what makes a click rebuild a single component rather than
 /// the page.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution; the logical sizes
     // below do not change with it (§3.3).
@@ -59,15 +59,15 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .items_start()
         .gap_4()
         .p_5()
-        .child(crate::kepala::pembuka(
+        .child(crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "Click a button below: the signal changes, only the number \
                  component is rebuilt, and the number really does change on screen.",
         ))
-        .child(angka(count))
-        .child(kendali(&t, count))
+        .child(number_value(count))
+        .child(control_panel(&t, count))
         .into()
 }
 
@@ -75,8 +75,8 @@ pub fn halaman(cx: &BuildCtx) -> View {
 ///
 /// This is the only place the counter is read, and therefore the only scope
 /// marked dirty when a button is pressed (§2.5).
-fn angka(count: Signal<i32>) -> View {
-    component("angka", move |cx| {
+fn number_value(count: Signal<i32>) -> View {
+    component("number", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
         // The one number on the page that is genuinely not a token: this is a
         // display figure, five times body size, and no type scale has a role
@@ -97,18 +97,18 @@ fn angka(count: Signal<i32>) -> View {
 /// `on_press` closures only write. That is why the button nodes survive
 /// unchanged across clicks: what the user's finger is pressing is never rebuilt
 /// mid-interaction.
-fn kendali(_t: &Theme, count: Signal<i32>) -> View {
+fn control_panel(_t: &Theme, count: Signal<i32>) -> View {
     div()
         .flex()
         .items_center()
         .gap_3()
-        .child(button(TOMBOL_TAMBAH).on_press(move || count.update(|n| *n += 1)))
+        .child(button(ADD_BUTTON).on_press(move || count.update(|n| *n += 1)))
         .child(
-            button_variant(TOMBOL_KURANG, ButtonVariant::Secondary)
+            button_variant(SUBTRACT_BUTTON, ButtonVariant::Secondary)
                 .on_press(move || count.update(|n| *n -= 1)),
         )
         .child(
-            button_variant(TOMBOL_RESET, ButtonVariant::Secondary).on_press(move || count.set(0)),
+            button_variant(RESET_BUTTON, ButtonVariant::Secondary).on_press(move || count.set(0)),
         )
         .into()
 }
@@ -129,16 +129,16 @@ mod tests {
     const VIEWPORT: Size = Size::new(720.0, 540.0);
     /// A Retina screen — which also forces the scale factor path to be
     /// exercised.
-    const SKALA: f64 = 2.0;
+    const SCALE: f64 = 2.0;
 
     /// A headless app assembled **exactly the way `run_app` does it**.
     fn ui(theme: Theme) -> AppRuntime {
-        let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
+        let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
         // What the shell does every frame; once is enough here since the test
         // window never moves between monitors.
         ui.env::<Signal<ScaleFactor>>()
-            .expect("run_app menitipkan scale factor")
-            .set(ScaleFactor(SKALA as f32));
+            .expect("run_app provides the scale factor")
+            .set(ScaleFactor(SCALE as f32));
         ui
     }
 
@@ -147,11 +147,10 @@ mod tests {
     /// Deliberately via the a11y path: that way the tests click exactly where a
     /// screen reader announces, and the geometry comes from the layout result
     /// (§3.8) — not from coordinates restated here.
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
@@ -159,23 +158,22 @@ mod tests {
     ///
     /// If this is right, a screen reader announces the same number that is
     /// drawn — both come from the same node.
-    fn angka_terbaca(ui: &AppRuntime) -> i32 {
-        let pohon = ui.access_tree();
-        pohon
-            .entries()
+    fn number_is_readable(ui: &AppRuntime) -> i32 {
+        let tree = ui.access_tree();
+        tree.entries()
             .iter()
             .filter_map(|e| e.node.label.as_deref()?.parse::<i32>().ok())
             .next()
-            .unwrap_or_else(|| panic!("tidak ada label berupa angka:\n{}", pohon.dump()))
+            .unwrap_or_else(|| panic!("no label is a number:\n{}", tree.dump()))
     }
 
     /// One full click through the input layer: move, press, release.
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
@@ -185,7 +183,7 @@ mod tests {
     // -- what can be tested without a GPU at all ----------------------------
 
     #[test]
-    fn halaman_menampilkan_teks_dan_tiga_tombol() {
+    fn the_page_shows_text_and_three_buttons() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
@@ -201,20 +199,20 @@ mod tests {
             .collect();
         assert!(
             run.len() >= 5,
-            "judul + subjudul + angka + tiga label tombol: {run:?}"
+            "title + subtitle + number + three button labels: {run:?}"
         );
         assert!(
             run.iter().sum::<usize>() > 60,
-            "halaman nyaris tanpa glyph: {run:?}"
+            "the page has almost no glyphs: {run:?}"
         );
 
         // All three buttons are in the a11y tree, clickable, and their hit
         // targets satisfy the HIG.
-        let pohon = ui.access_tree();
-        for label in [TOMBOL_TAMBAH, TOMBOL_KURANG, TOMBOL_RESET] {
-            let e = pohon
+        let tree = ui.access_tree();
+        for label in [ADD_BUTTON, SUBTRACT_BUTTON, RESET_BUTTON] {
+            let e = tree
                 .find_label(label)
-                .unwrap_or_else(|| panic!("{label} hilang:\n{}", pohon.dump()));
+                .unwrap_or_else(|| panic!("{label} is missing:\n{}", tree.dump()));
             assert_eq!(e.node.role, silka_core::access::AccessRole::Button);
             assert!(e
                 .node
@@ -222,68 +220,68 @@ mod tests {
                 .contains(silka_core::access::AccessActions::CLICK));
             assert!(
                 e.bounds.size.height >= silka_widgets::MIN_HIT_TARGET,
-                "hit target {label} cuma {:?}",
+                "the {label} hit target is only {:?}",
                 e.bounds.size
             );
         }
-        assert!(ui.is_idle(), "halaman diam tidak menyisakan pekerjaan");
+        assert!(ui.is_idle(), "an idle page leaves no work behind");
     }
 
     #[test]
-    fn klik_menaikkan_angka_dan_hanya_komponen_angka_yang_dibangun_ulang() {
+    fn a_click_raises_the_number_and_rebuilds_only_the_number_component() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
-        assert_eq!(angka_terbaca(&ui), 0);
+        assert_eq!(number_is_readable(&ui), 0);
 
-        let tambah = kotak(&ui, TOMBOL_TAMBAH).center();
-        klik(&mut ui, tambah);
+        let add = bounds(&ui, ADD_BUTTON).center();
+        click(&mut ui, add);
         assert!(
             !ui.is_idle(),
-            "klik harus menjadwalkan tepat satu frame lewat signal"
+            "a click must schedule exactly one frame through the signal"
         );
 
-        let laporan = ui.frame();
-        assert_eq!(angka_terbaca(&ui), 1);
+        let report = ui.frame();
+        assert_eq!(number_is_readable(&ui), 1);
         assert_eq!(
-            laporan.rebuilt, 1,
-            "hanya komponen angka yang membaca pencacah"
+            report.rebuilt, 1,
+            "only the number component reads the counter"
         );
-        assert_eq!(laporan.diff.created, 0, "tidak ada node yang lahir ulang");
-        assert_eq!(laporan.diff.removed, 0);
+        assert_eq!(report.diff.created, 0, "no node was recreated");
+        assert_eq!(report.diff.removed, 0);
         assert!(ui.is_idle());
 
         // The other buttons write the same counter, from the same scope.
         for _ in 0..3 {
-            let p = kotak(&ui, TOMBOL_TAMBAH).center();
-            klik(&mut ui, p);
+            let p = bounds(&ui, ADD_BUTTON).center();
+            click(&mut ui, p);
             ui.frame();
         }
-        assert_eq!(angka_terbaca(&ui), 4);
+        assert_eq!(number_is_readable(&ui), 4);
 
-        let p = kotak(&ui, TOMBOL_KURANG).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, SUBTRACT_BUTTON).center();
+        click(&mut ui, p);
         ui.frame();
-        assert_eq!(angka_terbaca(&ui), 3);
+        assert_eq!(number_is_readable(&ui), 3);
 
-        let p = kotak(&ui, TOMBOL_RESET).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, RESET_BUTTON).center();
+        click(&mut ui, p);
         ui.frame();
-        assert_eq!(angka_terbaca(&ui), 0);
+        assert_eq!(number_is_readable(&ui), 0);
     }
 
     #[test]
-    fn klik_di_luar_tombol_tidak_mengubah_apa_pun() {
+    fn a_click_outside_the_buttons_changes_nothing() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
         // Top-left corner of the window: outside every control.
-        klik(&mut ui, Point::new(4.0, 4.0));
+        click(&mut ui, Point::new(4.0, 4.0));
         ui.frame();
-        assert_eq!(angka_terbaca(&ui), 0);
+        assert_eq!(number_is_readable(&ui), 0);
     }
 
     #[test]
-    fn keyboard_bisa_mengaktifkan_tombol_tanpa_mouse() {
+    fn the_keyboard_can_activate_a_button_without_a_mouse() {
         let mut ui = ui(Theme::tailwind(Appearance::Light));
         ui.frame();
 
@@ -298,11 +296,11 @@ mod tests {
             Duration::from_millis(20),
         )));
         ui.frame();
-        assert_eq!(angka_terbaca(&ui), 1);
+        assert_eq!(number_is_readable(&ui), 1);
     }
 
     #[test]
-    fn warna_dan_ukuran_selalu_datang_dari_token() {
+    fn colors_and_sizes_always_come_from_tokens() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -310,7 +308,7 @@ mod tests {
                 ui.frame();
                 assert_eq!(ui.scene().clear_color(), t.color.background);
 
-                let warna: Vec<_> = ui
+                let color: Vec<_> = ui
                     .scene()
                     .commands()
                     .iter()
@@ -319,19 +317,19 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                for w in warna {
+                for w in color {
                     assert!(
                         w == t.color.label
                             || w == t.color.secondary_label
                             || w == t.color.accent
                             || w == t.color.on_accent,
-                        "warna teks lepas dari token: {w:?} ({preset:?} {appearance:?})"
+                        "text color is not from a token: {w:?} ({preset:?} {appearance:?})"
                     );
                 }
 
                 // The primary button's background is a token too, in both
                 // presets.
-                let kotak_tombol = ui
+                let button_box = ui
                     .scene()
                     .commands()
                     .iter()
@@ -340,35 +338,35 @@ mod tests {
                         _ => None,
                     })
                     .count();
-                assert_eq!(kotak_tombol, 1, "tepat satu tombol primary");
+                assert_eq!(button_box, 1, "exactly one primary button");
             }
         }
     }
 
     #[test]
-    fn ganti_theme_membangun_ulang_halaman_dan_angka_ikut_ganti_warna() {
-        let terang = Theme::cupertino(Appearance::Light);
-        let mut ui = ui(terang);
+    fn a_theme_change_rebuilds_the_page_and_recolors_the_number() {
+        let light = Theme::cupertino(Appearance::Light);
+        let mut ui = ui(light);
         ui.frame();
-        let p = kotak(&ui, TOMBOL_TAMBAH).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, ADD_BUTTON).center();
+        click(&mut ui, p);
         ui.frame();
-        assert_eq!(angka_terbaca(&ui), 1);
+        assert_eq!(number_is_readable(&ui), 1);
 
-        let gelap = Theme::cupertino(Appearance::Dark);
+        let dark = Theme::cupertino(Appearance::Dark);
         ui.env::<Signal<Theme>>()
-            .expect("theme dititipkan")
-            .set(gelap);
-        ui.set_clear_color(gelap.color.background);
+            .expect("the theme is provided")
+            .set(dark);
+        ui.set_clear_color(dark.color.background);
         ui.frame();
 
         // State survives the theme rebuild — only the tokens change.
-        assert_eq!(angka_terbaca(&ui), 1);
+        assert_eq!(number_is_readable(&ui), 1);
         assert!(ui
             .scene()
             .commands()
             .iter()
-            .any(|c| matches!(c, Command::GlyphRun(r) if r.color == gelap.color.accent)));
+            .any(|c| matches!(c, Command::GlyphRun(r) if r.color == dark.color.accent)));
     }
 
     // -- pixel proof: what changes is not just state, but the screen --------
@@ -379,19 +377,19 @@ mod tests {
     /// The hash is FNV-1a over the region's raw bytes — enough to answer the
     /// one question that matters: "is this part of the screen actually
     /// different?"
-    fn cuplik(img: &Rgba8Image, wilayah: Rect, latar: silka_paint::Color) -> (u32, u64) {
-        let f = |v: f32| (v as f64 * SKALA).round().max(0.0) as u32;
+    fn snippet(img: &Rgba8Image, territory: Rect, background: silka_paint::Color) -> (u32, u64) {
+        let f = |v: f32| (v as f64 * SCALE).round().max(0.0) as u32;
         let mut n = 0u32;
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        for y in f(wilayah.min_y())..f(wilayah.max_y()).min(img.height()) {
-            for x in f(wilayah.min_x())..f(wilayah.max_x()).min(img.width()) {
+        for y in f(territory.min_y())..f(territory.max_y()).min(img.height()) {
+            for x in f(territory.min_x())..f(territory.max_x()).min(img.width()) {
                 let p = img.pixel(x, y);
                 for c in p {
                     hash ^= c as u64;
                     hash = hash.wrapping_mul(0x100_0000_01b3);
                 }
-                let jauh = |c: u8, token: f32| (c as f32 - token * 255.0).abs() > 24.0;
-                if jauh(p[0], latar.r) || jauh(p[1], latar.g) || jauh(p[2], latar.b) {
+                let far = |c: u8, token: f32| (c as f32 - token * 255.0).abs() > 24.0;
+                if far(p[0], background.r) || far(p[1], background.g) || far(p[2], background.b) {
                     n += 1;
                 }
             }
@@ -407,9 +405,9 @@ mod tests {
     /// Every other test in this file stops on the CPU side and would stay green
     /// even with a blank screen; this one cannot.
     #[test]
-    fn klik_mengubah_piksel_angka_di_layar() {
+    fn a_click_changes_the_pixels_of_the_number_on_screen() {
         let Ok(gpu) = Gpu::headless() else {
-            eprintln!("dilewati: tidak ada GPU untuk render headless");
+            eprintln!("skipped: no GPU for headless rendering");
             return;
         };
 
@@ -417,66 +415,70 @@ mod tests {
         let mut ui = ui(theme);
         ui.frame();
 
-        let mut target = OffscreenTarget::new(&gpu, SurfaceGeometry::from_logical(VIEWPORT, SKALA))
+        let mut target = OffscreenTarget::new(&gpu, SurfaceGeometry::from_logical(VIEWPORT, SCALE))
             .expect("target headless");
-        let gambar = |ui: &AppRuntime, target: &mut OffscreenTarget| -> Rgba8Image {
+        let draw = |ui: &AppRuntime, target: &mut OffscreenTarget| -> Rgba8Image {
             active_fonts()
-                .with(|mesin| target.render_with_glyphs(&gpu, ui.scene(), mesin))
-                .expect("render halaman counter")
+                .with(|engine| target.render_with_glyphs(&gpu, ui.scene(), engine))
+                .expect("render the counter page")
         };
 
         // A horizontal band as tall as the number: only the number falls
         // inside it, and its rectangle comes from the layout result (via the
         // a11y tree), not from coordinates restated here.
-        let angka0 = kotak(&ui, "0");
-        let pita = Rect::new(
+        let number0 = bounds(&ui, "0");
+        let band = Rect::new(
             0.0,
-            angka0.min_y(),
+            number0.min_y(),
             VIEWPORT.width,
-            angka0.size.height.max(1.0),
+            number0.size.height.max(1.0),
         );
 
-        let sebelum = gambar(&ui, &mut target);
-        let (n0, h0) = cuplik(&sebelum, pita, theme.color.background);
+        let before = draw(&ui, &mut target);
+        let (n0, h0) = snippet(&before, band, theme.color.background);
         assert!(
             n0 > 200,
-            "angka \"0\" nyaris tidak tergambar: hanya {n0} piksel bukan-latar"
+            "the number \"0\" is barely drawn: only {n0} non-background pixels"
         );
 
         // Negative control: an empty band inside the page padding must be
         // exactly zero, proving the sampling threshold does not pass by
         // accident.
-        let kosong = Rect::new(0.0, 0.0, VIEWPORT.width, theme.space(4.0));
+        let empty = Rect::new(0.0, 0.0, VIEWPORT.width, theme.space(4.0));
         assert_eq!(
-            cuplik(&sebelum, kosong, theme.color.background).0,
+            snippet(&before, empty, theme.color.background).0,
             0,
-            "ambang sampel salah: pita kosong sudah punya piksel bukan-latar"
+            "wrong sample threshold: the empty band already has non-background pixels"
         );
 
         // One click through the input layer.
-        let tambah = kotak(&ui, TOMBOL_TAMBAH).center();
-        klik(&mut ui, tambah);
+        let add = bounds(&ui, ADD_BUTTON).center();
+        click(&mut ui, add);
         assert!(!ui.is_idle());
         ui.frame();
-        assert_eq!(angka_terbaca(&ui), 1);
+        assert_eq!(number_is_readable(&ui), 1);
 
-        let sesudah = gambar(&ui, &mut target);
-        let (n1, h1) = cuplik(&sesudah, pita, theme.color.background);
-        assert!(n1 > 100, "angka \"1\" tidak tergambar: {n1} piksel");
+        let after = draw(&ui, &mut target);
+        let (n1, h1) = snippet(&after, band, theme.color.background);
+        assert!(n1 > 100, "the number \"1\" is not drawn: {n1} pixels");
         assert_ne!(
             h0, h1,
-            "layar tidak berubah setelah klik — angka {n0} vs {n1} piksel"
+            "the screen did not change after the click — number {n0} vs {n1} pixels"
         );
 
         // Going back to zero must restore **exactly the same** pixels: proof
         // that what changed is the content, not something accumulating frame
         // after frame.
-        let nol = kotak(&ui, TOMBOL_RESET).center();
-        klik(&mut ui, nol);
+        let zero = bounds(&ui, RESET_BUTTON).center();
+        click(&mut ui, zero);
         ui.frame();
-        assert_eq!(angka_terbaca(&ui), 0);
-        let lagi = gambar(&ui, &mut target);
-        let (n2, h2) = cuplik(&lagi, pita, theme.color.background);
-        assert_eq!((n0, h0), (n2, h2), "kembali ke 0 harus identik dengan awal");
+        assert_eq!(number_is_readable(&ui), 0);
+        let once_more = draw(&ui, &mut target);
+        let (n2, h2) = snippet(&once_more, band, theme.color.background);
+        assert_eq!(
+            (n0, h0),
+            (n2, h2),
+            "going back to 0 must be identical to the start"
+        );
     }
 }

@@ -580,7 +580,7 @@ mod tests {
                 "silka-dist-{name}-{}-{stamp}-{unique}",
                 std::process::id()
             ));
-            fs::create_dir_all(&root).expect("direktori sementara harus bisa dibuat");
+            fs::create_dir_all(&root).expect("the temporary directory must be creatable");
             Scratch { root }
         }
 
@@ -590,7 +590,7 @@ mod tests {
 
         fn write(&self, name: &str, contents: &str) -> PathBuf {
             let path = self.path(name);
-            fs::write(&path, contents).expect("berkas contoh harus bisa ditulis");
+            fs::write(&path, contents).expect("the sample file must be writable");
             path
         }
     }
@@ -610,7 +610,7 @@ mod tests {
     // -- the record --------------------------------------------------------
 
     #[test]
-    fn bidang_record_terbaca_kembali() {
+    fn record_fields_are_read_back() {
         let pending = record();
         assert_eq!(pending.version(), &Version::new(1, 4, 0));
         assert_eq!(pending.payload(), Path::new("/tmp/App-1.4.0.dmg"));
@@ -621,15 +621,15 @@ mod tests {
     }
 
     #[test]
-    fn json_bolak_balik() {
+    fn json_round_trip() {
         let pending = record().attempted();
         let text = pending.to_json().to_string();
-        let parsed = Json::parse(&text).expect("dokumen sendiri harus terbaca");
+        let parsed = Json::parse(&text).expect("its own document must be readable");
         assert_eq!(Pending::from_json(&parsed).unwrap(), pending);
     }
 
     #[test]
-    fn bidang_opsional_boleh_hilang() {
+    fn optional_fields_may_be_missing() {
         let text = format!(
             r#"{{"record": 1, "version": "1.4.0", "payload": "/tmp/a.dmg",
                 "sha256": "{}"}}"#,
@@ -643,7 +643,7 @@ mod tests {
     }
 
     #[test]
-    fn record_rusak_ditolak_dengan_nama_bidangnya() {
+    fn a_broken_record_is_rejected_naming_its_field() {
         let missing = Json::parse(r#"{"record": 1, "payload": "/tmp/a"}"#).unwrap();
         assert!(matches!(
             Pending::from_json(&missing),
@@ -651,7 +651,7 @@ mod tests {
         ));
 
         let bad_version = Json::parse(
-            r#"{"record": 1, "version": "bukan versi", "payload": "/tmp/a",
+            r#"{"record": 1, "version": "not a version", "payload": "/tmp/a",
                 "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}"#,
         )
         .unwrap();
@@ -672,7 +672,7 @@ mod tests {
         let wrong_type = Json::parse(
             r#"{"record": 1, "version": "1.0.0", "payload": "/tmp/a",
                 "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-                "attempts": "banyak"}"#,
+                "attempts": "many"}"#,
         )
         .unwrap();
         assert!(matches!(
@@ -682,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn format_record_yang_lebih_baru_ditolak() {
+    fn a_newer_record_format_is_rejected() {
         let value = Json::parse(r#"{"record": 9, "version": "1.0.0"}"#).unwrap();
         assert!(matches!(
             Pending::from_json(&value),
@@ -691,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn percobaan_bertambah_dan_tidak_meluap() {
+    fn attempts_increase_and_do_not_overflow() {
         let pending = record().attempted().attempted();
         assert_eq!(pending.attempts(), 2);
 
@@ -703,11 +703,11 @@ mod tests {
     // -- files -------------------------------------------------------------
 
     #[test]
-    fn simpan_lalu_muat() {
-        let scratch = Scratch::new("simpan");
+    fn save_then_load() {
+        let scratch = Scratch::new("save");
         let path = scratch.path("pending.json");
 
-        assert_eq!(Pending::load(&path).unwrap(), None, "belum ada apa-apa");
+        assert_eq!(Pending::load(&path).unwrap(), None, "nothing there yet");
 
         let pending = record().attempted();
         pending.save(&path).unwrap();
@@ -715,20 +715,20 @@ mod tests {
 
         Pending::clear(&path).unwrap();
         assert_eq!(Pending::load(&path).unwrap(), None);
-        Pending::clear(&path).expect("menghapus dua kali bukan galat");
+        Pending::clear(&path).expect("deleting twice is not an error");
     }
 
     #[test]
-    fn simpan_membuat_direktori_induk() {
-        let scratch = Scratch::new("induk");
-        let path = scratch.path("belum/ada/pending.json");
+    fn save_creates_the_parent_directory() {
+        let scratch = Scratch::new("parent");
+        let path = scratch.path("not/yet/pending.json");
         record().save(&path).unwrap();
         assert!(path.exists());
     }
 
     #[test]
-    fn simpan_tidak_meninggalkan_berkas_sementara() {
-        let scratch = Scratch::new("sementara");
+    fn save_leaves_no_temporary_file_behind() {
+        let scratch = Scratch::new("temporary");
         let path = scratch.path("pending.json");
         record().save(&path).unwrap();
 
@@ -738,20 +738,20 @@ mod tests {
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .filter(|name| name.ends_with(".new"))
             .collect();
-        assert!(leftovers.is_empty(), "tersisa {leftovers:?}");
+        assert!(leftovers.is_empty(), "left behind {leftovers:?}");
     }
 
     #[test]
-    fn berkas_rusak_dilaporkan_bukan_diabaikan() {
-        let scratch = Scratch::new("rusak");
-        let path = scratch.write("pending.json", "{ bukan json");
+    fn a_broken_file_is_reported_not_ignored() {
+        let scratch = Scratch::new("broken");
+        let path = scratch.write("pending.json", "{ not json");
         assert!(matches!(Pending::load(&path), Err(PendingError::Json(_))));
     }
 
     // -- the decision ------------------------------------------------------
 
     #[test]
-    fn tanpa_record_tidak_ada_yang_dikerjakan() {
+    fn without_a_record_there_is_nothing_to_do() {
         assert_eq!(
             next_launch(None, &Version::new(1, 0, 0), 3),
             NextLaunch::Nothing
@@ -759,27 +759,27 @@ mod tests {
     }
 
     #[test]
-    fn record_lebih_baru_diterapkan() {
+    fn a_newer_record_is_applied() {
         let decision = next_launch(Some(record()), &Version::new(1, 3, 0), 3);
         match decision {
             NextLaunch::Apply(pending) => assert_eq!(pending.version(), &Version::new(1, 4, 0)),
-            other => panic!("harus Apply, dapat {other:?}"),
+            other => panic!("must be Apply, got {other:?}"),
         }
     }
 
     #[test]
-    fn record_yang_sudah_terpasang_dibuang() {
+    fn an_already_installed_record_is_discarded() {
         for running in ["1.4.0", "1.5.0"] {
             assert_eq!(
                 next_launch(Some(record()), &Version::parse(running).unwrap(), 3),
                 NextLaunch::Discard(Discard::AlreadyInstalled),
-                "versi {running} sudah melewati record"
+                "version {running} is already past the record"
             );
         }
     }
 
     #[test]
-    fn menyerah_setelah_batas_percobaan() {
+    fn gives_up_after_the_attempt_limit() {
         let pending = record().attempted().attempted().attempted();
         assert_eq!(
             next_launch(Some(pending), &Version::new(1, 3, 0), 3),
@@ -791,7 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn percobaan_di_bawah_batas_masih_dicoba() {
+    fn attempts_below_the_limit_are_still_tried() {
         let pending = record().attempted().attempted();
         assert!(matches!(
             next_launch(Some(pending), &Version::new(1, 3, 0), 3),
@@ -800,7 +800,7 @@ mod tests {
     }
 
     #[test]
-    fn sudah_terpasang_menang_atas_batas_percobaan() {
+    fn already_installed_wins_over_the_attempt_limit() {
         // A record that hit the limit *and* whose version is already running is
         // spent, not broken; reporting "the update kept failing" there would be
         // a false alarm on a machine that is perfectly up to date.
@@ -813,7 +813,7 @@ mod tests {
     }
 
     #[test]
-    fn alasan_menyerah_punya_pesan() {
+    fn reasons_for_giving_up_have_messages() {
         assert!(Discard::AlreadyInstalled.to_string().contains("installed"));
         assert!(Discard::TooManyAttempts {
             attempts: 3,
@@ -826,39 +826,39 @@ mod tests {
     // -- the swap ----------------------------------------------------------
 
     #[test]
-    fn tukar_memindahkan_yang_baru_dan_menyimpan_cadangan() {
-        let scratch = Scratch::new("tukar");
-        let staged = scratch.write("App.new", "versi baru");
-        let live = scratch.write("App", "versi lama");
+    fn swap_moves_the_new_one_in_and_keeps_a_backup() {
+        let scratch = Scratch::new("swap");
+        let staged = scratch.write("App.new", "new version");
+        let live = scratch.write("App", "old version");
         let backup = scratch.path("App.backup");
 
         swap_in_place(&staged, &live, &backup).unwrap();
 
-        assert_eq!(fs::read_to_string(&live).unwrap(), "versi baru");
+        assert_eq!(fs::read_to_string(&live).unwrap(), "new version");
         assert_eq!(
             fs::read_to_string(&backup).unwrap(),
-            "versi lama",
-            "cadangan harus tetap ada sampai versi baru terbukti jalan"
+            "old version",
+            "the backup must stay until the new version is proven to run"
         );
         assert!(!staged.exists());
     }
 
     #[test]
-    fn tukar_pada_pemasangan_pertama_tanpa_versi_lama() {
-        let scratch = Scratch::new("pertama");
-        let staged = scratch.write("App.new", "versi baru");
+    fn swap_on_a_first_install_without_an_old_version() {
+        let scratch = Scratch::new("first");
+        let staged = scratch.write("App.new", "new version");
         let live = scratch.path("App");
         let backup = scratch.path("App.backup");
 
         swap_in_place(&staged, &live, &backup).unwrap();
-        assert_eq!(fs::read_to_string(&live).unwrap(), "versi baru");
-        assert!(!backup.exists(), "tidak ada yang perlu dicadangkan");
+        assert_eq!(fs::read_to_string(&live).unwrap(), "new version");
+        assert!(!backup.exists(), "there is nothing to back up");
     }
 
     #[test]
-    fn tukar_direktori_bukan_hanya_berkas() {
+    fn swaps_directories_not_only_files() {
         // A macOS `.app` is a directory, so the dance has to work on one.
-        let scratch = Scratch::new("bundel");
+        let scratch = Scratch::new("bundle");
         let staged = scratch.path("App.new");
         fs::create_dir_all(staged.join("Contents")).unwrap();
         fs::write(staged.join("Contents/version"), "1.4.0").unwrap();
@@ -881,23 +881,23 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_yang_dipentaskan_tidak_menyentuh_apa_pun() {
-        let scratch = Scratch::new("kosong");
-        let live = scratch.write("App", "versi lama");
+    fn with_nothing_staged_nothing_is_touched() {
+        let scratch = Scratch::new("empty");
+        let live = scratch.write("App", "old version");
         let error = swap_in_place(&scratch.path("App.new"), &live, &scratch.path("App.backup"))
-            .expect_err("harus gagal");
+            .expect_err("must fail");
         assert!(matches!(error, SwapError::NothingStaged));
         assert_eq!(
             fs::read_to_string(&live).unwrap(),
-            "versi lama",
-            "yang terpasang tidak boleh ikut hilang"
+            "old version",
+            "what is installed must not disappear too"
         );
     }
 
     #[test]
-    fn galat_tukar_punya_pesan_yang_menyebut_rollback() {
+    fn swap_errors_have_messages_mentioning_the_rollback() {
         let message = SwapError::CannotInstall {
-            source: io::Error::new(io::ErrorKind::PermissionDenied, "ditolak"),
+            source: io::Error::new(io::ErrorKind::PermissionDenied, "denied"),
             rolled_back: false,
         }
         .to_string();

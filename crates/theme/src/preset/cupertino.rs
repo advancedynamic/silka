@@ -149,23 +149,23 @@ pub fn shadows(appearance: Appearance) -> ShadowTokens {
         Appearance::Light => 1.0,
         Appearance::Dark => 2.2,
     };
-    let hitam = |a: f32| Color::BLACK.with_alpha((a * k).min(1.0));
+    let black = |a: f32| Color::BLACK.with_alpha((a * k).min(1.0));
     ShadowTokens {
         sm: ShadowPair::new(
-            Shadow::new(hitam(0.05), 10.0).offset(0.0, 2.0),
-            Shadow::new(hitam(0.08), 3.0).offset(0.0, 1.0),
+            Shadow::new(black(0.05), 10.0).offset(0.0, 2.0),
+            Shadow::new(black(0.08), 3.0).offset(0.0, 1.0),
         ),
         md: ShadowPair::new(
-            Shadow::new(hitam(0.07), 24.0).offset(0.0, 6.0),
-            Shadow::new(hitam(0.10), 6.0).offset(0.0, 2.0),
+            Shadow::new(black(0.07), 24.0).offset(0.0, 6.0),
+            Shadow::new(black(0.10), 6.0).offset(0.0, 2.0),
         ),
         lg: ShadowPair::new(
-            Shadow::new(hitam(0.09), 48.0).offset(0.0, 16.0),
-            Shadow::new(hitam(0.12), 12.0).offset(0.0, 4.0),
+            Shadow::new(black(0.09), 48.0).offset(0.0, 16.0),
+            Shadow::new(black(0.12), 12.0).offset(0.0, 4.0),
         ),
         xl: ShadowPair::new(
-            Shadow::new(hitam(0.11), 80.0).offset(0.0, 28.0),
-            Shadow::new(hitam(0.14), 20.0).offset(0.0, 8.0),
+            Shadow::new(black(0.11), 80.0).offset(0.0, 28.0),
+            Shadow::new(black(0.14), 20.0).offset(0.0, 8.0),
         ),
     }
 }
@@ -195,7 +195,7 @@ pub fn shadows(appearance: Appearance) -> ShadowTokens {
 /// assert!(scale.get(FontToken::LargeTitle).tracking < 0.0);
 /// ```
 pub fn typography() -> TypographyTokens {
-    let gaya = |size: f32, line: f32, w: u16| {
+    let style = |size: f32, line: f32, w: u16| {
         TypeStyle::new(size, line)
             .weight(w)
             .tracking(optical_tracking(size))
@@ -205,17 +205,17 @@ pub fn typography() -> TypographyTokens {
     TypographyTokens::new(
         true,
         [
-            gaya(10.0, 13.0, weight::REGULAR),  // caption2
-            gaya(10.0, 13.0, weight::REGULAR),  // caption1
-            gaya(10.0, 13.0, weight::REGULAR),  // footnote
-            gaya(11.0, 14.0, weight::REGULAR),  // subheadline
-            gaya(12.0, 15.0, weight::REGULAR),  // callout
-            gaya(13.0, 16.0, weight::REGULAR),  // body
-            gaya(13.0, 16.0, weight::SEMIBOLD), // headline
-            gaya(15.0, 20.0, weight::SEMIBOLD), // title3
-            gaya(17.0, 22.0, weight::SEMIBOLD), // title2
-            gaya(22.0, 26.0, weight::SEMIBOLD), // title1
-            gaya(26.0, 32.0, weight::BOLD),     // large_title
+            style(10.0, 13.0, weight::REGULAR),  // caption2
+            style(10.0, 13.0, weight::REGULAR),  // caption1
+            style(10.0, 13.0, weight::REGULAR),  // footnote
+            style(11.0, 14.0, weight::REGULAR),  // subheadline
+            style(12.0, 15.0, weight::REGULAR),  // callout
+            style(13.0, 16.0, weight::REGULAR),  // body
+            style(13.0, 16.0, weight::SEMIBOLD), // headline
+            style(15.0, 20.0, weight::SEMIBOLD), // title3
+            style(17.0, 22.0, weight::SEMIBOLD), // title2
+            style(22.0, 26.0, weight::SEMIBOLD), // title1
+            style(26.0, 32.0, weight::BOLD),     // large_title
         ],
     )
 }
@@ -226,14 +226,14 @@ mod tests {
     use crate::{ColorToken, FontToken};
 
     #[test]
-    fn sudutnya_squircle_bukan_arc() {
+    fn its_corners_are_squircle_not_arc() {
         for appearance in [Appearance::Light, Appearance::Dark] {
             assert_eq!(theme(appearance).radius.style, CornerStyle::squircle());
         }
     }
 
     #[test]
-    fn label_berlapis_alpha_ala_hig() {
+    fn labels_are_layered_by_alpha_like_the_hig() {
         for appearance in [Appearance::Light, Appearance::Dark] {
             let c = colors(appearance);
             let a: Vec<f32> = [
@@ -250,7 +250,7 @@ mod tests {
     }
 
     #[test]
-    fn separator_dan_hover_tembus_pandang() {
+    fn separator_and_hover_are_translucent() {
         // If either were opaque, it would be wrong over material/vibrancy.
         for appearance in [Appearance::Light, Appearance::Dark] {
             let c = colors(appearance);
@@ -261,13 +261,13 @@ mod tests {
     }
 
     #[test]
-    fn system_blue_memakai_pasangan_resmi_apple() {
+    fn system_blue_uses_the_official_apple_pair() {
         assert_eq!(colors(Appearance::Light).accent, Color::hex(0x007AFF));
         assert_eq!(colors(Appearance::Dark).accent, Color::hex(0x0A84FF));
     }
 
     #[test]
-    fn seluruh_skala_memakai_optical_size_dan_tracking_turunan() {
+    fn whole_scale_uses_optical_size_and_derived_tracking() {
         let t = typography();
         for (token, s) in t.scale() {
             assert_eq!(
@@ -281,7 +281,7 @@ mod tests {
     }
 
     #[test]
-    fn ukuran_body_13pt_ala_macos() {
+    fn body_size_is_13pt_like_macos() {
         let t = typography();
         assert_eq!(t.body_size, 13.0);
         assert!((t.get(FontToken::Body).line_height_px() - 16.0).abs() < 1e-4);
@@ -289,10 +289,10 @@ mod tests {
     }
 
     #[test]
-    fn bayangan_lebih_pekat_di_dark_mode() {
-        let terang = shadows(Appearance::Light);
-        let gelap = shadows(Appearance::Dark);
-        assert!(gelap.md.ambient.color.a > terang.md.ambient.color.a);
-        assert!(gelap.xl.key.color.a <= 1.0);
+    fn shadows_are_denser_in_dark_mode() {
+        let light = shadows(Appearance::Light);
+        let dark = shadows(Appearance::Dark);
+        assert!(dark.md.ambient.color.a > light.md.ambient.color.a);
+        assert!(dark.xl.key.color.a <= 1.0);
     }
 }

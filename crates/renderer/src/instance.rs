@@ -107,11 +107,11 @@ impl QuadInstance {
     /// boxes, fully transparent colors, zero-width borders, and subtrees whose
     /// transform has collapsed to no area.
     fn is_visible(&self) -> bool {
-        let punya_luas = self.bounds[2] > 0.0 && self.bounds[3] > 0.0;
-        let isi = self.background[3] > 0.0;
-        let garis = self.params[0] > 0.0 && self.border[3] > 0.0;
+        let has_area = self.bounds[2] > 0.0 && self.bounds[3] > 0.0;
+        let content = self.background[3] > 0.0;
+        let line = self.params[0] > 0.0 && self.border[3] > 0.0;
         let det = self.xform[0] * self.xform[3] - self.xform[1] * self.xform[2];
-        punya_luas && (isi || garis) && det.abs() > 1e-9
+        has_area && (content || line) && det.abs() > 1e-9
     }
 
     /// Apply a transform: the centre moves, the half size does not, and the
@@ -333,10 +333,10 @@ impl DrawList {
     }
 
     fn pop_clip(&mut self) {
-        let ada = self.stack.pop().is_some();
+        let exists = self.stack.pop().is_some();
         // `Scene` guarantees these are balanced; if they are not, a frame drawn
         // unclipped beats panicking in the middle of the render path.
-        debug_assert!(ada, "PopClip without PushClip");
+        debug_assert!(exists, "PopClip without PushClip");
     }
 
     fn push_transform(&mut self, transform: Transform) {
@@ -344,8 +344,8 @@ impl DrawList {
     }
 
     fn pop_transform(&mut self) {
-        let ada = self.transforms.pop().is_some();
-        debug_assert!(ada, "PopTransform without PushTransform");
+        let exists = self.transforms.pop().is_some();
+        debug_assert!(exists, "PopTransform without PushTransform");
     }
 
     /// Open a layer: close the current step, then start drawing into a fresh
@@ -439,9 +439,9 @@ impl DrawList {
         // Batches never straddle a step boundary: two render passes cannot share
         // one `draw`, so merging across them would draw a layer's contents into
         // its parent as well.
-        let bisa_gabung = self.batches.len() as u32 > self.step_first_batch
+        let can_merge = self.batches.len() as u32 > self.step_first_batch
             && self.batches.last().is_some_and(|b| b.clip == clip);
-        if bisa_gabung {
+        if can_merge {
             if let Some(batch) = self.batches.last_mut() {
                 batch.end = index + 1;
             }
@@ -455,8 +455,8 @@ impl DrawList {
         self.instances.push(instance);
     }
 
-    fn reserve(&mut self, tambahan: usize) {
-        self.instances.reserve(tambahan);
+    fn reserve(&mut self, extra: usize) {
+        self.instances.reserve(extra);
     }
 }
 
@@ -510,9 +510,9 @@ pub(crate) fn fill_draw_list(
             // frame still draws — but it MUST show up as a named arm above as
             // soon as the backend supports it, so "not implemented" can never
             // masquerade as "working".
-            lain => debug_assert!(
+            other => debug_assert!(
                 false,
-                "draw command not supported by this backend: {lain:?}"
+                "draw command not supported by this backend: {other:?}"
             ),
         }
     }
@@ -570,20 +570,20 @@ fn fill_glyph_run(
     } else {
         1.0
     };
-    let warna = space.encode(run.color);
+    let color = space.encode(run.color);
     out.reserve(run.len());
 
     for glyph in &run.glyphs {
         // An id that has gone stale (the atlas was rebuilt when it filled up)
         // is lost for one frame — far better than drawing the wrong glyph.
-        let Some(letak) = glyphs.placement(glyph.image) else {
+        let Some(placed_at) = glyphs.placement(glyph.image) else {
             continue;
         };
-        if letak.region.is_empty() {
+        if placed_at.region.is_empty() {
             continue;
         }
-        let ukuran_atlas = glyphs.atlas_size(letak.format);
-        if ukuran_atlas == 0 {
+        let atlas_size = glyphs.atlas_size(placed_at.format);
+        if atlas_size == 0 {
             continue;
         }
 
@@ -591,10 +591,10 @@ fn fill_glyph_run(
         // its width and height are exactly the bitmap's size in the atlas.
         let mut x0 = (glyph.bounds.min_x() * scale).round();
         let mut y0 = (glyph.bounds.min_y() * scale).round();
-        let mut x1 = x0 + letak.region.width as f32;
-        let mut y1 = y0 + letak.region.height as f32;
+        let mut x1 = x0 + placed_at.region.width as f32;
+        let mut y1 = y0 + placed_at.region.height as f32;
 
-        let [mut u0, mut v0, mut u1, mut v1] = letak.region.uv(ukuran_atlas);
+        let [mut u0, mut v0, mut u1, mut v1] = placed_at.region.uv(atlas_size);
 
         // Run clipping (truncation/ellipsis, scroll views) is resolved on the
         // CPU: the box is cut and the UVs are cut proportionally with it. That
@@ -610,10 +610,10 @@ fn fill_glyph_run(
             if nx1 <= nx0 || ny1 <= ny0 {
                 continue;
             }
-            let (lebar, tinggi) = (x1 - x0, y1 - y0);
+            let (width, height) = (x1 - x0, y1 - y0);
             let (du, dv) = (u1 - u0, v1 - v0);
-            let (au0, av0) = ((nx0 - x0) / lebar, (ny0 - y0) / tinggi);
-            let (au1, av1) = ((nx1 - x0) / lebar, (ny1 - y0) / tinggi);
+            let (au0, av0) = ((nx0 - x0) / width, (ny0 - y0) / height);
+            let (au1, av1) = ((nx1 - x0) / width, (ny1 - y0) / height);
             u1 = u0 + du * au1;
             v1 = v0 + dv * av1;
             u0 += du * au0;
@@ -633,10 +633,10 @@ fn fill_glyph_run(
                 (y1 - y0) * 0.5 / scale,
             ],
             radii: [u0, v0, u1, v1],
-            background: warna,
+            background: color,
             border: [0.0; 4],
             params: [
-                match letak.format {
+                match placed_at.format {
                     GlyphFormat::Mask => ATLAS_MASK,
                     GlyphFormat::Color => ATLAS_COLOR,
                 },
@@ -676,43 +676,43 @@ fn fill_stroke(stroke: &Stroke, space: ColorSpace, out: &mut DrawList) {
         return;
     }
     let hw = stroke.half_width();
-    let warna = space.encode(stroke.color);
+    let color = space.encode(stroke.color);
     let cap = if stroke.cap.is_round() {
         CAP_ROUND
     } else {
         CAP_FLAT
     };
-    let perpanjangan = stroke.cap.extension(stroke.width);
+    let extension = stroke.cap.extension(stroke.width);
     let total = stroke.segment_count();
     out.reserve(total + stroke.points.len());
 
     for (i, (mut a, mut b)) in stroke.segments().enumerate() {
-        if !titik_waras(a) || !titik_waras(b) {
+        if !sane_point(a) || !sane_point(b) {
             continue;
         }
         // A square cap is a butt cap on a path extended by half a width — doing
         // that extension here is why the shader needs no cap branch at all. Only
         // the outer ends of an open path have caps.
-        if perpanjangan > 0.0 && !stroke.closed {
+        if extension > 0.0 && !stroke.closed {
             let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let panjang = (dx * dx + dy * dy).sqrt();
-            if panjang > 1e-6 {
-                let (ux, uy) = (dx / panjang, dy / panjang);
+            let length = (dx * dx + dy * dy).sqrt();
+            if length > 1e-6 {
+                let (ux, uy) = (dx / length, dy / length);
                 if i == 0 {
-                    a = Point::new(a.x - ux * perpanjangan, a.y - uy * perpanjangan);
+                    a = Point::new(a.x - ux * extension, a.y - uy * extension);
                 }
                 if i + 1 == total {
-                    b = Point::new(b.x + ux * perpanjangan, b.y + uy * perpanjangan);
+                    b = Point::new(b.x + ux * extension, b.y + uy * extension);
                 }
             }
         }
         if stroke
             .clip
-            .is_some_and(|clip| !ruas_terlihat(a, b, hw, clip))
+            .is_some_and(|clip| !visible_segment(a, b, hw, clip))
         {
             continue;
         }
-        out.push(segment_instance(a, b, hw, warna, cap));
+        out.push(segment_instance(a, b, hw, color, cap));
     }
 
     // Round joins: one dot per interior vertex. Affordable for exactly the
@@ -720,18 +720,18 @@ fn fill_stroke(stroke: &Stroke, space: ColorSpace, out: &mut DrawList) {
     // data points, not as many as pixels.
     if stroke.join.needs_vertex_dot() && hw > 0.0 {
         let n = stroke.points.len();
-        let (dari, sampai) = if stroke.closed { (0, n) } else { (1, n - 1) };
-        for p in stroke.points[dari..sampai.max(dari)].iter().copied() {
-            if !titik_waras(p) {
+        let (from, until) = if stroke.closed { (0, n) } else { (1, n - 1) };
+        for p in stroke.points[from..until.max(from)].iter().copied() {
+            if !sane_point(p) {
                 continue;
             }
             if stroke
                 .clip
-                .is_some_and(|clip| !ruas_terlihat(p, p, hw, clip))
+                .is_some_and(|clip| !visible_segment(p, p, hw, clip))
             {
                 continue;
             }
-            out.push(segment_instance(p, p, hw, warna, CAP_ROUND));
+            out.push(segment_instance(p, p, hw, color, CAP_ROUND));
         }
     }
 }
@@ -763,7 +763,7 @@ fn segment_instance(
     }
 }
 
-fn titik_waras(p: Point) -> bool {
+fn sane_point(p: Point) -> bool {
     p.x.is_finite() && p.y.is_finite()
 }
 
@@ -772,16 +772,16 @@ fn titik_waras(p: Point) -> bool {
 /// Whole segments are dropped here rather than cut: a capsule cannot be trimmed
 /// proportionally the way a glyph's UV rect can, so partial coverage is left to
 /// the scissor rect that a `PushClip` sets anyway.
-fn ruas_terlihat(a: Point, b: Point, half_width: f32, clip: Rect) -> bool {
+fn visible_segment(a: Point, b: Point, half_width: f32, clip: Rect) -> bool {
     let min_x = a.x.min(b.x) - half_width;
     let min_y = a.y.min(b.y) - half_width;
-    let kotak = Rect::new(
+    let bounds = Rect::new(
         min_x,
         min_y,
         (a.x.max(b.x) + half_width) - min_x,
         (a.y.max(b.y) + half_width) - min_y,
     );
-    kotak.intersects(clip)
+    bounds.intersects(clip)
 }
 
 /// One [`ImageQuad`] → one textured instance sampling the image atlas.
@@ -834,14 +834,14 @@ fn fill_image(image: &ImageQuad, space: ColorSpace, images: &dyn ImageSource, ou
 }
 
 fn quad_instance(quad: &Quad, space: ColorSpace) -> QuadInstance {
-    let batas = (quad.rect.size.min_side() * 0.5).max(0.0);
+    let limit = (quad.rect.size.min_side() * 0.5).max(0.0);
     QuadInstance {
         bounds: bounds_of(quad.rect),
         radii: radii_of(quad.corners, quad.rect.size),
         background: space.encode(quad.background),
         border: space.encode(quad.border_color),
         params: [
-            quad.border_width.clamp(0.0, batas),
+            quad.border_width.clamp(0.0, limit),
             quad.corners.style.superellipse_exponent(),
             0.0,
             KIND_QUAD,
@@ -883,14 +883,14 @@ fn bounds_of(rect: Rect) -> [f32; 4] {
 /// the nominal radius, §3.6). Because it is applied here, the shader only
 /// receives finished numbers and never needs to know what a preset is.
 fn radii_of(corners: Corners, size: Size) -> [f32; 4] {
-    let batas = (size.min_side() * 0.5).max(0.0);
-    let faktor = corners.style.extent_factor();
-    let skala = |r: f32| (r.max(0.0) * faktor).min(batas);
+    let limit = (size.min_side() * 0.5).max(0.0);
+    let factor = corners.style.extent_factor();
+    let scale = |r: f32| (r.max(0.0) * factor).min(limit);
     [
-        skala(corners.radii.top_left),
-        skala(corners.radii.top_right),
-        skala(corners.radii.bottom_right),
-        skala(corners.radii.bottom_left),
+        scale(corners.radii.top_left),
+        scale(corners.radii.top_right),
+        scale(corners.radii.bottom_right),
+        scale(corners.radii.bottom_left),
     ]
 }
 
@@ -926,43 +926,43 @@ mod tests {
     /// through `GlyphSource` (§3.2) — if it secretly needed `silka-text`, this
     /// test could not be written.
     #[derive(Debug, Default)]
-    struct AtlasPalsu {
-        ukuran: u32,
-        piksel: Vec<u8>,
-        letak: HashMap<GlyphImageId, GlyphPlacement>,
+    struct FakeAtlas {
+        size: u32,
+        pixels: Vec<u8>,
+        placed_at: HashMap<GlyphImageId, GlyphPlacement>,
         dirty: Option<AtlasRegion>,
     }
 
-    impl AtlasPalsu {
-        fn baru(ukuran: u32) -> Self {
+    impl FakeAtlas {
+        fn new(size: u32) -> Self {
             Self {
-                ukuran,
-                piksel: vec![0; (ukuran * ukuran) as usize],
-                letak: HashMap::new(),
+                size,
+                pixels: vec![0; (size * size) as usize],
+                placed_at: HashMap::new(),
                 dirty: None,
             }
         }
 
-        fn taruh(&mut self, raw: u32, region: AtlasRegion) -> GlyphImageId {
+        fn put(&mut self, raw: u32, region: AtlasRegion) -> GlyphImageId {
             let id = GlyphImageId::from_raw(raw);
-            self.letak
+            self.placed_at
                 .insert(id, GlyphPlacement::new(GlyphFormat::Mask, region));
             self.dirty = Some(region);
             id
         }
     }
 
-    impl GlyphSource for AtlasPalsu {
+    impl GlyphSource for FakeAtlas {
         fn atlas_size(&self, format: GlyphFormat) -> u32 {
             match format {
-                GlyphFormat::Mask => self.ukuran,
+                GlyphFormat::Mask => self.size,
                 GlyphFormat::Color => 0,
             }
         }
 
         fn atlas_pixels(&self, format: GlyphFormat) -> &[u8] {
             match format {
-                GlyphFormat::Mask => &self.piksel,
+                GlyphFormat::Mask => &self.pixels,
                 GlyphFormat::Color => &[],
             }
         }
@@ -975,11 +975,11 @@ mod tests {
         }
 
         fn placement(&self, image: GlyphImageId) -> Option<GlyphPlacement> {
-            self.letak.get(&image).copied()
+            self.placed_at.get(&image).copied()
         }
     }
 
-    fn kartu(style: CornerStyle) -> Quad {
+    fn card(style: CornerStyle) -> Quad {
         Quad::new(Rect::new(20.0, 40.0, 200.0, 100.0))
             .background(Color::hex(0xFFFFFF))
             .corners(Corners::uniform(16.0, style))
@@ -991,7 +991,7 @@ mod tests {
             .to_vec()
     }
 
-    fn instances_teks(scene: &Scene, scale: f32, atlas: &AtlasPalsu) -> Vec<QuadInstance> {
+    fn text_instances(scene: &Scene, scale: f32, atlas: &FakeAtlas) -> Vec<QuadInstance> {
         draw_list_from_scene(scene, ColorSpace::Srgb, scale, atlas)
             .instances()
             .to_vec()
@@ -1003,51 +1003,51 @@ mod tests {
             .to_vec()
     }
 
-    fn kotak(x: f32, y: f32, w: f32, h: f32) -> Quad {
+    fn bounds(x: f32, y: f32, w: f32, h: f32) -> Quad {
         Quad::new(Rect::new(x, y, w, h)).background(Color::WHITE)
     }
 
-    fn scene_dengan(command: impl Into<Command>) -> Scene {
+    fn scene_with(command: impl Into<Command>) -> Scene {
         let mut s = Scene::new(Color::BLACK);
         s.push(command);
         s
     }
 
     #[test]
-    fn tata_letak_instance_adalah_enam_vec4_tanpa_padding() {
+    fn the_instance_layout_is_six_vec4_without_padding() {
         assert_eq!(QuadInstance::SIZE, 96);
         assert_eq!(core::mem::align_of::<QuadInstance>(), 4);
-        let dua = [QuadInstance::default(); 2];
-        assert_eq!(as_bytes(&dua).len(), 192);
+        let two = [QuadInstance::default(); 2];
+        assert_eq!(as_bytes(&two).len(), 192);
     }
 
     #[test]
-    fn instance_default_membawa_matriks_identitas() {
+    fn a_default_instance_carries_the_identity_matrix() {
         // A zero matrix would collapse every vertex onto the instance centre, so
         // "default" must mean identity, not zero.
         assert_eq!(QuadInstance::default().xform, [1.0, 0.0, 0.0, 1.0]);
-        let i = instances(&scene_dengan(kartu(CornerStyle::Arc)));
+        let i = instances(&scene_with(card(CornerStyle::Arc)));
         assert_eq!(i[0].xform, [1.0, 0.0, 0.0, 1.0]);
     }
 
     #[test]
-    fn kotak_dipetakan_ke_pusat_dan_setengah_ukuran() {
-        let i = instances(&scene_dengan(kartu(CornerStyle::Arc)));
+    fn a_box_maps_to_its_center_and_half_size() {
+        let i = instances(&scene_with(card(CornerStyle::Arc)));
         assert_eq!(i.len(), 1);
         assert_eq!(i[0].bounds, [120.0, 90.0, 100.0, 50.0]);
         assert_eq!(i[0].params[3], KIND_QUAD);
     }
 
     #[test]
-    fn arc_memakai_radius_apa_adanya_dan_eksponen_dua() {
-        let i = instances(&scene_dengan(kartu(CornerStyle::Arc)));
+    fn arc_uses_the_radius_as_is_and_exponent_two() {
+        let i = instances(&scene_with(card(CornerStyle::Arc)));
         assert_eq!(i[0].radii, [16.0; 4]);
         assert_eq!(i[0].params[1], 2.0);
     }
 
     #[test]
-    fn squircle_melebarkan_radius_dan_menaikkan_eksponen() {
-        let i = instances(&scene_dengan(kartu(CornerStyle::squircle())));
+    fn squircle_widens_the_radius_and_raises_the_exponent() {
+        let i = instances(&scene_with(card(CornerStyle::squircle())));
         // 16 × 1.528 — an Apple corner starts curving earlier.
         assert!(
             (i[0].radii[0] - 16.0 * 1.528).abs() < 0.05,
@@ -1058,20 +1058,20 @@ mod tests {
     }
 
     #[test]
-    fn radius_tidak_pernah_melebihi_separuh_sisi_terpendek() {
+    fn the_radius_never_exceeds_half_the_shortest_side() {
         // The `radius_full` token (9999) on a pill: it must come out as exactly
         // half the height, both for arc and after the squircle factor.
         for style in [CornerStyle::Arc, CornerStyle::squircle()] {
-            let pil = Quad::new(Rect::new(0.0, 0.0, 120.0, 32.0))
+            let pill = Quad::new(Rect::new(0.0, 0.0, 120.0, 32.0))
                 .background(Color::WHITE)
                 .corners(Corners::uniform(9999.0, style));
-            let i = instances(&scene_dengan(pil));
+            let i = instances(&scene_with(pill));
             assert_eq!(i[0].radii, [16.0; 4], "{style:?}");
         }
     }
 
     #[test]
-    fn radius_per_sudut_urut_tl_tr_br_bl() {
+    fn per_corner_radii_are_ordered_tl_tr_br_bl() {
         let q = Quad::new(Rect::new(0.0, 0.0, 100.0, 100.0))
             .background(Color::WHITE)
             .corners(Corners::new(
@@ -1083,35 +1083,35 @@ mod tests {
                 },
                 CornerStyle::Arc,
             ));
-        let i = instances(&scene_dengan(q));
+        let i = instances(&scene_with(q));
         assert_eq!(i[0].radii, [1.0, 2.0, 3.0, 4.0]);
     }
 
     #[test]
-    fn border_dibatasi_agar_tidak_melipat_bentuk() {
+    fn the_border_is_limited_so_the_shape_does_not_fold() {
         let q = Quad::new(Rect::new(0.0, 0.0, 100.0, 20.0))
             .background(Color::WHITE)
             .border(50.0, Color::BLACK);
-        let i = instances(&scene_dengan(q));
+        let i = instances(&scene_with(q));
         assert_eq!(i[0].params[0], 10.0);
     }
 
     #[test]
-    fn target_srgb_menerima_warna_linear() {
+    fn an_srgb_target_receives_linear_colors() {
         let q = Quad::new(Rect::new(0.0, 0.0, 10.0, 10.0)).background(Color::srgb(0.5, 0.5, 0.5));
-        let s = scene_dengan(q);
+        let s = scene_with(q);
         let linear = draw_list_from_scene(&s, ColorSpace::Linear, 1.0, &NoGlyphs);
         let linear = linear.instances();
-        let apa_adanya = draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs);
-        let apa_adanya = apa_adanya.instances();
+        let as_is = draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs);
+        let as_is = as_is.instances();
         assert!((linear[0].background[0] - 0.214_041).abs() < 1e-4);
-        assert!((apa_adanya[0].background[0] - 0.5).abs() < 1e-6);
+        assert!((as_is[0].background[0] - 0.5).abs() < 1e-6);
         // Alpha is never linearized.
         assert_eq!(linear[0].background[3], 1.0);
     }
 
     #[test]
-    fn perintah_tak_terlihat_tidak_pernah_sampai_ke_gpu() {
+    fn an_invisible_command_never_reaches_the_gpu() {
         let mut s = Scene::new(Color::BLACK);
         // A transparent box with no border.
         s.push(Quad::new(Rect::new(0.0, 0.0, 10.0, 10.0)));
@@ -1123,16 +1123,16 @@ mod tests {
     }
 
     #[test]
-    fn kotak_transparan_dengan_border_tetap_digambar() {
+    fn a_transparent_box_with_a_border_is_still_drawn() {
         let q = Quad::new(Rect::new(0.0, 0.0, 10.0, 10.0)).border(1.0, Color::WHITE);
-        assert_eq!(instances(&scene_dengan(q)).len(), 1);
+        assert_eq!(instances(&scene_with(q)).len(), 1);
     }
 
     #[test]
-    fn bayangan_ganda_menjadi_dua_instance_di_belakang_kotak() {
+    fn a_double_shadow_becomes_two_instances_behind_the_box() {
         let mut s = Scene::new(Color::BLACK);
         s.push_shadowed(
-            kartu(CornerStyle::squircle()),
+            card(CornerStyle::squircle()),
             ShadowPair::new(
                 Shadow::new(Color::BLACK.with_alpha(0.08), 40.0).offset(0.0, 12.0),
                 Shadow::new(Color::BLACK.with_alpha(0.14), 12.0).offset(0.0, 4.0),
@@ -1153,46 +1153,46 @@ mod tests {
     }
 
     #[test]
-    fn bayangan_mewarisi_eksponen_sudut_kotaknya() {
-        for (style, eksponen) in [(CornerStyle::Arc, 2.0), (CornerStyle::squircle(), 4.0)] {
+    fn a_shadow_inherits_the_corner_exponent_of_its_box() {
+        for (style, exponent) in [(CornerStyle::Arc, 2.0), (CornerStyle::squircle(), 4.0)] {
             let mut s = Scene::new(Color::BLACK);
             s.push_shadowed(
-                kartu(style),
+                card(style),
                 ShadowPair::new(
                     Shadow::new(Color::BLACK.with_alpha(0.2), 20.0),
                     Shadow::NONE,
                 ),
             );
             let i = instances(&s);
-            assert!((i[0].params[1] - eksponen).abs() < 1e-5, "{style:?}");
+            assert!((i[0].params[1] - exponent).abs() < 1e-5, "{style:?}");
         }
     }
 
     #[test]
-    fn bayangan_transparan_dibuang() {
+    fn transparent_shadow_is_dropped() {
         let mut s = Scene::new(Color::BLACK);
         s.push(ShadowQuad::for_quad(
-            &kartu(CornerStyle::Arc),
+            &card(CornerStyle::Arc),
             Shadow::new(Color::TRANSPARENT, 20.0),
         ));
         assert!(instances(&s).is_empty());
     }
 
     #[test]
-    fn scene_kosong_tidak_menghasilkan_instance() {
+    fn an_empty_scene_produces_no_instances() {
         assert!(instances(&Scene::new(Color::BLACK)).is_empty());
     }
 
     // ---- Clip batches ----------------------------------------------------
 
     #[test]
-    fn scene_tanpa_clip_tetap_satu_batch() {
+    fn a_scene_without_clips_stays_one_batch() {
         // A regression guard on batching: adding clip support must NOT make an
         // ordinary UI (one that clips nothing) use more than one draw.
         let mut s = Scene::new(Color::BLACK);
-        s.push(kotak(0.0, 0.0, 10.0, 10.0));
-        s.push(kotak(20.0, 0.0, 10.0, 10.0));
-        s.push(kotak(40.0, 0.0, 10.0, 10.0));
+        s.push(bounds(0.0, 0.0, 10.0, 10.0));
+        s.push(bounds(20.0, 0.0, 10.0, 10.0));
+        s.push(bounds(40.0, 0.0, 10.0, 10.0));
         assert_eq!(
             batches(&s),
             vec![InstanceBatch {
@@ -1204,15 +1204,15 @@ mod tests {
     }
 
     #[test]
-    fn clip_memecah_daftar_menjadi_tiga_batch_berurutan() {
+    fn a_clip_splits_the_list_into_three_consecutive_batches() {
         let clip = Rect::new(0.0, 0.0, 50.0, 50.0);
         let mut s = Scene::new(Color::BLACK);
-        s.push(kotak(0.0, 0.0, 10.0, 10.0));
+        s.push(bounds(0.0, 0.0, 10.0, 10.0));
         s.push(Command::PushClip(clip));
-        s.push(kotak(0.0, 0.0, 100.0, 100.0));
-        s.push(kotak(0.0, 0.0, 100.0, 100.0));
+        s.push(bounds(0.0, 0.0, 100.0, 100.0));
+        s.push(bounds(0.0, 0.0, 100.0, 100.0));
         s.push(Command::PopClip);
-        s.push(kotak(60.0, 60.0, 10.0, 10.0));
+        s.push(bounds(60.0, 60.0, 10.0, 10.0));
 
         assert_eq!(
             batches(&s),
@@ -1233,58 +1233,58 @@ mod tests {
                     end: 4
                 },
             ],
-            "urutan gambar harus terjaga, dan batch baru hanya saat clip berubah"
+            "draw order must be kept, and a new batch starts only when the clip changes"
         );
     }
 
     #[test]
-    fn clip_bersarang_dipulihkan_ke_kotak_induk_setelah_pop() {
+    fn a_nested_clip_restores_the_parent_box_after_pop() {
         // The heart of why the backend still needs a STACK even though core
         // already did the intersecting: `PopClip` does not carry the parent
         // rect. Without the stack, the third box would also be clipped by the
         // inner viewport.
-        let luar = Rect::new(0.0, 0.0, 100.0, 100.0);
-        let dalam = Rect::new(0.0, 0.0, 20.0, 20.0); // already = outer ∩ inner
+        let outer = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let inner = Rect::new(0.0, 0.0, 20.0, 20.0); // already = outer ∩ inner
         let mut s = Scene::new(Color::BLACK);
-        s.push(Command::PushClip(luar));
-        s.push(kotak(0.0, 0.0, 200.0, 200.0));
-        s.push(Command::PushClip(dalam));
-        s.push(kotak(0.0, 0.0, 200.0, 200.0));
+        s.push(Command::PushClip(outer));
+        s.push(bounds(0.0, 0.0, 200.0, 200.0));
+        s.push(Command::PushClip(inner));
+        s.push(bounds(0.0, 0.0, 200.0, 200.0));
         s.push(Command::PopClip);
-        s.push(kotak(0.0, 0.0, 200.0, 200.0));
+        s.push(bounds(0.0, 0.0, 200.0, 200.0));
         s.push(Command::PopClip);
 
         let b = batches(&s);
         assert_eq!(b.len(), 3);
-        assert_eq!(b[0].clip, Some(luar));
-        assert_eq!(b[1].clip, Some(dalam));
-        assert_eq!(b[2].clip, Some(luar), "clip induk harus kembali berlaku");
+        assert_eq!(b[0].clip, Some(outer));
+        assert_eq!(b[1].clip, Some(inner));
+        assert_eq!(b[2].clip, Some(outer), "the parent clip must apply again");
     }
 
     #[test]
-    fn clip_yang_sama_berturut_turut_tidak_memecah_batch() {
+    fn identical_consecutive_clips_do_not_split_the_batch() {
         // Two sibling scroll views with identical viewports: their batches may
         // merge, but ONLY because the rects are genuinely the same.
         let clip = Rect::new(0.0, 0.0, 50.0, 50.0);
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushClip(clip));
-        s.push(kotak(0.0, 0.0, 10.0, 10.0));
+        s.push(bounds(0.0, 0.0, 10.0, 10.0));
         s.push(Command::PopClip);
         s.push(Command::PushClip(clip));
-        s.push(kotak(20.0, 0.0, 10.0, 10.0));
+        s.push(bounds(20.0, 0.0, 10.0, 10.0));
         s.push(Command::PopClip);
         assert_eq!(batches(&s).len(), 1);
     }
 
     #[test]
-    fn clip_kosong_membuang_isinya_sebelum_menyentuh_gpu() {
+    fn an_empty_clip_drops_its_content_before_touching_the_gpu() {
         // A viewport collapsed to zero: not a single pixel can get through, so
         // its instances need not be uploaded at all.
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushClip(Rect::new(10.0, 10.0, 0.0, 30.0)));
-        s.push(kotak(0.0, 0.0, 100.0, 100.0));
+        s.push(bounds(0.0, 0.0, 100.0, 100.0));
         s.push(Command::PopClip);
-        s.push(kotak(0.0, 0.0, 10.0, 10.0));
+        s.push(bounds(0.0, 0.0, 10.0, 10.0));
 
         let list = draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs);
         assert_eq!(list.instances().len(), 1);
@@ -1293,14 +1293,14 @@ mod tests {
     }
 
     #[test]
-    fn clip_terbalik_tidak_dinormalkan_menjadi_kotak_berisi() {
+    fn an_inverted_clip_is_not_normalised_into_a_filled_box() {
         // A rect whose size went negative is empty, not a rect drawn backwards.
         // `Transform::map_rect` takes the bounding box of the mapped corners and
         // would hand back a rect with real positive area, which is how a clip
         // meant to hide everything ends up revealing a corner of the surface.
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushClip(Rect::new(32.0, 32.0, -48.0, -48.0)));
-        s.push(kotak(0.0, 0.0, 100.0, 100.0));
+        s.push(bounds(0.0, 0.0, 100.0, 100.0));
         s.push(Command::PopClip);
 
         let list = draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs);
@@ -1309,7 +1309,7 @@ mod tests {
     }
 
     #[test]
-    fn pembungkus_clip_tanpa_isi_tidak_menyisakan_batch() {
+    fn a_clip_wrapper_without_content_leaves_no_batch() {
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushClip(Rect::new(0.0, 0.0, 50.0, 50.0)));
         s.push(Command::PopClip);
@@ -1317,15 +1317,15 @@ mod tests {
     }
 
     #[test]
-    fn glyph_di_dalam_clip_ikut_batch_yang_sama() {
-        let mut atlas = AtlasPalsu::baru(64);
-        let id = atlas.taruh(9, AtlasRegion::new(0, 0, 8, 8));
+    fn glyphs_inside_a_clip_join_the_same_batch() {
+        let mut atlas = FakeAtlas::new(64);
+        let id = atlas.put(9, AtlasRegion::new(0, 0, 8, 8));
         let clip = Rect::new(0.0, 0.0, 40.0, 4.0);
         let mut run = GlyphRun::new(Color::WHITE);
         run.push(Glyph::new(id, Rect::new(0.0, 0.0, 8.0, 8.0)));
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushClip(clip));
-        s.push(kotak(0.0, 0.0, 100.0, 100.0));
+        s.push(bounds(0.0, 0.0, 100.0, 100.0));
         s.push(run);
         s.push(Command::PopClip);
 
@@ -1342,13 +1342,13 @@ mod tests {
     }
 
     #[test]
-    fn instance_tak_terlihat_tidak_membuka_batch() {
+    fn an_invisible_instance_does_not_open_a_batch() {
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushClip(Rect::new(0.0, 0.0, 50.0, 50.0)));
         // Transparent: dropped, so this clip's batch is never opened.
         s.push(Quad::new(Rect::new(0.0, 0.0, 10.0, 10.0)));
         s.push(Command::PopClip);
-        s.push(kotak(0.0, 0.0, 10.0, 10.0));
+        s.push(bounds(0.0, 0.0, 10.0, 10.0));
         assert_eq!(
             batches(&s),
             vec![InstanceBatch {
@@ -1360,13 +1360,13 @@ mod tests {
     }
 
     #[test]
-    fn daftar_dipakai_ulang_tanpa_menyisakan_clip_frame_sebelumnya() {
+    fn a_reused_list_keeps_no_clip_from_the_previous_frame() {
         // The clip stack must be reset too: otherwise the next frame inherits
         // the previous frame's viewport and the whole UI gets clipped.
         let mut list = DrawList::default();
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushClip(Rect::new(0.0, 0.0, 10.0, 10.0)));
-        s.push(kotak(0.0, 0.0, 100.0, 100.0));
+        s.push(bounds(0.0, 0.0, 100.0, 100.0));
         s.push(Command::PopClip);
         fill_draw_list(&s, ColorSpace::Srgb, 1.0, &NoGlyphs, &NoImages, &mut list);
         assert_eq!(
@@ -1375,7 +1375,7 @@ mod tests {
         );
 
         let mut s2 = Scene::new(Color::BLACK);
-        s2.push(kotak(0.0, 0.0, 100.0, 100.0));
+        s2.push(bounds(0.0, 0.0, 100.0, 100.0));
         fill_draw_list(&s2, ColorSpace::Srgb, 1.0, &NoGlyphs, &NoImages, &mut list);
         assert_eq!(
             list.batches(),
@@ -1389,9 +1389,9 @@ mod tests {
 
     // ---- Glyph path ------------------------------------------------------
 
-    fn scene_teks(atlas: &mut AtlasPalsu, warna: Color) -> Scene {
-        let id = atlas.taruh(1, AtlasRegion::new(8, 16, 6, 10));
-        let mut run = GlyphRun::new(warna);
+    fn text_scene(atlas: &mut FakeAtlas, color: Color) -> Scene {
+        let id = atlas.put(1, AtlasRegion::new(8, 16, 6, 10));
+        let mut run = GlyphRun::new(color);
         run.push(Glyph::new(id, Rect::new(10.0, 20.0, 6.0, 10.0)));
         let mut s = Scene::new(Color::BLACK);
         s.push(run);
@@ -1399,12 +1399,12 @@ mod tests {
     }
 
     #[test]
-    fn glyph_run_menjadi_quad_bertekstur_dengan_uv_dari_atlas() {
-        let mut atlas = AtlasPalsu::baru(64);
-        let s = scene_teks(&mut atlas, Color::WHITE);
-        let i = instances_teks(&s, 1.0, &atlas);
+    fn a_glyph_run_becomes_textured_quads_with_atlas_uvs() {
+        let mut atlas = FakeAtlas::new(64);
+        let s = text_scene(&mut atlas, Color::WHITE);
+        let i = text_instances(&s, 1.0, &atlas);
 
-        assert_eq!(i.len(), 1, "satu glyph = satu instance");
+        assert_eq!(i.len(), 1, "one glyph = one instance");
         assert_eq!(i[0].params[3], KIND_GLYPH);
         assert_eq!(i[0].params[0], ATLAS_MASK);
         // Destination box: center (13, 25), half size (3, 5).
@@ -1417,13 +1417,13 @@ mod tests {
     }
 
     #[test]
-    fn warna_teks_datang_dari_run_bukan_dari_atlas() {
+    fn text_color_comes_from_the_run_not_from_the_atlas() {
         // One and the same bitmap must serve any token color — that is exactly
         // why the mask atlas stores only coverage.
-        let mut atlas = AtlasPalsu::baru(64);
+        let mut atlas = FakeAtlas::new(64);
         let label = Color::hex(0xFF3B30);
-        let s = scene_teks(&mut atlas, label);
-        let i = instances_teks(&s, 1.0, &atlas);
+        let s = text_scene(&mut atlas, label);
+        let i = text_instances(&s, 1.0, &atlas);
         assert_eq!(i[0].background, label.components());
 
         let linear = draw_list_from_scene(&s, ColorSpace::Linear, 1.0, &atlas);
@@ -1432,38 +1432,38 @@ mod tests {
     }
 
     #[test]
-    fn teks_transparan_tidak_pernah_sampai_ke_gpu() {
-        let mut atlas = AtlasPalsu::baru(64);
-        let s = scene_teks(&mut atlas, Color::TRANSPARENT);
-        assert!(instances_teks(&s, 1.0, &atlas).is_empty());
+    fn transparent_text_never_reaches_the_gpu() {
+        let mut atlas = FakeAtlas::new(64);
+        let s = text_scene(&mut atlas, Color::TRANSPARENT);
+        assert!(text_instances(&s, 1.0, &atlas).is_empty());
     }
 
     #[test]
-    fn kotak_glyph_disetel_ke_grid_piksel_fisik_pada_layar_2x() {
+    fn glyph_boxes_snap_to_the_physical_pixel_grid_at_2x() {
         // The key to crispness on Retina: one texel must land exactly on one
         // screen pixel. A logical box at 0.3 pt on scale 2 is rounded to the
         // nearest physical pixel, and its width is exactly the atlas bitmap's.
-        let mut atlas = AtlasPalsu::baru(128);
-        let id = atlas.taruh(2, AtlasRegion::new(0, 0, 13, 21));
+        let mut atlas = FakeAtlas::new(128);
+        let id = atlas.put(2, AtlasRegion::new(0, 0, 13, 21));
         let mut run = GlyphRun::new(Color::WHITE);
         run.push(Glyph::new(id, Rect::new(10.3, 20.4, 6.5, 10.5)));
         let mut s = Scene::new(Color::BLACK);
         s.push(run);
 
-        let i = instances_teks(&s, 2.0, &atlas);
+        let i = text_instances(&s, 2.0, &atlas);
         let (cx, cy, hw, hh) = (
             i[0].bounds[0],
             i[0].bounds[1],
             i[0].bounds[2],
             i[0].bounds[3],
         );
-        let fisik = |v: f32| v * 2.0;
+        let physical = |v: f32| v * 2.0;
         // The physical size is the bitmap size, exactly.
-        assert!((fisik(hw * 2.0) - 13.0).abs() < 1e-4, "{hw}");
-        assert!((fisik(hh * 2.0) - 21.0).abs() < 1e-4, "{hh}");
+        assert!((physical(hw * 2.0) - 13.0).abs() < 1e-4, "{hw}");
+        assert!((physical(hh * 2.0) - 21.0).abs() < 1e-4, "{hh}");
         // The left/top edges land on whole physical pixels (round(10.3×2) = 21).
-        let x0 = fisik(cx - hw);
-        let y0 = fisik(cy - hh);
+        let x0 = physical(cx - hw);
+        let y0 = physical(cy - hh);
         assert!((x0 - 21.0).abs() < 1e-3, "{x0}");
         assert!((y0 - 41.0).abs() < 1e-3, "{y0}");
         assert_eq!(x0.fract(), 0.0);
@@ -1471,8 +1471,8 @@ mod tests {
     }
 
     #[test]
-    fn id_glyph_yang_sudah_hangus_dilewatkan_bukan_digambar_asal() {
-        let atlas = AtlasPalsu::baru(64);
+    fn an_expired_glyph_id_is_skipped_not_drawn_anyway() {
+        let atlas = FakeAtlas::new(64);
         let mut run = GlyphRun::new(Color::WHITE);
         run.push(Glyph::new(
             GlyphImageId::from_raw(404),
@@ -1480,21 +1480,21 @@ mod tests {
         ));
         let mut s = Scene::new(Color::BLACK);
         s.push(run);
-        assert!(instances_teks(&s, 1.0, &atlas).is_empty());
+        assert!(text_instances(&s, 1.0, &atlas).is_empty());
     }
 
     #[test]
-    fn tanpa_sumber_atlas_teks_tidak_menghasilkan_piksel() {
+    fn without_an_atlas_source_text_produces_no_pixels() {
         // The same negative control as the headless rasterization tests.
-        let mut atlas = AtlasPalsu::baru(64);
-        let s = scene_teks(&mut atlas, Color::WHITE);
+        let mut atlas = FakeAtlas::new(64);
+        let s = text_scene(&mut atlas, Color::WHITE);
         assert!(draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs).is_empty());
     }
 
     #[test]
-    fn clip_memotong_kotak_dan_uv_secara_proporsional() {
-        let mut atlas = AtlasPalsu::baru(64);
-        let id = atlas.taruh(3, AtlasRegion::new(0, 0, 16, 16));
+    fn a_clip_cuts_the_box_and_uv_proportionally() {
+        let mut atlas = FakeAtlas::new(64);
+        let id = atlas.put(3, AtlasRegion::new(0, 0, 16, 16));
         let mut run = GlyphRun::new(Color::WHITE);
         run.push(Glyph::new(id, Rect::new(0.0, 0.0, 16.0, 16.0)));
         // The right half is cut away.
@@ -1502,9 +1502,9 @@ mod tests {
         let mut s = Scene::new(Color::BLACK);
         s.push(run);
 
-        let i = instances_teks(&s, 1.0, &atlas);
+        let i = text_instances(&s, 1.0, &atlas);
         assert_eq!(i.len(), 1);
-        assert_eq!(i[0].bounds, [4.0, 8.0, 4.0, 8.0], "kotak ikut terpotong");
+        assert_eq!(i[0].bounds, [4.0, 8.0, 4.0, 8.0], "the box is cut too");
         // The horizontal UV shrinks by half; the vertical one stays whole.
         assert!(
             (i[0].radii[2] - 8.0 / 64.0).abs() < 1e-6,
@@ -1519,23 +1519,23 @@ mod tests {
     }
 
     #[test]
-    fn glyph_di_luar_clip_tidak_digambar_sama_sekali() {
-        let mut atlas = AtlasPalsu::baru(64);
-        let id = atlas.taruh(4, AtlasRegion::new(0, 0, 8, 8));
+    fn a_glyph_outside_the_clip_is_not_drawn_at_all() {
+        let mut atlas = FakeAtlas::new(64);
+        let id = atlas.put(4, AtlasRegion::new(0, 0, 8, 8));
         let mut run = GlyphRun::new(Color::WHITE);
         run.push(Glyph::new(id, Rect::new(100.0, 0.0, 8.0, 8.0)));
         let run = run.clip(Rect::new(0.0, 0.0, 40.0, 20.0));
         let mut s = Scene::new(Color::BLACK);
         s.push(run);
-        assert!(instances_teks(&s, 1.0, &atlas).is_empty());
+        assert!(text_instances(&s, 1.0, &atlas).is_empty());
     }
 
     #[test]
-    fn urutan_gambar_terjaga_antara_kotak_dan_teks() {
+    fn draw_order_is_kept_between_boxes_and_text() {
         // This is what puts text ABOVE its background: instances come out in
         // scene command order, and it is all one draw call.
-        let mut atlas = AtlasPalsu::baru(64);
-        let id = atlas.taruh(5, AtlasRegion::new(0, 0, 4, 4));
+        let mut atlas = FakeAtlas::new(64);
+        let id = atlas.put(5, AtlasRegion::new(0, 0, 4, 4));
         let mut s = Scene::new(Color::BLACK);
         s.push(Quad::new(Rect::new(0.0, 0.0, 50.0, 50.0)).background(Color::WHITE));
         let mut run = GlyphRun::new(Color::hex(0x0A84FF));
@@ -1543,49 +1543,49 @@ mod tests {
         s.push(run);
         s.push(Quad::new(Rect::new(60.0, 0.0, 10.0, 10.0)).background(Color::WHITE));
 
-        let jenis: Vec<f32> = instances_teks(&s, 1.0, &atlas)
+        let kind: Vec<f32> = text_instances(&s, 1.0, &atlas)
             .iter()
             .map(|i| i.params[3])
             .collect();
-        assert_eq!(jenis, vec![KIND_QUAD, KIND_GLYPH, KIND_QUAD]);
+        assert_eq!(kind, vec![KIND_QUAD, KIND_GLYPH, KIND_QUAD]);
     }
 
     #[test]
-    fn satu_run_banyak_glyph_menjadi_satu_batch_berurutan() {
-        let mut atlas = AtlasPalsu::baru(64);
-        let a = atlas.taruh(6, AtlasRegion::new(0, 0, 5, 9));
-        let b = atlas.taruh(7, AtlasRegion::new(6, 0, 5, 9));
+    fn one_run_of_many_glyphs_becomes_one_contiguous_batch() {
+        let mut atlas = FakeAtlas::new(64);
+        let a = atlas.put(6, AtlasRegion::new(0, 0, 5, 9));
+        let b = atlas.put(7, AtlasRegion::new(6, 0, 5, 9));
         let mut run = GlyphRun::with_capacity(Color::WHITE, 2);
         run.push(Glyph::new(a, Rect::new(0.0, 0.0, 5.0, 9.0)));
         run.push(Glyph::new(b, Rect::new(6.0, 0.0, 5.0, 9.0)));
         let mut s = Scene::new(Color::BLACK);
         s.push(run);
 
-        let i = instances_teks(&s, 1.0, &atlas);
+        let i = text_instances(&s, 1.0, &atlas);
         assert_eq!(i.len(), 2);
         assert!(i.iter().all(|x| x.params[3] == KIND_GLYPH));
-        assert!(i[1].bounds[0] > i[0].bounds[0], "urut kiri ke kanan");
+        assert!(i[1].bounds[0] > i[0].bounds[0], "ordered left to right");
         // Same color = one batch: nothing separates the two.
         assert_eq!(i[0].background, i[1].background);
     }
 
     #[test]
-    fn glyph_tanpa_piksel_tidak_menghasilkan_instance() {
-        let mut atlas = AtlasPalsu::baru(64);
-        let id = atlas.taruh(8, AtlasRegion::new(0, 0, 0, 0));
+    fn a_glyph_without_pixels_produces_no_instance() {
+        let mut atlas = FakeAtlas::new(64);
+        let id = atlas.put(8, AtlasRegion::new(0, 0, 0, 0));
         let mut run = GlyphRun::new(Color::WHITE);
         run.push(Glyph::new(id, Rect::new(0.0, 0.0, 0.0, 0.0)));
         let mut s = Scene::new(Color::BLACK);
         s.push(run);
-        assert!(instances_teks(&s, 1.0, &atlas).is_empty());
+        assert!(text_instances(&s, 1.0, &atlas).is_empty());
     }
 
     #[test]
-    fn scale_factor_ngawur_tidak_membuat_kotak_nan() {
-        let mut atlas = AtlasPalsu::baru(64);
-        let s = scene_teks(&mut atlas, Color::WHITE);
+    fn a_nonsense_scale_factor_does_not_make_nan_boxes() {
+        let mut atlas = FakeAtlas::new(64);
+        let s = text_scene(&mut atlas, Color::WHITE);
         for scale in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-            let i = instances_teks(&s, scale, &atlas);
+            let i = text_instances(&s, scale, &atlas);
             assert_eq!(i.len(), 1, "scale {scale}");
             assert!(i[0].bounds.iter().all(|v| v.is_finite()), "scale {scale}");
         }
@@ -1593,7 +1593,7 @@ mod tests {
 
     // ---- Stroke ----------------------------------------------------------
 
-    fn garis_zigzag(width: f32) -> Stroke {
+    fn zigzag_line(width: f32) -> Stroke {
         let mut s = Stroke::new(Color::hex(0x0A84FF), width);
         s.extend([
             Point::new(0.0, 0.0),
@@ -1604,24 +1604,24 @@ mod tests {
     }
 
     #[test]
-    fn stroke_menjadi_satu_kapsul_per_ruas() {
+    fn a_stroke_becomes_one_capsule_per_segment() {
         // The claim that made this command worth writing: a two-segment line is
         // two instances, not forty boxes.
-        let i = instances(&scene_dengan(garis_zigzag(2.0).join(LineJoin::Bevel)));
+        let i = instances(&scene_with(zigzag_line(2.0).join(LineJoin::Bevel)));
         assert_eq!(i.len(), 2);
         assert!(i.iter().all(|x| x.params[3] == KIND_STROKE));
-        assert!(i.iter().all(|x| x.params[0] == 1.0), "setengah lebar");
+        assert!(i.iter().all(|x| x.params[0] == 1.0), "half the width");
     }
 
     #[test]
-    fn ujung_ruas_dibawa_relatif_terhadap_pusat_instance() {
+    fn segment_ends_are_relative_to_the_instance_center() {
         let s = Stroke::line(
             Point::new(0.0, 10.0),
             Point::new(40.0, 10.0),
             Color::WHITE,
             4.0,
         );
-        let i = instances(&scene_dengan(s));
+        let i = instances(&scene_with(s));
         assert_eq!(i.len(), 1);
         // Centre of the segment, and a box grown by half the width on each side.
         assert_eq!(i[0].bounds, [20.0, 10.0, 20.0 + 2.0, 2.0]);
@@ -1630,66 +1630,66 @@ mod tests {
     }
 
     #[test]
-    fn ruas_diagonal_tidak_kehilangan_ketebalannya() {
+    fn a_diagonal_segment_does_not_lose_its_thickness() {
         // The bug the old column rasteriser had: a steep segment must stay as
         // thick as a flat one, because the shape is a capsule, not a stack of
         // boxes.
-        let datar = instances(&scene_dengan(Stroke::line(
+        let flat = instances(&scene_with(Stroke::line(
             Point::ZERO,
             Point::new(100.0, 0.0),
             Color::WHITE,
             2.0,
         )));
-        let curam = instances(&scene_dengan(Stroke::line(
+        let steep = instances(&scene_with(Stroke::line(
             Point::ZERO,
             Point::new(10.0, 100.0),
             Color::WHITE,
             2.0,
         )));
-        assert_eq!(datar[0].params[0], curam[0].params[0]);
+        assert_eq!(flat[0].params[0], steep[0].params[0]);
     }
 
     #[test]
-    fn join_bulat_menambahkan_titik_di_simpul_dalam() {
-        let bulat = instances(&scene_dengan(garis_zigzag(2.0).join(LineJoin::Round)));
-        let bevel = instances(&scene_dengan(garis_zigzag(2.0).join(LineJoin::Bevel)));
+    fn a_round_join_adds_a_dot_at_each_inner_vertex() {
+        let round = instances(&scene_with(zigzag_line(2.0).join(LineJoin::Round)));
+        let bevel = instances(&scene_with(zigzag_line(2.0).join(LineJoin::Bevel)));
         assert_eq!(bevel.len(), 2);
-        assert_eq!(bulat.len(), 3, "dua ruas + satu titik sambungan");
+        assert_eq!(round.len(), 3, "two segments + one join dot");
         // The dot sits on the shared vertex and is a circle: both endpoints
         // coincide with its centre.
-        let titik = bulat.last().unwrap();
-        assert_eq!(titik.radii, [0.0; 4]);
-        assert_eq!(titik.bounds[0], 10.0);
-        assert_eq!(titik.bounds[1], 10.0);
+        let point = round.last().unwrap();
+        assert_eq!(point.radii, [0.0; 4]);
+        assert_eq!(point.bounds[0], 10.0);
+        assert_eq!(point.bounds[1], 10.0);
     }
 
     #[test]
-    fn cap_square_memperpanjang_hanya_ujung_luar() {
-        let butt = instances(&scene_dengan(garis_zigzag(4.0).cap(LineCap::Butt)));
-        let square = instances(&scene_dengan(garis_zigzag(4.0).cap(LineCap::Square)));
+    fn square_cap_extends_only_the_outer_ends() {
+        let butt = instances(&scene_with(zigzag_line(4.0).cap(LineCap::Butt)));
+        let square = instances(&scene_with(zigzag_line(4.0).cap(LineCap::Square)));
         // The first segment's start moved outwards, so its box got wider.
         assert!(square[0].bounds[2] > butt[0].bounds[2]);
         // A round cap is the shader's job, not the geometry's.
-        let round = instances(&scene_dengan(garis_zigzag(4.0).cap(LineCap::Round)));
+        let round = instances(&scene_with(zigzag_line(4.0).cap(LineCap::Round)));
         assert_eq!(round[0].bounds[2], butt[0].bounds[2]);
         assert_eq!(round[0].border[0], CAP_ROUND);
         assert_eq!(butt[0].border[0], CAP_FLAT);
     }
 
     #[test]
-    fn stroke_tertutup_tidak_punya_cap() {
+    fn a_closed_stroke_has_no_caps() {
         let s = Stroke::rect(Rect::new(0.0, 0.0, 20.0, 10.0), Color::WHITE, 2.0)
             .cap(LineCap::Square)
             .join(LineJoin::Round);
-        let i = instances(&scene_dengan(s));
+        let i = instances(&scene_with(s));
         // Four sides plus a dot at each of the four corners.
         assert_eq!(i.len(), 8);
     }
 
     #[test]
-    fn stroke_tak_terlihat_tidak_pernah_sampai_ke_gpu() {
+    fn an_invisible_stroke_never_reaches_the_gpu() {
         let mut s = Scene::new(Color::BLACK);
-        s.push(garis_zigzag(0.0));
+        s.push(zigzag_line(0.0));
         s.push(Stroke::new(Color::TRANSPARENT, 2.0));
         s.push(Stroke::line(
             Point::ZERO,
@@ -1701,19 +1701,19 @@ mod tests {
     }
 
     #[test]
-    fn titik_nan_kehilangan_ruasnya_bukan_seluruh_garis() {
+    fn a_nan_point_loses_its_segments_not_the_whole_line() {
         let mut s = Stroke::new(Color::WHITE, 2.0);
         s.extend([
             Point::new(0.0, 0.0),
             Point::new(f32::NAN, 5.0),
             Point::new(20.0, 0.0),
         ]);
-        let i = instances(&scene_dengan(s.join(LineJoin::Bevel)));
+        let i = instances(&scene_with(s.join(LineJoin::Bevel)));
         assert!(i.is_empty() || i.iter().all(|x| x.bounds.iter().all(|v| v.is_finite())));
     }
 
     #[test]
-    fn ruas_di_luar_clip_run_dibuang() {
+    fn segments_outside_the_run_clip_are_dropped() {
         let s = Stroke::line(
             Point::new(500.0, 500.0),
             Point::new(600.0, 500.0),
@@ -1721,16 +1721,16 @@ mod tests {
             2.0,
         )
         .clip(Rect::new(0.0, 0.0, 100.0, 100.0));
-        assert!(instances(&scene_dengan(s)).is_empty());
+        assert!(instances(&scene_with(s)).is_empty());
     }
 
     #[test]
-    fn stroke_ikut_urutan_dan_batch_yang_sama() {
+    fn strokes_join_the_same_order_and_batch() {
         let clip = Rect::new(0.0, 0.0, 200.0, 200.0);
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushClip(clip));
-        s.push(kotak(0.0, 0.0, 100.0, 100.0));
-        s.push(garis_zigzag(2.0).join(LineJoin::Bevel));
+        s.push(bounds(0.0, 0.0, 100.0, 100.0));
+        s.push(zigzag_line(2.0).join(LineJoin::Bevel));
         s.push(Command::PopClip);
         let list = draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs);
         assert_eq!(list.instances().len(), 3);
@@ -1746,16 +1746,16 @@ mod tests {
 
     // ---- Image -----------------------------------------------------------
 
-    fn atlas_gambar() -> (ImageAtlas, ImageId) {
+    fn image_atlas() -> (ImageAtlas, ImageId) {
         let mut atlas = ImageAtlas::new();
-        let id = atlas.insert_mask(16, 16, &[255; 256]).expect("masuk");
+        let id = atlas.insert_mask(16, 16, &[255; 256]).expect("goes in");
         (atlas, id)
     }
 
     #[test]
-    fn image_menjadi_instance_bertekstur_dengan_uv_dari_atlas() {
-        let (atlas, id) = atlas_gambar();
-        let letak = silka_paint::ImageSource::placement(&atlas, id).unwrap();
+    fn an_image_becomes_a_textured_instance_with_atlas_uvs() {
+        let (atlas, id) = image_atlas();
+        let placed_at = silka_paint::ImageSource::placement(&atlas, id).unwrap();
         let side = silka_paint::ImageSource::atlas_size(&atlas) as f32;
 
         let mut s = Scene::new(Color::BLACK);
@@ -1769,10 +1769,10 @@ mod tests {
         assert_eq!(
             i[0].radii,
             [
-                letak.x as f32 / side,
-                letak.y as f32 / side,
-                letak.max_x() as f32 / side,
-                letak.max_y() as f32 / side
+                placed_at.x as f32 / side,
+                placed_at.y as f32 / side,
+                placed_at.max_x() as f32 / side,
+                placed_at.max_y() as f32 / side
             ]
         );
         // A photo is drawn as authored: the tint is opaque white.
@@ -1780,22 +1780,22 @@ mod tests {
     }
 
     #[test]
-    fn tint_ikon_datang_dari_token_bukan_dari_atlas() {
+    fn the_icon_tint_comes_from_the_token_not_the_atlas() {
         // The same reason the glyph mask atlas stores coverage only: one icon
         // bitmap has to serve label, secondary, and accent.
-        let (atlas, id) = atlas_gambar();
-        let aksen = Color::hex(0x0A84FF);
+        let (atlas, id) = image_atlas();
+        let accent = Color::hex(0x0A84FF);
         let mut s = Scene::new(Color::BLACK);
-        s.push(ImageQuad::new(Rect::new(0.0, 0.0, 16.0, 16.0), id).tint(aksen));
+        s.push(ImageQuad::new(Rect::new(0.0, 0.0, 16.0, 16.0), id).tint(accent));
         let list = draw_list_with_images(&s, ColorSpace::Linear, &atlas);
-        assert_eq!(list.instances()[0].background, aksen.to_linear());
+        assert_eq!(list.instances()[0].background, accent.to_linear());
     }
 
     #[test]
-    fn sudut_gambar_dibawa_di_slot_border() {
+    fn image_corners_are_carried_in_the_border_slot() {
         // What makes an avatar a circle without a second texture: the corner
         // radii ride in the slot a bitmap does not use.
-        let (atlas, id) = atlas_gambar();
+        let (atlas, id) = image_atlas();
         let mut s = Scene::new(Color::BLACK);
         s.push(
             ImageQuad::new(Rect::new(0.0, 0.0, 32.0, 32.0), id)
@@ -1807,51 +1807,54 @@ mod tests {
     }
 
     #[test]
-    fn source_uv_memilih_bagian_bitmap() {
-        let (atlas, id) = atlas_gambar();
+    fn source_uv_selects_a_part_of_the_bitmap() {
+        let (atlas, id) = image_atlas();
         let mut s = Scene::new(Color::BLACK);
         s.push(ImageQuad::new(Rect::new(0.0, 0.0, 16.0, 16.0), id).source_uv(0.5, 0.0, 1.0, 1.0));
         let list = draw_list_with_images(&s, ColorSpace::Srgb, &atlas);
         let uv = list.instances()[0].radii;
-        let letak = silka_paint::ImageSource::placement(&atlas, id).unwrap();
+        let placed_at = silka_paint::ImageSource::placement(&atlas, id).unwrap();
         let side = silka_paint::ImageSource::atlas_size(&atlas) as f32;
         // The left edge moved halfway across the entry; the right edge did not.
         assert!(
-            (uv[0] - (letak.x as f32 + 8.0) / side).abs() < 1e-6,
+            (uv[0] - (placed_at.x as f32 + 8.0) / side).abs() < 1e-6,
             "{uv:?}"
         );
-        assert!((uv[2] - letak.max_x() as f32 / side).abs() < 1e-6, "{uv:?}");
+        assert!(
+            (uv[2] - placed_at.max_x() as f32 / side).abs() < 1e-6,
+            "{uv:?}"
+        );
     }
 
     #[test]
-    fn gambar_tanpa_sumber_atau_dengan_id_hangus_tidak_menghasilkan_piksel() {
-        let (atlas, id) = atlas_gambar();
+    fn an_image_without_a_source_or_with_a_dead_id_draws_nothing() {
+        let (atlas, id) = image_atlas();
         let mut s = Scene::new(Color::BLACK);
         s.push(ImageQuad::new(Rect::new(0.0, 0.0, 16.0, 16.0), id));
         assert!(draw_list_with_images(&s, ColorSpace::Srgb, &NoImages).is_empty());
 
-        let mut hangus = Scene::new(Color::BLACK);
-        hangus.push(ImageQuad::new(
+        let mut burnt = Scene::new(Color::BLACK);
+        burnt.push(ImageQuad::new(
             Rect::new(0.0, 0.0, 16.0, 16.0),
             ImageId::from_raw(404),
         ));
-        assert!(draw_list_with_images(&hangus, ColorSpace::Srgb, &atlas).is_empty());
+        assert!(draw_list_with_images(&burnt, ColorSpace::Srgb, &atlas).is_empty());
     }
 
     // ---- Transform -------------------------------------------------------
 
     #[test]
-    fn transform_memindahkan_pusat_dan_mengirim_matriksnya() {
+    fn transform_moves_the_center_and_sends_its_matrix() {
         // Scale-on-press: the WHOLE subtree shrinks, and the fragment stage still
         // sees untransformed local units — which is why radii and border widths
         // are unchanged here.
-        let kotak_tombol = Rect::new(0.0, 0.0, 120.0, 44.0);
+        let button_box = Rect::new(0.0, 0.0, 120.0, 44.0);
         let mut s = Scene::new(Color::BLACK);
         s.with_transform(
-            Transform::scale_around(kotak_tombol.center(), 0.5, 0.5),
+            Transform::scale_around(button_box.center(), 0.5, 0.5),
             |s| {
                 s.push(
-                    Quad::new(kotak_tombol)
+                    Quad::new(button_box)
                         .background(Color::WHITE)
                         .corners(Corners::uniform(8.0, CornerStyle::Arc)),
                 );
@@ -1873,10 +1876,10 @@ mod tests {
     }
 
     #[test]
-    fn transform_rotasi_mengirim_matriks_penuh() {
+    fn a_rotation_transform_sends_the_full_matrix() {
         let mut s = Scene::new(Color::BLACK);
         s.with_transform(Transform::rotate(core::f32::consts::FRAC_PI_2), |s| {
-            s.push(kotak(0.0, 0.0, 10.0, 10.0));
+            s.push(bounds(0.0, 0.0, 10.0, 10.0));
         });
         let i = instances(&s);
         // Row major [a, c, b, d] — a quarter turn.
@@ -1886,13 +1889,13 @@ mod tests {
     }
 
     #[test]
-    fn clip_di_dalam_transform_menjadi_kotak_pembungkusnya() {
+    fn a_clip_inside_a_transform_becomes_its_bounding_box() {
         // A scissor rect can only be axis aligned, so a rotated clip has to grow
         // to its bounding box: too much shown is recoverable, too little is not.
         let mut s = Scene::new(Color::BLACK);
         s.with_transform(Transform::scale(2.0, 2.0), |s| {
             s.push(Command::PushClip(Rect::new(10.0, 10.0, 20.0, 20.0)));
-            s.push(kotak(10.0, 10.0, 20.0, 20.0));
+            s.push(bounds(10.0, 10.0, 20.0, 20.0));
             s.push(Command::PopClip);
         });
         let b = batches(&s);
@@ -1901,26 +1904,26 @@ mod tests {
     }
 
     #[test]
-    fn transform_dipulihkan_setelah_pop() {
+    fn the_transform_is_restored_after_pop() {
         let mut s = Scene::new(Color::BLACK);
         s.with_transform(Transform::scale(2.0, 2.0), |s| {
-            s.push(kotak(0.0, 0.0, 10.0, 10.0));
+            s.push(bounds(0.0, 0.0, 10.0, 10.0));
         });
-        s.push(kotak(0.0, 0.0, 10.0, 10.0));
+        s.push(bounds(0.0, 0.0, 10.0, 10.0));
         let i = instances(&s);
         assert_eq!(i[0].xform, [2.0, 0.0, 0.0, 2.0]);
-        assert_eq!(i[1].xform, [1.0, 0.0, 0.0, 1.0], "harus kembali identitas");
+        assert_eq!(i[1].xform, [1.0, 0.0, 0.0, 1.0], "must return to identity");
     }
 
     // ---- Layer -----------------------------------------------------------
 
     #[test]
-    fn frame_tanpa_layer_tetap_satu_pass() {
+    fn a_frame_without_layers_stays_one_pass() {
         // The regression guard: adding layers must not cost an extra render pass
         // for a UI that has none.
         let mut s = Scene::new(Color::BLACK);
-        s.push(kotak(0.0, 0.0, 10.0, 10.0));
-        s.push(kotak(20.0, 0.0, 10.0, 10.0));
+        s.push(bounds(0.0, 0.0, 10.0, 10.0));
+        s.push(bounds(20.0, 0.0, 10.0, 10.0));
         let list = draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs);
         assert_eq!(list.layer_slots(), 0);
         assert_eq!(list.steps().len(), 1);
@@ -1929,14 +1932,14 @@ mod tests {
     }
 
     #[test]
-    fn layer_memecah_frame_menjadi_tiga_pass() {
-        let kotak_layer = Rect::new(0.0, 0.0, 260.0, 720.0);
+    fn a_layer_splits_the_frame_into_three_passes() {
+        let layer_box = Rect::new(0.0, 0.0, 260.0, 720.0);
         let mut s = Scene::new(Color::BLACK);
-        s.push(kotak(0.0, 0.0, 10.0, 10.0));
-        s.with_layer(silka_paint::Layer::new(kotak_layer).blur(24.0), |s| {
-            s.push(kotak(0.0, 0.0, 100.0, 100.0));
+        s.push(bounds(0.0, 0.0, 10.0, 10.0));
+        s.with_layer(silka_paint::Layer::new(layer_box).blur(24.0), |s| {
+            s.push(bounds(0.0, 0.0, 100.0, 100.0));
         });
-        s.push(kotak(300.0, 0.0, 10.0, 10.0));
+        s.push(bounds(300.0, 0.0, 10.0, 10.0));
 
         let list = draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs);
         assert_eq!(list.layer_slots(), 1);
@@ -1946,10 +1949,10 @@ mod tests {
         assert_eq!(steps[0].target, None);
         // The layer's own contents, into slot 0, then composited.
         assert_eq!(steps[1].target, Some(0));
-        let k = steps[1].composite.expect("harus dikomposit");
+        let k = steps[1].composite.expect("must be composited");
         assert_eq!(k.source, 0);
         assert_eq!(k.into, None);
-        assert_eq!(k.bounds, kotak_layer);
+        assert_eq!(k.bounds, layer_box);
         assert_eq!(k.blur, 24.0);
         // And back to the final target afterwards.
         assert_eq!(steps[2].target, None);
@@ -1958,40 +1961,44 @@ mod tests {
     }
 
     #[test]
-    fn layer_bersarang_memakai_slot_per_kedalaman() {
-        let luar = Rect::new(0.0, 0.0, 200.0, 200.0);
-        let dalam = Rect::new(10.0, 10.0, 50.0, 50.0);
+    fn nested_layers_use_one_slot_per_depth() {
+        let outer = Rect::new(0.0, 0.0, 200.0, 200.0);
+        let inner = Rect::new(10.0, 10.0, 50.0, 50.0);
         let mut s = Scene::new(Color::BLACK);
-        s.with_layer(silka_paint::Layer::new(luar).opacity(0.5), |s| {
-            s.push(kotak(0.0, 0.0, 100.0, 100.0));
-            s.with_layer(silka_paint::Layer::new(dalam).blur(8.0), |s| {
-                s.push(kotak(10.0, 10.0, 20.0, 20.0));
+        s.with_layer(silka_paint::Layer::new(outer).opacity(0.5), |s| {
+            s.push(bounds(0.0, 0.0, 100.0, 100.0));
+            s.with_layer(silka_paint::Layer::new(inner).blur(8.0), |s| {
+                s.push(bounds(10.0, 10.0, 20.0, 20.0));
             });
         });
         let list = draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs);
-        assert_eq!(list.layer_slots(), 2, "dua kedalaman = dua tekstur");
-        let komposit: Vec<_> = list.steps().iter().filter_map(|st| st.composite).collect();
-        assert_eq!(komposit.len(), 2);
+        assert_eq!(list.layer_slots(), 2, "two depths = two textures");
+        let composite: Vec<_> = list.steps().iter().filter_map(|st| st.composite).collect();
+        assert_eq!(composite.len(), 2);
         // The inner layer composites into the outer one, which composites into
         // the frame — the order the passes must run in.
-        assert_eq!(komposit[0].source, 1);
-        assert_eq!(komposit[0].into, Some(0));
-        assert_eq!(komposit[1].source, 0);
-        assert_eq!(komposit[1].into, None);
+        assert_eq!(composite[0].source, 1);
+        assert_eq!(composite[0].into, Some(0));
+        assert_eq!(composite[1].source, 0);
+        assert_eq!(composite[1].into, None);
     }
 
     #[test]
-    fn dua_layer_bersaudara_memakai_slot_yang_sama() {
+    fn two_sibling_layers_use_the_same_slot() {
         let a = Rect::new(0.0, 0.0, 50.0, 50.0);
         let b = Rect::new(60.0, 0.0, 50.0, 50.0);
         let mut s = Scene::new(Color::BLACK);
-        for kotak_layer in [a, b] {
-            s.with_layer(silka_paint::Layer::new(kotak_layer).blur(6.0), |s| {
-                s.push(kotak(kotak_layer.min_x(), kotak_layer.min_y(), 20.0, 20.0));
+        for layer_box in [a, b] {
+            s.with_layer(silka_paint::Layer::new(layer_box).blur(6.0), |s| {
+                s.push(bounds(layer_box.min_x(), layer_box.min_y(), 20.0, 20.0));
             });
         }
         let list = draw_list_from_scene(&s, ColorSpace::Srgb, 1.0, &NoGlyphs);
-        assert_eq!(list.layer_slots(), 1, "berurutan, jadi satu tekstur cukup");
+        assert_eq!(
+            list.layer_slots(),
+            1,
+            "consecutive, so one texture is enough"
+        );
         assert_eq!(
             list.steps().iter().filter(|s| s.target == Some(0)).count(),
             2
@@ -1999,28 +2006,32 @@ mod tests {
     }
 
     #[test]
-    fn daftar_dipakai_ulang_tanpa_menyisakan_layer_frame_sebelumnya() {
+    fn a_reused_list_keeps_no_layer_from_the_previous_frame() {
         let mut list = DrawList::default();
         let mut s = Scene::new(Color::BLACK);
         s.with_layer(
             silka_paint::Layer::new(Rect::new(0.0, 0.0, 10.0, 10.0)).blur(4.0),
             |s| {
-                s.push(kotak(0.0, 0.0, 10.0, 10.0));
+                s.push(bounds(0.0, 0.0, 10.0, 10.0));
             },
         );
         fill_draw_list(&s, ColorSpace::Srgb, 1.0, &NoGlyphs, &NoImages, &mut list);
         assert_eq!(list.layer_slots(), 1);
 
         let mut s2 = Scene::new(Color::BLACK);
-        s2.push(kotak(0.0, 0.0, 10.0, 10.0));
+        s2.push(bounds(0.0, 0.0, 10.0, 10.0));
         fill_draw_list(&s2, ColorSpace::Srgb, 1.0, &NoGlyphs, &NoImages, &mut list);
-        assert_eq!(list.layer_slots(), 0, "slot frame lalu tidak boleh bocor");
+        assert_eq!(
+            list.layer_slots(),
+            0,
+            "the previous frame's slots must not leak"
+        );
         assert_eq!(list.steps().len(), 1);
         assert_eq!(list.steps()[0].target, None);
     }
 
     #[test]
-    fn layer_tanpa_isi_tidak_menyisakan_pass_menggambar() {
+    fn a_layer_without_content_leaves_no_drawing_pass() {
         let mut s = Scene::new(Color::BLACK);
         s.push(Command::PushLayer(
             silka_paint::Layer::new(Rect::new(0.0, 0.0, 10.0, 10.0)).blur(4.0),

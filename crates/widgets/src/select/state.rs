@@ -94,16 +94,16 @@ impl SelectState {
     /// belong to the presentation, not to the state — the same select can be
     /// shown twice at different heights.
     pub fn apply(&mut self, intent: SelectIntent, count: usize, visible: usize) -> bool {
-        let sebelum = *self;
+        let before = *self;
         match intent {
-            SelectIntent::Open(kotak) => {
+            SelectIntent::Open(bounds) => {
                 self.open = true;
-                self.anchor = Anchor::Rect(kotak);
+                self.anchor = Anchor::Rect(bounds);
                 // The popup always opens with the highlight on the selected
                 // option — the NSPopUpButton habit, and what makes the first
                 // arrow key move from the right place.
-                let mulai = self.selected.unwrap_or(0);
-                self.set_highlight(mulai, count, visible);
+                let start = self.selected.unwrap_or(0);
+                self.set_highlight(start, count, visible);
             }
             SelectIntent::Anchor(rect) => self.anchor = Anchor::Rect(rect),
             SelectIntent::Close => self.open = false,
@@ -117,7 +117,7 @@ impl SelectState {
                 self.open = false;
             }
         }
-        *self != sebelum
+        *self != before
     }
 
     /// Move the highlight, clamp it to the valid range, then make sure it is
@@ -138,12 +138,12 @@ impl SelectState {
     /// highlight moves makes a list feel jumpy, and that is the difference
     /// between a listbox that feels good and one that is confusing.
     fn reveal(&mut self, count: usize, visible: usize) {
-        let jendela = visible.max(1).min(count);
+        let window = visible.max(1).min(count);
         if self.highlight < self.first_visible {
             self.first_visible = self.highlight;
-        } else if self.highlight >= self.first_visible + jendela {
-            self.first_visible = self.highlight + 1 - jendela;
+        } else if self.highlight >= self.first_visible + window {
+            self.first_visible = self.highlight + 1 - window;
         }
-        self.first_visible = self.first_visible.min(count - jendela);
+        self.first_visible = self.first_visible.min(count - window);
     }
 }

@@ -1,6 +1,6 @@
 //! Demo page: **virtualized table** (`KOMPONEN.md` Tier 5).
 //!
-//! The number is as absurd as on the `daftar` page: **a hundred thousand
+//! The number is as absurd as on the `list` page: **a hundred thousand
 //! rows**, four columns. And that is exactly the point of the demo — a table
 //! that is "fast" at two hundred rows proves nothing, while a table that stays
 //! smooth across a hundred thousand rows **while** its columns are dragged,
@@ -9,7 +9,7 @@
 //! | What it proves | How to try it in the window |
 //! |---|---|
 //! | Virtualization | Scroll to row 90,000: no stutter, memory does not move |
-//! | No second virtualization system | Scrolling, rubber banding, and the scrollbar belong to `scroll_view`; the row window belongs to `ListMetrics` — exactly as on the `daftar` page |
+//! | No second virtualization system | Scrolling, rubber banding, and the scrollbar belong to `scroll_view`; the row window belongs to `ListMetrics` — exactly as on the `list` page |
 //! | Per-column sorting | Click a column heading; click again to reverse it. A hundred thousand rows are sorted **once**, then cached |
 //! | Column resizing | Drag the boundary between headings; the cursor changes as you approach it |
 //! | Column reordering | Drag a heading left/right; the drop indicator glides along |
@@ -42,45 +42,45 @@ use silka_widgets::{
 };
 
 /// The page title.
-pub const JUDUL: &str = "Table (virtualised)";
+pub const TITLE: &str = "Table (virtualised)";
 /// The table's name for screen readers — and the anchor the tests look for.
-pub const NAMA_TABEL: &str = "Transactions";
+pub const TABLE_NAME: &str = "Transactions";
 /// How many rows. A hundred thousand, and that is exactly the point of the
 /// demo.
-pub const BARIS: usize = 100_000;
+pub const ROW: usize = 100_000;
 
 /// The jump-far button.
-pub const TOMBOL_TENGAH: &str = "Jump to row 50,000";
+pub const MIDDLE_BUTTON: &str = "Jump to row 50,000";
 /// The button that empties the table (showing off the empty state).
-pub const TOMBOL_KOSONG: &str = "Clear";
+pub const EMPTY_BUTTON: &str = "Clear";
 /// The button that puts the content back.
-pub const TOMBOL_ISI: &str = "Refill";
+pub const FILL_BUTTON: &str = "Refill";
 /// The button that restores the original column widths & order.
-pub const TOMBOL_RESET: &str = "Reset columns";
+pub const RESET_BUTTON: &str = "Reset columns";
 
 /// The empty-state text.
-pub const KOSONG: &str = "No transactions yet";
+pub const EMPTY: &str = "No transactions yet";
 
 /// The column-heading row's height, in spacing-scale steps (§2.6).
-const TINGGI_HEADER_LANGKAH: f32 = 9.0;
+const HEADER_STEP_HEIGHT: f32 = 9.0;
 // ---------------------------------------------------------------------------
 // Fake data that still looks like data
 // ---------------------------------------------------------------------------
 
-const NAMA: [&str; 6] = [
-    "Warung Kopi",
-    "PT Sinar Jaya",
-    "Koperasi Melati",
-    "Toko Bangunan",
-    "CV Anugerah",
-    "Apotek Sehat",
+const NAME: [&str; 6] = [
+    "Corner Coffee",
+    "Sunray Ltd",
+    "Jasmine Co-op",
+    "Builders Supply",
+    "Grace Partners",
+    "Wellness Pharmacy",
 ];
 
 const STATUS: [&str; 3] = ["Paid", "Pending", "Cancel"];
 
 /// The counterparty name for row `i`.
-fn nama_pihak(i: usize) -> &'static str {
-    NAMA[(i * 7 + i / 6) % NAMA.len()]
+fn party_name(i: usize) -> &'static str {
+    NAME[(i * 7 + i / 6) % NAME.len()]
 }
 
 /// The status of row `i`.
@@ -95,10 +95,10 @@ fn nominal(i: usize) -> u64 {
 
 /// An amount with thousands separators — an unseparated number is unreadable.
 fn rupiah(n: u64) -> String {
-    let angka = n.to_string();
-    let mut out = String::with_capacity(angka.len() + angka.len() / 3);
-    for (i, c) in angka.chars().enumerate() {
-        if i > 0 && (angka.len() - i) % 3 == 0 {
+    let number_value = n.to_string();
+    let mut out = String::with_capacity(number_value.len() + number_value.len() / 3);
+    for (i, c) in number_value.chars().enumerate() {
+        if i > 0 && (number_value.len() - i) % 3 == 0 {
             out.push('.');
         }
         out.push(c);
@@ -119,38 +119,38 @@ fn rupiah(n: u64) -> String {
 /// lives behind a [`RefCell`] rather than a signal precisely so that filling it
 /// does **not** schedule a frame — it is derived data, not state.
 #[derive(Default)]
-struct Urutan {
-    kunci: Option<Option<SortBy>>,
-    baris: Rc<Vec<u32>>,
+struct Order {
+    key: Option<Option<SortBy>>,
+    row: Rc<Vec<u32>>,
 }
 
-impl Urutan {
+impl Order {
     /// The permutation for `sort`, recomputed only when its key changes.
-    fn untuk(&mut self, sort: Option<SortBy>, count: usize) -> Rc<Vec<u32>> {
-        if self.kunci == Some(sort) && self.baris.len() == count {
-            return self.baris.clone();
+    fn resolve(&mut self, sort: Option<SortBy>, count: usize) -> Rc<Vec<u32>> {
+        if self.key == Some(sort) && self.row.len() == count {
+            return self.row.clone();
         }
-        let mut baris: Vec<u32> = (0..count as u32).collect();
+        let mut row: Vec<u32> = (0..count as u32).collect();
         if let Some(s) = sort {
-            baris.sort_by(|a, b| {
+            row.sort_by(|a, b| {
                 let (a, b) = (*a as usize, *b as usize);
-                let urut = match s.column {
+                let sorted_order = match s.column {
                     0 => a.cmp(&b),
-                    1 => nama_pihak(a).cmp(nama_pihak(b)).then(a.cmp(&b)),
+                    1 => party_name(a).cmp(party_name(b)).then(a.cmp(&b)),
                     2 => status(a).cmp(status(b)).then(a.cmp(&b)),
                     _ => nominal(a).cmp(&nominal(b)).then(a.cmp(&b)),
                 };
                 if s.direction == SortDirection::Descending {
-                    urut.reverse()
+                    sorted_order.reverse()
                 } else {
-                    urut
+                    sorted_order
                 }
             });
         }
-        let baris = Rc::new(baris);
-        self.kunci = Some(sort);
-        self.baris = baris.clone();
-        baris
+        let row = Rc::new(row);
+        self.key = Some(sort);
+        self.row = row.clone();
+        row
     }
 }
 
@@ -160,7 +160,7 @@ impl Urutan {
 
 /// The column definitions — the only place widths, alignment, and headings are
 /// written.
-pub fn kolom(t: &Theme) -> Vec<Column> {
+pub fn demo_columns(t: &Theme) -> Vec<Column> {
     // In multiples of the type size: a column has to fit its text, and density
     // shrinks the spacing scale without shrinking the text.
     let em = |n: f32| t.typography.body_size * n;
@@ -174,23 +174,23 @@ pub fn kolom(t: &Theme) -> Vec<Column> {
 
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
-    let tabel_state = use_table_state();
-    let dibuka = use_signal(|| None::<usize>);
-    let terisi = use_signal(|| true);
-    // The sort permutation cache; see [`Urutan`].
-    let urutan = use_signal(|| Rc::new(RefCell::new(Urutan::default())));
+    let table_state = use_table_state();
+    let opened = use_signal(|| None::<usize>);
+    let filled = use_signal(|| true);
+    // The sort permutation cache; see [`Order`].
+    let order = use_signal(|| Rc::new(RefCell::new(Order::default())));
 
     column([
-        crate::kepala::pembuka(
+        crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "A hundred thousand rows in columns, and only a dozen or so of \
                  them ever become nodes — reusing the same virtualisation as \
                  the list component rather than a second system. Click a column \
@@ -198,9 +198,9 @@ pub fn halaman(cx: &BuildCtx) -> View {
                  move it. ⇧-click extends the selection, ⌘-click picks rows one \
                  by one, ⌘A selects everything.",
         ),
-        tabel(&t, tabel_state, dibuka, terisi, urutan),
-        kendali(&t, tabel_state, terisi),
-        status_bar(tabel_state, dibuka),
+        demo_table(&t, table_state, opened, filled, order),
+        control_panel(&t, table_state, filled),
+        status_bar(table_state, opened),
     ])
     .spacing(t.space(4.0))
     .main(MainAlign::Start)
@@ -213,36 +213,36 @@ pub fn halaman(cx: &BuildCtx) -> View {
 ///
 /// The scroll axis **must** be bounded (the same rule as Flutter's): the bound
 /// lives here, not inside the container.
-fn tabel(
+fn demo_table(
     t: &Theme,
     state: TableState,
-    dibuka: Signal<Option<usize>>,
-    terisi: Signal<bool>,
-    urutan: Signal<Rc<RefCell<Urutan>>>,
+    opened: Signal<Option<usize>>,
+    filled: Signal<bool>,
+    order: Signal<Rc<RefCell<Order>>>,
 ) -> View {
-    let count = if terisi.get() { BARIS } else { 0 };
+    let count = if filled.get() { ROW } else { 0 };
     // Reading `sort()` here is what makes the table rebuild every time a
     // column heading is clicked — no callback needs wiring up (§2.5).
-    let permutasi = urutan.peek().borrow_mut().untuk(state.sort(), count);
+    let permutation = order.peek().borrow_mut().resolve(state.sort(), count);
 
     let theme = *t;
 
     expanded(
-        table(state, kolom(t), count, move |baris, kolom| {
-            let data = permutasi[baris] as usize;
-            sel(&theme, data, kolom)
+        table(state, demo_columns(t), count, move |row, column| {
+            let data = permutation[row] as usize;
+            cell(&theme, data, column)
         })
         .row_extent(t.control_of(ControlToken::Row))
         .dense()
-        .header_extent(t.space(TINGGI_HEADER_LANGKAH))
+        .header_extent(t.space(HEADER_STEP_HEIGHT))
         .separators(t.space(0.25))
         .striped()
-        .label(NAMA_TABEL)
+        .label(TABLE_NAME)
         .background(silka_widgets::sidebar::content_background(t))
         .corners(t.corners(t.radius.md))
         .border(t.space(0.25), t.color.separator)
-        .empty(move || kosong(&theme))
-        .on_activate(move |i| dibuka.set(Some(i))),
+        .empty(move || empty(&theme))
+        .on_activate(move |i| opened.set(Some(i))),
     )
     .into()
 }
@@ -252,15 +252,15 @@ fn tabel(
 /// The "Status" column returns a **badge**, not text — that is what "custom
 /// cells" means in `KOMPONEN.md`: a cell accepts any view, there is no special
 /// cell type to learn.
-fn sel(t: &Theme, i: usize, kolom: usize) -> View {
-    match kolom {
+fn cell(t: &Theme, i: usize, column: usize) -> View {
+    match column {
         0 => text(format!("#{:06}", i + 1))
             .size(t.typography.footnote.size)
             .weight(FontWeight::MEDIUM)
             .color(t.color.tertiary_label)
             .single_line()
             .into(),
-        1 => text(nama_pihak(i))
+        1 => text(party_name(i))
             .size(t.typography.body_size)
             .color(t.color.label)
             .single_line()
@@ -295,9 +295,9 @@ fn badge(_t: &Theme, status: &str) -> View {
 }
 
 /// What shows up when the table is empty.
-fn kosong(t: &Theme) -> View {
+fn empty(t: &Theme) -> View {
     column([View::from(
-        text(KOSONG)
+        text(EMPTY)
             .size(t.typography.body_size)
             .color(t.color.tertiary_label)
             .single_line(),
@@ -308,19 +308,19 @@ fn kosong(t: &Theme) -> View {
 }
 
 /// The buttons that prove `scroll_to`, the empty state, and the column reset.
-fn kendali(t: &Theme, state: TableState, terisi: Signal<bool>) -> View {
-    let isi = terisi.get();
-    let label_isi = if isi { TOMBOL_KOSONG } else { TOMBOL_ISI };
+fn control_panel(t: &Theme, state: TableState, filled: Signal<bool>) -> View {
+    let content = filled.get();
+    let content_label = if content { EMPTY_BUTTON } else { FILL_BUTTON };
     row([
-        View::from(button(TOMBOL_TENGAH).on_press(move || state.scroll_to_row(50_000, BARIS))),
+        View::from(button(MIDDLE_BUTTON).on_press(move || state.scroll_to_row(50_000, ROW))),
         View::from(
-            button_variant(label_isi, ButtonVariant::Secondary).on_press(move || {
-                terisi.set(!isi);
+            button_variant(content_label, ButtonVariant::Secondary).on_press(move || {
+                filled.set(!content);
                 state.clear_selection();
             }),
         ),
         View::from(
-            button_variant(TOMBOL_RESET, ButtonVariant::Secondary).on_press(move || {
+            button_variant(RESET_BUTTON, ButtonVariant::Secondary).on_press(move || {
                 state.reset_widths();
                 state.set_order(Vec::new());
                 state.set_sort(None);
@@ -334,16 +334,16 @@ fn kendali(t: &Theme, state: TableState, terisi: Signal<bool>) -> View {
 
 /// The status row — **the only place the selection is read**, so moving the
 /// highlight rebuilds just this text (§2.5).
-fn status_bar(state: TableState, dibuka: Signal<Option<usize>>) -> View {
-    component("status-tabel", move |cx| {
+fn status_bar(state: TableState, opened: Signal<Option<usize>>) -> View {
+    component("table-status", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let sel = state.selection();
-        let terpilih = match sel.len() {
+        let cell = state.selection();
+        let selected = match cell.len() {
             0 => "none yet".to_string(),
-            1 => format!("row #{:06}", sel.first().unwrap_or(0) + 1),
+            1 => format!("row #{:06}", cell.first().unwrap_or(0) + 1),
             n => format!("{n} rows"),
         };
-        let urut = match state.sort() {
+        let sorted_order = match state.sort() {
             Some(s) => format!(
                 "sorted by column {} {}",
                 s.column,
@@ -355,11 +355,11 @@ fn status_bar(state: TableState, dibuka: Signal<Option<usize>>) -> View {
             ),
             None => "unsorted".to_string(),
         };
-        let aktif = dibuka
+        let active = opened
             .get()
             .map(|i| format!("opened #{:06}", i + 1))
             .unwrap_or_else(|| "double-tap or Enter to open".to_string());
-        text(format!("Selected: {terpilih} · {urut} · {aktif}"))
+        text(format!("Selected: {selected} · {sorted_order} · {active}"))
             .size(t.typography.body_size)
             .color(t.color.tertiary_label)
             .single_line()
@@ -385,10 +385,10 @@ mod tests {
 
     /// A headless app assembled **exactly the way `run_app_with` does it**.
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
-    fn diam(ui: &mut AppRuntime) {
+    fn idle(ui: &mut AppRuntime) {
         for _ in 0..12 {
             ui.animate(|tree, _| {
                 silka_widgets::settle(tree);
@@ -408,248 +408,257 @@ mod tests {
     }
 
     /// How many cells actually became nodes.
-    fn sel_di_pohon(ui: &AppRuntime) -> usize {
-        fn hitung(tree: &silka_core::tree::RenderTree, id: silka_core::tree::NodeId) -> usize {
+    fn cell_in_tree(ui: &AppRuntime) -> usize {
+        fn count_up(tree: &silka_core::tree::RenderTree, id: silka_core::tree::NodeId) -> usize {
             usize::from(tree.node_ref::<TableCellBox>(id).is_some())
                 + tree
                     .children(id)
                     .iter()
-                    .map(|c| hitung(tree, *c))
+                    .map(|c| count_up(tree, *c))
                     .sum::<usize>()
         }
-        hitung(ui.tree(), ui.tree().root())
+        count_up(ui.tree(), ui.tree().root())
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point, kali: u32, mulai: Duration) {
-        let mut t = mulai;
-        for _ in 0..kali {
+    fn click(ui: &mut AppRuntime, point: Point, times: u32, start: Duration) {
+        let mut t = start;
+        for _ in 0..times {
             ui.dispatch(&Event::Pointer(PointerEvent::new(
                 PointerPhase::Move,
-                titik,
+                point,
                 t,
             )));
             ui.dispatch(&Event::Pointer(
-                PointerEvent::new(PointerPhase::Down, titik, t).button(PointerButton::Primary),
+                PointerEvent::new(PointerPhase::Down, point, t).button(PointerButton::Primary),
             ));
             t += Duration::from_millis(10);
             ui.dispatch(&Event::Pointer(
-                PointerEvent::new(PointerPhase::Up, titik, t).button(PointerButton::Primary),
+                PointerEvent::new(PointerPhase::Up, point, t).button(PointerButton::Primary),
             ));
             t += Duration::from_millis(60);
         }
-        diam(ui);
+        idle(ui);
     }
 
-    fn tombol(ui: &mut AppRuntime, key: NamedKey) {
+    fn button(ui: &mut AppRuntime, key: NamedKey) {
         ui.dispatch(&Event::Key(KeyEvent::pressed(
             KeyCode::Named(key),
             Duration::ZERO,
         )));
-        diam(ui);
+        idle(ui);
     }
 
     #[test]
-    fn seratus_ribu_baris_berkolom_hanya_menjadi_belasan_node() {
+    fn a_hundred_thousand_rows_with_columns_become_a_dozen_or_so_nodes() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        diam(&mut ui);
+        idle(&mut ui);
 
-        let sel = sel_di_pohon(&ui);
-        assert!(sel > 0, "tabel tidak membangun satu sel pun");
+        let cell = cell_in_tree(&ui);
+        assert!(cell > 0, "the table did not build a single cell");
         assert!(
-            sel < 4 * 40,
-            "seratus ribu baris menjadi {sel} sel — virtualisasi bocor"
+            cell < 4 * 40,
+            "a hundred thousand rows became {cell} cells — virtualisation is leaking"
         );
-        assert_eq!(body(&ui).metrics().count, BARIS);
-        assert!(ui.is_idle(), "halaman diam tidak menyisakan pekerjaan");
+        assert_eq!(body(&ui).metrics().count, ROW);
+        assert!(ui.is_idle(), "an idle page leaves no work behind");
     }
 
     #[test]
-    fn menggulir_seratus_ribu_baris_tidak_membengkakkan_pohon() {
+    fn scrolling_a_hundred_thousand_rows_does_not_bloat_the_tree() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        diam(&mut ui);
-        let awal = sel_di_pohon(&ui);
+        idle(&mut ui);
+        let initial = cell_in_tree(&ui);
 
         // Forty big jumps across the whole data set: the number of live nodes
         // must not grow by one. This is "scrolling must stay smooth" in a form
         // that can be tested without eyes.
-        let mut maksimum = awal;
+        let mut maximum = initial;
         for i in 1..=40 {
-            let target = i * (BARIS / 40);
+            let target = i * (ROW / 40);
             ui.dispatch(&Event::Key(KeyEvent::pressed(
                 KeyCode::Named(NamedKey::Tab),
                 Duration::ZERO,
             )));
-            body(&ui).state().unwrap().scroll_to_row(target, BARIS);
-            diam(&mut ui);
-            maksimum = maksimum.max(sel_di_pohon(&ui));
+            body(&ui).state().unwrap().scroll_to_row(target, ROW);
+            idle(&mut ui);
+            maximum = maximum.max(cell_in_tree(&ui));
         }
         assert!(
-            maksimum <= awal + 4 * 8,
-            "jendela membengkak saat digulir ({awal} → {maksimum})"
+            maximum <= initial + 4 * 8,
+            "the window bloated while scrolling ({initial} → {maximum})"
         );
         assert!(body(&ui).first() > 90_000);
     }
 
     #[test]
-    fn tabel_barisnya_dan_selnya_terbaca_screen_reader() {
+    fn the_table_its_rows_and_cells_are_readable_by_a_screen_reader() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
-        diam(&mut ui);
+        idle(&mut ui);
 
-        let pohon = ui.access_tree();
-        let tabel = pohon
+        let tree = ui.access_tree();
+        let demo_table = tree
             .find_role(AccessRole::Table)
-            .unwrap_or_else(|| panic!("{}", pohon.dump()));
-        assert_eq!(tabel.node.label.as_deref(), Some(NAMA_TABEL));
-        assert!(tabel.node.actions.contains(AccessActions::FOCUS));
+            .unwrap_or_else(|| panic!("{}", tree.dump()));
+        assert_eq!(demo_table.node.label.as_deref(), Some(TABLE_NAME));
+        assert!(demo_table.node.actions.contains(AccessActions::FOCUS));
 
-        let baris = pohon
+        let row = tree
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::Row)
             .count();
         assert!(
-            baris > 1,
-            "tidak ada baris di pohon a11y:\n{}",
-            pohon.dump()
+            row > 1,
+            "there are no rows in the a11y tree:\n{}",
+            tree.dump()
         );
-        let sel = pohon
+        let cell = tree
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::Cell)
             .count();
-        assert!(sel > 4, "tidak ada sel di pohon a11y:\n{}", pohon.dump());
+        assert!(
+            cell > 4,
+            "there are no cells in the a11y tree:\n{}",
+            tree.dump()
+        );
         // The column headings are announced, and the first row really does
         // carry its data.
-        assert!(pohon.find_label("Amount").is_some());
-        assert!(pohon.find_label("#000001").is_some());
+        assert!(tree.find_label("Amount").is_some());
+        assert!(tree.find_label("#000001").is_some());
     }
 
     #[test]
-    fn klik_judul_kolom_mengurutkan_seratus_ribu_baris() {
+    fn clicking_a_column_header_sorts_a_hundred_thousand_rows() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        diam(&mut ui);
+        idle(&mut ui);
 
-        let sebelum = kotak(&ui, "#000001");
-        assert!(sebelum.size.width > 0.0);
+        let before = bounds(&ui, "#000001");
+        assert!(before.size.width > 0.0);
 
-        let judul = kotak(&ui, "Party").center();
-        klik(&mut ui, judul, 1, Duration::from_secs(1));
+        let title = bounds(&ui, "Party").center();
+        click(&mut ui, title, 1, Duration::from_secs(1));
         assert_eq!(
             body(&ui).state().unwrap().sort(),
             Some(SortBy::ascending(1))
         );
         // The first row changes: the data really is sorted, not just the arrow
         // moving.
-        let pohon = ui.access_tree();
+        let tree = ui.access_tree();
         assert!(
-            pohon.find_label("Apotek Sehat").is_some(),
-            "kolom tidak terurut menaik:\n{}",
-            pohon.dump()
+            tree.find_label("Builders Supply").is_some(),
+            "the column is not sorted in ascending order:\n{}",
+            tree.dump()
         );
 
         // A second click reverses the direction — and still does not touch the
         // node count.
-        klik(&mut ui, judul, 1, Duration::from_secs(4));
+        click(&mut ui, title, 1, Duration::from_secs(4));
         assert_eq!(
             body(&ui).state().unwrap().sort(),
             Some(SortBy::descending(1))
         );
-        assert!(sel_di_pohon(&ui) < 4 * 40);
+        assert!(cell_in_tree(&ui) < 4 * 40);
     }
 
     #[test]
-    fn seleksi_jamak_lewat_keyboard_dan_status_ikut_berubah() {
+    fn multi_selection_by_keyboard_updates_the_status_too() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        diam(&mut ui);
+        idle(&mut ui);
 
         // Tab until the table holds focus.
         for _ in 0..8 {
-            tombol(&mut ui, NamedKey::Tab);
+            button(&mut ui, NamedKey::Tab);
             if body(&ui).is_focused() {
                 break;
             }
         }
-        assert!(body(&ui).is_focused(), "tabel tidak bisa dicapai Tab");
+        assert!(
+            body(&ui).is_focused(),
+            "the table cannot be reached with Tab"
+        );
 
-        tombol(&mut ui, NamedKey::Home);
+        button(&mut ui, NamedKey::Home);
         for _ in 0..2 {
             ui.dispatch(&Event::Key(
                 KeyEvent::pressed(KeyCode::Named(NamedKey::ArrowDown), Duration::ZERO)
                     .modifiers(Modifiers::SHIFT),
             ));
-            diam(&mut ui);
+            idle(&mut ui);
         }
         assert_eq!(body(&ui).selection().len(), 3);
-        let pohon = ui.access_tree();
+        let tree = ui.access_tree();
         assert!(
-            pohon.entries().iter().any(|e| e
+            tree.entries().iter().any(|e| e
                 .node
                 .label
                 .as_deref()
                 .is_some_and(|l| l.contains("3 rows"))),
-            "status tidak melaporkan seleksi jamak:\n{}",
-            pohon.dump()
+            "the status does not report the multiple selection:\n{}",
+            tree.dump()
         );
 
         // ← → move by cell, not by row.
-        tombol(&mut ui, NamedKey::ArrowRight);
+        button(&mut ui, NamedKey::ArrowRight);
         assert_eq!(body(&ui).active_column(), 1);
-        assert_eq!(body(&ui).selection().len(), 3, "seleksi ikut berubah");
+        assert_eq!(body(&ui).selection().len(), 3, "the selection changed too");
     }
 
     #[test]
-    fn tabel_kosong_menampilkan_empty_state_dan_tetap_berjudul() {
+    fn an_empty_table_shows_the_empty_state_and_keeps_its_headers() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
-        diam(&mut ui);
+        idle(&mut ui);
 
-        let p = kotak(&ui, TOMBOL_KOSONG).center();
-        klik(&mut ui, p, 1, Duration::from_secs(1));
+        let p = bounds(&ui, EMPTY_BUTTON).center();
+        click(&mut ui, p, 1, Duration::from_secs(1));
 
-        let pohon = ui.access_tree();
+        let tree = ui.access_tree();
         assert!(
-            pohon.find_label(KOSONG).is_some(),
-            "empty state tidak muncul:\n{}",
-            pohon.dump()
+            tree.find_label(EMPTY).is_some(),
+            "the empty state does not appear:\n{}",
+            tree.dump()
         );
-        assert!(pohon.find_label("Amount").is_some(), "judul kolom hilang");
+        assert!(
+            tree.find_label("Amount").is_some(),
+            "the column header is missing"
+        );
         assert_eq!(body(&ui).metrics().count, 0);
 
         // And back again.
-        let p = kotak(&ui, TOMBOL_ISI).center();
-        klik(&mut ui, p, 1, Duration::from_secs(4));
-        assert_eq!(body(&ui).metrics().count, BARIS);
+        let p = bounds(&ui, FILL_BUTTON).center();
+        click(&mut ui, p, 1, Duration::from_secs(4));
+        assert_eq!(body(&ui).metrics().count, ROW);
     }
 
     #[test]
-    fn tombol_lompat_jauh_menggulirkan_seratus_ribu_baris() {
+    fn the_far_jump_button_scrolls_a_hundred_thousand_rows() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
-        diam(&mut ui);
+        idle(&mut ui);
 
-        let p = kotak(&ui, TOMBOL_TENGAH).center();
-        klik(&mut ui, p, 1, Duration::from_secs(1));
+        let p = bounds(&ui, MIDDLE_BUTTON).center();
+        click(&mut ui, p, 1, Duration::from_secs(1));
         assert!(
             body(&ui).first() >= 49_000,
-            "jendela tidak ikut melompat: {}",
+            "the window did not jump along: {}",
             body(&ui).first()
         );
         assert!(
-            sel_di_pohon(&ui) < 4 * 40,
-            "jendela membengkak setelah lompat"
+            cell_in_tree(&ui) < 4 * 40,
+            "the window bloated after the jump"
         );
     }
 
     #[test]
-    fn kolom_mengisi_lebar_dan_header_sejalan_dengan_barisnya() {
+    fn columns_fill_the_width_and_the_header_lines_up_with_the_rows() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        diam(&mut ui);
+        idle(&mut ui);
 
         let widths = body(&ui).column_widths();
         assert_eq!(widths.len(), 4);
@@ -658,23 +667,23 @@ mod tests {
         assert_eq!(
             header.column_widths(),
             widths,
-            "judul kolom tidak sejajar dengan barisnya"
+            "the column header is not aligned with its rows"
         );
     }
 
     #[test]
-    fn benar_di_kedua_preset_dan_kedua_appearance() {
+    fn correct_in_both_presets_and_both_appearances() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let mut ui = ui(t);
-                diam(&mut ui);
+                idle(&mut ui);
                 assert_eq!(ui.scene().clear_color(), t.color.background);
                 assert!(
-                    sel_di_pohon(&ui) > 0,
-                    "tabel kosong di {preset:?} {appearance:?}"
+                    cell_in_tree(&ui) > 0,
+                    "empty table in {preset:?} {appearance:?}"
                 );
-                let warna: Vec<_> = ui
+                let color: Vec<_> = ui
                     .scene()
                     .commands()
                     .iter()
@@ -683,7 +692,7 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                for w in warna {
+                for w in color {
                     assert!(
                         [
                             t.color.label,
@@ -697,7 +706,7 @@ mod tests {
                             t.color.warning,
                         ]
                         .contains(&w),
-                        "warna teks lepas dari token: {w:?} ({preset:?} {appearance:?})"
+                        "text color is not from a token: {w:?} ({preset:?} {appearance:?})"
                     );
                 }
             }

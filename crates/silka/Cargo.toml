@@ -1,0 +1,32 @@
+[package]
+name = "silka"
+description = "Declarative desktop GUI framework: one dependency, one prelude, one app()"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+# Compiles `templates/`, which only the repository has.
+exclude = ["tests/templates.rs"]
+
+[features]
+# `App::test`, which drives an application without a window. Meant for
+# `[dev-dependencies]`.
+testing = ["dep:silka-testing"]
+# Lets background work be a `Future` (see `silka-core`'s feature of the same name).
+tokio = ["silka-core/tokio"]
+
+[dependencies]
+silka-chart.workspace = true
+silka-core.workspace = true
+silka-paint.workspace = true
+silka-platform.workspace = true
+silka-testing = { workspace = true, optional = true }
+silka-text.workspace = true
+silka-theme.workspace = true
+silka-widgets.workspace = true
+
+[dev-dependencies]
+# This crate's own tests and the recipes in docs/COOKBOOK.md use `App::test`.
+silka = { path = ".", features = ["testing"] }

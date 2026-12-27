@@ -57,7 +57,7 @@ use silka_paint::{Color, Glyph, GlyphImageId, GlyphRun, Point, Rect, Scene, Size
 use crate::atlas::AtlasFormat;
 use crate::cache::{FontId, GlyphCache, GlyphKey, GlyphLookup, RasterGlyph, SubpixelBin};
 use crate::font::{self, FontOptions};
-use crate::layout::{ukur, TextLayout};
+use crate::layout::{measure, TextLayout};
 use crate::lru::LruMap;
 use crate::measure::{ConstraintsKey, TextConstraints, TextMeasure};
 use crate::style::{StyleKey, TextAlign, TextStyle, TextWrap};
@@ -69,14 +69,14 @@ use crate::style::{StyleKey, TextAlign, TextStyle, TextWrap};
 /// at all. Eviction is least-recently-used: emptying the whole cache when it
 /// fills up is the worst possible behaviour during a resize, which is a burst
 /// of new keys arriving on every frame.
-const KAPASITAS_CACHE_MEASURE: usize = 512;
+const MEASURE_CACHE_CAPACITY: usize = 512;
 
 /// How many width-independent measurements are kept.
 ///
 /// Bigger than the wrapped cache on purpose: this is where the bulk of an
 /// application's text lives — file names, button titles, column headers, table
 /// cells — and each entry answers *every* width the resize sweeps through.
-const KAPASITAS_CACHE_INTRINSIC: usize = 2048;
+const INTRINSIC_CACHE_CAPACITY: usize = 2048;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct MeasureKey {
@@ -217,8 +217,8 @@ impl TextEngine {
             ui_family: loaded.ui_family,
             font_ids: HashMap::new(),
             scale_factor: 1.0,
-            measures: LruMap::new(KAPASITAS_CACHE_MEASURE),
-            intrinsics: LruMap::new(KAPASITAS_CACHE_INTRINSIC),
+            measures: LruMap::new(MEASURE_CACHE_CAPACITY),
+            intrinsics: LruMap::new(INTRINSIC_CACHE_CAPACITY),
             shapes: 0,
         }
     }
@@ -244,18 +244,17 @@ impl TextEngine {
     /// Set the scale factor. Measured sizes stay in logical points; only the
     /// bitmap resolution in the atlas changes.
     pub fn set_scale_factor(&mut self, scale_factor: f32) {
-        let baru = if scale_factor.is_finite() && scale_factor > 0.0 {
+        let new = if scale_factor.is_finite() && scale_factor > 0.0 {
             scale_factor
         } else {
             1.0
         };
-        if baru != self.scale_factor {
-            self.scale_factor = baru;
+        if new != self.scale_factor {
+            self.scale_factor = new;
             // Logical sizes do not change, but per-pixel rounding does — the
             // measure caches are keyed per scale, so this is all it takes.
-            self.measures.retain(|k, _| k.scale_bits == baru.to_bits());
-            self.intrinsics
-                .retain(|k, _| k.scale_bits == baru.to_bits());
+            self.measures.retain(|k, _| k.scale_bits == new.to_bits());
+            self.intrinsics.retain(|k, _| k.scale_bits == new.to_bits());
         }
     }
 
@@ -425,24 +424,24 @@ impl TextEngine {
         buffer.shape_until_scroll(&mut self.fonts, false);
         self.shapes += 1;
 
-        let hasil = ukur(&buffer, constraints, style.max_lines, line_height);
+        let result = measure(&buffer, constraints, style.max_lines, line_height);
 
         // Justified text stretches its lines to the width limit, so its
         // measurement really is a function of that limit; every other alignment
         // reports the width of the content itself.
         let justified = style.align == TextAlign::Justified;
         let never_wraps = !justified && style.wrap == TextWrap::None;
-        let width_independent = !justified && (never_wraps || !hasil.soft_wrapped);
+        let width_independent = !justified && (never_wraps || !result.soft_wrapped);
         // Centred, end-aligned and RTL lines are laid out *from* the width
         // limit, so their glyphs shift even when the size does not.
-        let glyphs_stable = width_independent && style.align == TextAlign::Start && !hasil.rtl;
+        let glyphs_stable = width_independent && style.align == TextAlign::Start && !result.rtl;
 
         TextLayout {
             buffer,
             max_lines: style.max_lines,
-            measure: hasil.measure,
-            glyph_count: hasil.glyph_count,
-            intrinsic: hasil.intrinsic,
+            measure: result.measure,
+            glyph_count: result.glyph_count,
+            intrinsic: result.intrinsic,
             width_independent,
             glyphs_stable,
             never_wraps,
@@ -509,31 +508,31 @@ impl TextEngine {
         // between marks keep the default attrs (metadata 0), the marks
         // themselves carry theirs. `set_rich_text` needs the spans in order
         // and covering the whole text.
-        let mut terurut: Vec<&(Range<usize>, u32)> = marks.iter().collect();
-        terurut.sort_by_key(|(range, _)| range.start);
-        let mut spans: Vec<(&str, cosmic_text::Attrs)> = Vec::with_capacity(terurut.len() * 2 + 1);
-        let mut kursor = 0usize; // byte offset
-        for (range, metadata) in terurut {
+        let mut sorted: Vec<&(Range<usize>, u32)> = marks.iter().collect();
+        sorted.sort_by_key(|(range, _)| range.start);
+        let mut spans: Vec<(&str, cosmic_text::Attrs)> = Vec::with_capacity(sorted.len() * 2 + 1);
+        let mut cursor = 0usize; // byte offset
+        for (range, metadata) in sorted {
             // Clamp into the text: a mark past the end is noise, not a panic.
-            let mulai = range.start.clamp(kursor, text.len());
-            let akhir = range.end.clamp(kursor, text.len());
-            if mulai >= akhir {
+            let start = range.start.clamp(cursor, text.len());
+            let end = range.end.clamp(cursor, text.len());
+            if start >= end {
                 continue;
             }
-            if mulai > kursor {
-                spans.push((&text[kursor..mulai], attrs.clone()));
+            if start > cursor {
+                spans.push((&text[cursor..start], attrs.clone()));
             }
             // `Attrs::metadata` consumes the receiver, so every span gets its
             // own copy — `Attrs` is a handful of borrowed fields, cheap to
             // clone and built exactly twice per span here.
             spans.push((
-                &text[mulai..akhir],
+                &text[start..end],
                 attrs.clone().metadata(*metadata as usize),
             ));
-            kursor = akhir;
+            cursor = end;
         }
-        if kursor < text.len() {
-            spans.push((&text[kursor..], attrs.clone()));
+        if cursor < text.len() {
+            spans.push((&text[cursor..], attrs.clone()));
         }
 
         buffer.set_rich_text(
@@ -546,19 +545,19 @@ impl TextEngine {
         buffer.shape_until_scroll(&mut self.fonts, false);
         self.shapes += 1;
 
-        let hasil = ukur(&buffer, constraints, style.max_lines, line_height);
+        let result = measure(&buffer, constraints, style.max_lines, line_height);
 
         let justified = style.align == TextAlign::Justified;
         let never_wraps = !justified && style.wrap == TextWrap::None;
-        let width_independent = !justified && (never_wraps || !hasil.soft_wrapped);
-        let glyphs_stable = width_independent && style.align == TextAlign::Start && !hasil.rtl;
+        let width_independent = !justified && (never_wraps || !result.soft_wrapped);
+        let glyphs_stable = width_independent && style.align == TextAlign::Start && !result.rtl;
 
         TextLayout {
             buffer,
             max_lines: style.max_lines,
-            measure: hasil.measure,
-            glyph_count: hasil.glyph_count,
-            intrinsic: hasil.intrinsic,
+            measure: result.measure,
+            glyph_count: result.glyph_count,
+            intrinsic: result.intrinsic,
             width_independent,
             glyphs_stable,
             never_wraps,
@@ -577,28 +576,31 @@ impl TextEngine {
     pub fn rasterize(&mut self, layout: &TextLayout, origin: Point, color: Color) -> GlyphRun {
         let scale = self.scale_factor;
         let mut run_out = GlyphRun::with_capacity(color, layout.glyph_count());
-        let batas = layout.max_lines.unwrap_or(usize::MAX);
+        let limit = layout.max_lines.unwrap_or(usize::MAX);
 
-        for run in layout.buffer.layout_runs().take(batas) {
+        for run in layout.buffer.layout_runs().take(limit) {
             for glyph in run.glyphs {
-                let fisik = glyph.physical(
+                let physical = glyph.physical(
                     (origin.x * scale, origin.y * scale + run.line_y * scale),
                     scale,
                 );
                 let key = GlyphKey {
-                    font: self.font_id(fisik.cache_key.font_id),
-                    glyph: fisik.cache_key.glyph_id,
-                    size_bits: fisik.cache_key.font_size_bits,
-                    weight: fisik.cache_key.font_weight.0,
-                    subpixel_x: bin_dari(fisik.cache_key.x_bin),
-                    subpixel_y: bin_dari(fisik.cache_key.y_bin),
-                    synthetic_italic: fisik.cache_key.flags.contains(CacheKeyFlags::FAKE_ITALIC),
+                    font: self.font_id(physical.cache_key.font_id),
+                    glyph: physical.cache_key.glyph_id,
+                    size_bits: physical.cache_key.font_size_bits,
+                    weight: physical.cache_key.font_weight.0,
+                    subpixel_x: bin_from(physical.cache_key.x_bin),
+                    subpixel_y: bin_from(physical.cache_key.y_bin),
+                    synthetic_italic: physical
+                        .cache_key
+                        .flags
+                        .contains(CacheKeyFlags::FAKE_ITALIC),
                 };
 
                 let id = match self.cache.lookup(&key) {
                     GlyphLookup::Hit(id) => Some(id),
                     GlyphLookup::Empty => None,
-                    GlyphLookup::Miss => self.raster_dan_simpan(key, fisik.cache_key),
+                    GlyphLookup::Miss => self.rasterize_and_store(key, physical.cache_key),
                 };
                 let Some(id) = id else { continue };
                 let Some(image) = self.cache.image(id) else {
@@ -606,8 +608,8 @@ impl TextEngine {
                 };
 
                 let bounds = Rect::new(
-                    (fisik.x + image.left) as f32 / scale,
-                    (fisik.y - image.top) as f32 / scale,
+                    (physical.x + image.left) as f32 / scale,
+                    (physical.y - image.top) as f32 / scale,
                     image.rect.width as f32 / scale,
                     image.rect.height as f32 / scale,
                 );
@@ -640,36 +642,39 @@ impl TextEngine {
         if colors.is_empty() {
             return Vec::new();
         }
-        let warna_dari =
+        let color_from =
             |metadata: usize| -> Color { colors.get(metadata).copied().unwrap_or(colors[0]) };
 
         let scale = self.scale_factor;
         let mut runs: Vec<GlyphRun> = Vec::new();
         // A layout without marks carries metadata 0 on every glyph, so the
         // common case degenerates to `rasterize`: one run, one color.
-        let mut run_saat: Option<&mut GlyphRun> = None;
+        let mut run_at: Option<&mut GlyphRun> = None;
 
-        let batas = layout.max_lines.unwrap_or(usize::MAX);
-        for run in layout.buffer.layout_runs().take(batas) {
+        let limit = layout.max_lines.unwrap_or(usize::MAX);
+        for run in layout.buffer.layout_runs().take(limit) {
             for glyph in run.glyphs {
-                let fisik = glyph.physical(
+                let physical = glyph.physical(
                     (origin.x * scale, origin.y * scale + run.line_y * scale),
                     scale,
                 );
                 let key = GlyphKey {
-                    font: self.font_id(fisik.cache_key.font_id),
-                    glyph: fisik.cache_key.glyph_id,
-                    size_bits: fisik.cache_key.font_size_bits,
-                    weight: fisik.cache_key.font_weight.0,
-                    subpixel_x: bin_dari(fisik.cache_key.x_bin),
-                    subpixel_y: bin_dari(fisik.cache_key.y_bin),
-                    synthetic_italic: fisik.cache_key.flags.contains(CacheKeyFlags::FAKE_ITALIC),
+                    font: self.font_id(physical.cache_key.font_id),
+                    glyph: physical.cache_key.glyph_id,
+                    size_bits: physical.cache_key.font_size_bits,
+                    weight: physical.cache_key.font_weight.0,
+                    subpixel_x: bin_from(physical.cache_key.x_bin),
+                    subpixel_y: bin_from(physical.cache_key.y_bin),
+                    synthetic_italic: physical
+                        .cache_key
+                        .flags
+                        .contains(CacheKeyFlags::FAKE_ITALIC),
                 };
 
                 let id = match self.cache.lookup(&key) {
                     GlyphLookup::Hit(id) => Some(id),
                     GlyphLookup::Empty => None,
-                    GlyphLookup::Miss => self.raster_dan_simpan(key, fisik.cache_key),
+                    GlyphLookup::Miss => self.rasterize_and_store(key, physical.cache_key),
                 };
                 let Some(id) = id else { continue };
                 let Some(image) = self.cache.image(id) else {
@@ -677,25 +682,25 @@ impl TextEngine {
                 };
 
                 let bounds = Rect::new(
-                    (fisik.x + image.left) as f32 / scale,
-                    (fisik.y - image.top) as f32 / scale,
+                    (physical.x + image.left) as f32 / scale,
+                    (physical.y - image.top) as f32 / scale,
                     image.rect.width as f32 / scale,
                     image.rect.height as f32 / scale,
                 );
 
-                let warna = warna_dari(glyph.metadata);
+                let color = color_from(glyph.metadata);
                 // Extend the run being built when the color matches, else
                 // start a new one. Kept as a computed `Option<&mut GlyphRun>`
                 // rather than a `match` with assignment arms: the borrow of
                 // `runs` ends before the next iteration re-assigns it.
-                let cocok = run_saat
+                let matches = run_at
                     .as_deref_mut()
-                    .is_some_and(|current| current.color == warna);
-                if !cocok {
-                    runs.push(GlyphRun::new(warna));
-                    run_saat = runs.last_mut();
+                    .is_some_and(|current| current.color == color);
+                if !matches {
+                    runs.push(GlyphRun::new(color));
+                    run_at = runs.last_mut();
                 }
-                let current = run_saat.as_deref_mut().expect("a run exists here");
+                let current = run_at.as_deref_mut().expect("a run exists here");
                 current.push(Glyph::new(id, bounds));
             }
         }
@@ -732,11 +737,11 @@ impl TextEngine {
     }
 
     fn font_id(&mut self, id: fontdb::ID) -> FontId {
-        let berikutnya = self.font_ids.len() as u32;
-        *self.font_ids.entry(id).or_insert(FontId(berikutnya))
+        let next_one = self.font_ids.len() as u32;
+        *self.font_ids.entry(id).or_insert(FontId(next_one))
     }
 
-    fn raster_dan_simpan(
+    fn rasterize_and_store(
         &mut self,
         key: GlyphKey,
         cache_key: cosmic_text::CacheKey,
@@ -810,7 +815,7 @@ fn align_cosmic(align: TextAlign) -> Option<Align> {
     }
 }
 
-fn bin_dari(bin: cosmic_text::SubpixelBin) -> SubpixelBin {
+fn bin_from(bin: cosmic_text::SubpixelBin) -> SubpixelBin {
     match bin {
         cosmic_text::SubpixelBin::Zero => SubpixelBin::Zero,
         cosmic_text::SubpixelBin::One => SubpixelBin::Quarter,
@@ -829,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn measure_teks_kosong_setinggi_satu_baris() {
+    fn measure_of_empty_text_is_one_line_tall() {
         let mut e = engine();
         let s = TextStyle::new().size(16.0).line_height(1.5);
         let m = e.measure("", &s, TextConstraints::UNBOUNDED);
@@ -839,52 +844,52 @@ mod tests {
     }
 
     #[test]
-    fn teks_lebih_panjang_lebih_lebar() {
+    fn longer_text_is_wider() {
         let mut e = engine();
         let s = TextStyle::new().size(13.0);
-        let pendek = e.measure("Simpan", &s, TextConstraints::UNBOUNDED);
-        let panjang = e.measure("Simpan sebagai…", &s, TextConstraints::UNBOUNDED);
-        assert!(pendek.width() > 0.0);
-        assert!(panjang.width() > pendek.width());
-        assert_eq!(pendek.line_count, 1);
+        let short = e.measure("Save", &s, TextConstraints::UNBOUNDED);
+        let length = e.measure("Save as…", &s, TextConstraints::UNBOUNDED);
+        assert!(short.width() > 0.0);
+        assert!(length.width() > short.width());
+        assert_eq!(short.line_count, 1);
     }
 
     #[test]
-    fn ukuran_font_lebih_besar_menghasilkan_teks_lebih_besar() {
+    fn larger_font_size_produces_larger_text() {
         let mut e = engine();
-        let kecil = e.measure(
-            "Halo",
+        let small = e.measure(
+            "Good",
             &TextStyle::new().size(12.0),
             TextConstraints::UNBOUNDED,
         );
-        let besar = e.measure(
-            "Halo",
+        let large = e.measure(
+            "Good",
             &TextStyle::new().size(24.0),
             TextConstraints::UNBOUNDED,
         );
-        assert!(besar.width() > kecil.width() * 1.5);
-        assert!(besar.height() > kecil.height());
+        assert!(large.width() > small.width() * 1.5);
+        assert!(large.height() > small.height());
     }
 
     #[test]
-    fn constraint_lebar_memaksa_wrap_jadi_beberapa_baris() {
+    fn width_constraint_forces_wrap_into_several_lines() {
         let mut e = engine();
         let s = TextStyle::new().size(13.0);
-        let teks = "Framework GUI desktop Rust dengan kualitas visual macOS";
-        let satu_baris = e.measure(teks, &s, TextConstraints::UNBOUNDED);
-        let sempit = e.measure(teks, &s, TextConstraints::width(120.0));
-        assert_eq!(satu_baris.line_count, 1);
-        assert!(sempit.line_count > 1, "harus wrap: {sempit:?}");
-        assert!(sempit.width() <= 120.0);
-        assert!(sempit.height() > satu_baris.height());
+        let text = "Rust desktop GUI framework with macOS visual quality";
+        let one_row = e.measure(text, &s, TextConstraints::UNBOUNDED);
+        let narrow = e.measure(text, &s, TextConstraints::width(120.0));
+        assert_eq!(one_row.line_count, 1);
+        assert!(narrow.line_count > 1, "must wrap: {narrow:?}");
+        assert!(narrow.width() <= 120.0);
+        assert!(narrow.height() > one_row.height());
     }
 
     #[test]
-    fn wrap_none_tetap_satu_baris_walau_sempit() {
+    fn wrap_none_stays_on_one_line_even_when_narrow() {
         let mut e = engine();
         let s = TextStyle::new().size(13.0).wrap(TextWrap::None);
         let m = e.measure(
-            "Teks panjang yang tidak boleh dipatahkan",
+            "Long text that must not be broken",
             &s,
             TextConstraints::width(40.0),
         );
@@ -896,44 +901,44 @@ mod tests {
     }
 
     #[test]
-    fn max_lines_memotong_dan_menandai_overflow() {
+    fn max_lines_truncates_and_flags_overflow() {
         let mut e = engine();
-        let teks = "Satu dua tiga empat lima enam tujuh delapan sembilan sepuluh";
-        let penuh = e.measure(
-            teks,
+        let text = "One two three four five six seven eight nine ten";
+        let full = e.measure(
+            text,
             &TextStyle::new().size(13.0),
             TextConstraints::width(100.0),
         );
-        let dipotong = e.measure(
-            teks,
+        let truncated = e.measure(
+            text,
             &TextStyle::new().size(13.0).max_lines(2),
             TextConstraints::width(100.0),
         );
-        assert!(penuh.line_count > 2);
-        assert_eq!(dipotong.line_count, 2);
-        assert!(dipotong.overflowed);
-        assert!(dipotong.height() < penuh.height());
+        assert!(full.line_count > 2);
+        assert_eq!(truncated.line_count, 2);
+        assert!(truncated.overflowed);
+        assert!(truncated.height() < full.height());
     }
 
     #[test]
-    fn baseline_berada_di_dalam_baris_pertama() {
+    fn baseline_is_inside_the_first_line() {
         let mut e = engine();
         let s = TextStyle::new().size(20.0).line_height(1.4);
         let m = e.measure("Baseline", &s, TextConstraints::UNBOUNDED);
         assert!(m.first_baseline > 0.0);
         assert!(m.first_baseline < m.line_height);
-        assert_eq!(m.first_baseline, m.last_baseline, "satu baris");
+        assert_eq!(m.first_baseline, m.last_baseline, "one line");
     }
 
     #[test]
-    fn measure_kedua_dilayani_cache() {
+    fn second_measure_is_served_from_cache() {
         let mut e = engine();
         let s = TextStyle::new();
         assert_eq!(e.measure_cache_len(), 0);
         let a = e.measure("Cache", &s, TextConstraints::UNBOUNDED);
         assert_eq!(e.measure_cache_len(), 1);
         let b = e.measure("Cache", &s, TextConstraints::UNBOUNDED);
-        assert_eq!(e.measure_cache_len(), 1, "tidak menambah entri baru");
+        assert_eq!(e.measure_cache_len(), 1, "adds no new entry");
         assert_eq!(a, b);
         // A different style = a different entry.
         e.measure(
@@ -949,114 +954,121 @@ mod tests {
     /// One drag of a window edge sweeps a label through hundreds of widths.
     /// Every one of them has to be answered from a single shaping.
     #[test]
-    fn menyapu_banyak_lebar_hanya_membentuk_sekali() {
+    fn sweeping_many_widths_shapes_only_once() {
         let mut e = engine();
         let s = TextStyle::new().size(13.0);
-        let awal = e.shape_count();
-        let mut ukuran = Vec::new();
+        let initial = e.shape_count();
+        let mut size = Vec::new();
         for i in 0..300 {
             let m = e.measure(
-                "laporan-keuangan-q3.pdf",
+                "financial-report-q3.pdf",
                 &s,
                 TextConstraints::width(320.0 + i as f32 * 1.5),
             );
-            ukuran.push(m.size);
+            size.push(m.size);
         }
         assert_eq!(
-            e.shape_count() - awal,
+            e.shape_count() - initial,
             1,
-            "hanya satu shaping untuk 300 lebar"
+            "only one shaping for 300 widths"
         );
-        assert!(ukuran.windows(2).all(|p| p[0] == p[1]));
+        assert!(size.windows(2).all(|p| p[0] == p[1]));
     }
 
     /// The shape of the whole problem: a list of file names measured on every
     /// frame of a resize. The shaping count must follow the number of *strings*,
     /// never the number of widths.
     #[test]
-    fn jumlah_shaping_tidak_tumbuh_mengikuti_jumlah_lebar() {
-        let daftar: Vec<String> = (0..40).map(|i| format!("berkas-{i:03}.txt")).collect();
+    fn shape_count_does_not_grow_with_the_number_of_widths() {
+        let list: Vec<String> = (0..40).map(|i| format!("file-{i:03}.txt")).collect();
         let s = TextStyle::new().size(13.0);
 
-        let hitung = |frame: usize| {
+        let count_up = |frame: usize| {
             let mut e = engine();
-            let awal = e.shape_count();
+            let initial = e.shape_count();
             for f in 0..frame {
                 let w = 900.0 - f as f32 * 2.0;
-                for t in &daftar {
+                for t in &list {
                     e.measure(t, &s, TextConstraints::width(w));
                 }
             }
-            e.shape_count() - awal
+            e.shape_count() - initial
         };
 
         // Ten frames or two hundred: the same work, because the width is not
         // part of what identifies a measurement any more.
-        assert_eq!(hitung(10), 40);
-        assert_eq!(hitung(200), 40);
+        assert_eq!(count_up(10), 40);
+        assert_eq!(count_up(200), 40);
     }
 
     /// Text that really does wrap stays pinned to its width — but only while it
     /// is too wide. Once the column is wider than the paragraph, the same entry
     /// answers again.
     #[test]
-    fn paragraf_hanya_dibentuk_ulang_selama_masih_membungkus() {
+    fn paragraph_is_reshaped_only_while_it_still_wraps() {
         let mut e = engine();
         let s = TextStyle::new().size(13.0);
-        let teks = "Musuh terbesar framework GUI baru bukan rendering, melainkan teks.";
+        let text = "The biggest enemy of a new GUI framework is not rendering but text.";
 
-        let lebar_alami = e
-            .measure(teks, &s, TextConstraints::UNBOUNDED)
+        let natural_width = e
+            .measure(text, &s, TextConstraints::UNBOUNDED)
             .content_size
             .width;
-        let awal = e.shape_count();
+        let initial = e.shape_count();
         for i in 0..200 {
             e.measure(
-                teks,
+                text,
                 &s,
-                TextConstraints::width(lebar_alami + 1.0 + i as f32 * 3.0),
+                TextConstraints::width(natural_width + 1.0 + i as f32 * 3.0),
             );
         }
-        assert_eq!(e.shape_count() - awal, 0, "semua lebar itu sudah muat");
+        assert_eq!(
+            e.shape_count() - initial,
+            0,
+            "all of those widths already fit"
+        );
 
         // Narrower than its natural width, so it genuinely has to be re-broken.
-        e.measure(teks, &s, TextConstraints::width(lebar_alami * 0.5));
-        assert_eq!(e.shape_count() - awal, 1);
-        e.measure(teks, &s, TextConstraints::width(lebar_alami * 0.5));
-        assert_eq!(e.shape_count() - awal, 1, "lebar yang sama tetap di-cache");
+        e.measure(text, &s, TextConstraints::width(natural_width * 0.5));
+        assert_eq!(e.shape_count() - initial, 1);
+        e.measure(text, &s, TextConstraints::width(natural_width * 0.5));
+        assert_eq!(e.shape_count() - initial, 1, "the same width stays cached");
     }
 
     /// Text that never wraps is width-independent in both directions: clipping
     /// it does not change its measurement, so a narrowing column must not
     /// reshape it either.
     #[test]
-    fn teks_tanpa_wrap_tidak_dibentuk_ulang_walau_menyempit() {
+    fn unwrapped_text_is_not_reshaped_when_narrowed() {
         let mut e = engine();
         let s = TextStyle::new().size(13.0).single_line();
-        let teks = "Dokumen Rahasia Perusahaan 2026.xlsx";
-        let awal = e.shape_count();
-        let mut isi = Vec::new();
+        let text = "Confidential Company Document 2026.xlsx";
+        let initial = e.shape_count();
+        let mut content = Vec::new();
         for i in 0..200 {
-            let m = e.measure(teks, &s, TextConstraints::width(400.0 - i as f32 * 1.5));
-            isi.push(m.content_size);
+            let m = e.measure(text, &s, TextConstraints::width(400.0 - i as f32 * 1.5));
+            content.push(m.content_size);
         }
-        assert_eq!(e.shape_count() - awal, 1);
-        assert!(isi.windows(2).all(|p| p[0] == p[1]), "isi tidak berubah");
+        assert_eq!(e.shape_count() - initial, 1);
+        assert!(
+            content.windows(2).all(|p| p[0] == p[1]),
+            "the content does not change"
+        );
     }
 
     /// The cached answer has to be **the same answer**, not merely a fast one.
     /// Every combination is compared against a cold engine that shapes it fresh.
     #[test]
-    fn hasil_dari_cache_identik_dengan_shaping_ulang() {
-        let teks = [
+    fn cached_result_is_identical_to_reshaping() {
+        let text = [
             "",
             "Downloads",
-            "laporan-keuangan-q3.pdf",
-            "Framework GUI desktop Rust dengan kualitas visual macOS di tiga sistem operasi",
-            "satu\ndua tiga empat lima",
+            "financial-report-q3.pdf",
+            "Rust desktop GUI framework with macOS visual quality on three operating systems",
+            "one\ntwo three four five",
             "cafe\u{301} du monde",
         ];
-        let gaya = [
+        let style = [
             TextStyle::new().size(13.0),
             TextStyle::new().size(13.0).wrap(TextWrap::None),
             TextStyle::new().size(13.0).wrap(TextWrap::Glyph),
@@ -1066,13 +1078,13 @@ mod tests {
             TextStyle::new().size(13.0).align(TextAlign::Justified),
             TextStyle::new().size(17.0).single_line(),
         ];
-        let lebar = [20.0, 48.5, 97.0, 160.0, 240.0, 533.0, 2000.0, f32::INFINITY];
+        let width = [20.0, 48.5, 97.0, 160.0, 240.0, 533.0, 2000.0, f32::INFINITY];
 
-        let mut hangat = engine();
-        let mut segar = engine();
-        for t in teks {
-            for g in &gaya {
-                for w in lebar {
+        let mut warm = engine();
+        let mut fresh = engine();
+        for t in text {
+            for g in &style {
+                for w in width {
                     for c in [
                         TextConstraints::width(w),
                         TextConstraints::loose(Size::new(w, 40.0)),
@@ -1080,12 +1092,12 @@ mod tests {
                     ] {
                         // The warm engine has every previous width in its cache;
                         // the cold one has nothing and must shape.
-                        let dari_cache = hangat.measure(t, g, c);
-                        segar.clear_caches();
-                        let asli = segar.measure(t, g, c);
+                        let from_cache = warm.measure(t, g, c);
+                        fresh.clear_caches();
+                        let original = fresh.measure(t, g, c);
                         assert_eq!(
-                            dari_cache, asli,
-                            "cache menyimpang untuk {t:?} pada lebar {w}: {g:?}"
+                            from_cache, original,
+                            "the cache diverges for {t:?} at width {w}: {g:?}"
                         );
                     }
                 }
@@ -1096,152 +1108,156 @@ mod tests {
     /// Wrapping still has to happen where it should: a cache that answers "it
     /// fits" too eagerly would silently turn every paragraph into one long line.
     #[test]
-    fn kolom_sempit_tetap_membungkus_setelah_diukur_lebar() {
+    fn narrow_column_still_wraps_after_being_measured_wide() {
         let mut e = engine();
         let s = TextStyle::new().size(13.0);
-        let teks = "Framework GUI desktop Rust dengan kualitas visual macOS";
+        let text = "Rust desktop GUI framework with macOS visual quality";
 
-        let lebar = e.measure(teks, &s, TextConstraints::width(900.0));
-        assert_eq!(lebar.line_count, 1);
-        let sempit = e.measure(teks, &s, TextConstraints::width(120.0));
-        assert!(sempit.line_count > 1, "tetap harus membungkus: {sempit:?}");
-        assert_eq!(sempit.line_height, lebar.line_height);
-        assert!(sempit.height() > lebar.height());
+        let width = e.measure(text, &s, TextConstraints::width(900.0));
+        assert_eq!(width.line_count, 1);
+        let narrow = e.measure(text, &s, TextConstraints::width(120.0));
+        assert!(narrow.line_count > 1, "must still wrap: {narrow:?}");
+        assert_eq!(narrow.line_height, width.line_height);
+        assert!(narrow.height() > width.height());
 
         // …and going back to the wide column returns the unwrapped answer.
-        assert_eq!(e.measure(teks, &s, TextConstraints::width(900.0)), lebar);
+        assert_eq!(e.measure(text, &s, TextConstraints::width(900.0)), width);
     }
 
     /// A full cache must drop its coldest entry, not everything it knows. The
     /// old behaviour emptied the whole map, which is the worst possible thing to
     /// do in the middle of a resize.
     #[test]
-    fn cache_penuh_membuang_yang_terlama_bukan_seluruhnya() {
+    fn full_cache_drops_the_oldest_not_everything() {
         let mut e = engine();
         let s = TextStyle::new().size(13.0);
         // Every one of these wraps at 60 pt, so they all land in the
         // width-specific half of the cache.
-        let teks: Vec<String> = (0..KAPASITAS_CACHE_MEASURE + 40)
-            .map(|i| format!("kalimat nomor {i} yang pasti membungkus"))
+        let text: Vec<String> = (0..MEASURE_CACHE_CAPACITY + 40)
+            .map(|i| format!("sentence number {i} that is certain to wrap"))
             .collect();
-        for t in &teks {
+        for t in &text {
             let m = e.measure(t, &s, TextConstraints::width(60.0));
             assert!(m.line_count > 1);
         }
         assert_eq!(
             e.measures.len(),
-            KAPASITAS_CACHE_MEASURE,
-            "penuh, tidak dikosongkan"
+            MEASURE_CACHE_CAPACITY,
+            "full, not emptied"
         );
 
         // The most recent entries are still there — no shaping needed.
-        let sebelum = e.shape_count();
-        for t in teks.iter().rev().take(20) {
+        let before = e.shape_count();
+        for t in text.iter().rev().take(20) {
             e.measure(t, &s, TextConstraints::width(60.0));
         }
-        assert_eq!(e.shape_count(), sebelum, "entri terbaru masih hidup");
+        assert_eq!(
+            e.shape_count(),
+            before,
+            "the latest entries are still alive"
+        );
     }
 
     #[test]
-    fn layout_melaporkan_apakah_lebar_masih_berpengaruh() {
+    fn layout_reports_whether_width_still_matters() {
         let mut e = engine();
         let s = TextStyle::new().size(13.0);
 
-        let pendek = e.layout("Documents", &s, TextConstraints::width(400.0));
-        assert!(pendek.width_independent());
-        assert!(pendek.valid_for_width(f32::INFINITY));
-        assert!(pendek.valid_for_width(pendek.intrinsic_measure().content_size.width));
-        assert!(!pendek.valid_for_width(4.0), "lebih sempit dari isinya");
+        let short = e.layout("Documents", &s, TextConstraints::width(400.0));
+        assert!(short.width_independent());
+        assert!(short.valid_for_width(f32::INFINITY));
+        assert!(short.valid_for_width(short.intrinsic_measure().content_size.width));
+        assert!(!short.valid_for_width(4.0), "narrower than its content");
 
-        let membungkus = e.layout(
-            "Framework GUI desktop Rust dengan kualitas visual macOS",
+        let wrapping = e.layout(
+            "Rust desktop GUI framework with macOS visual quality",
             &s,
             TextConstraints::width(120.0),
         );
-        assert!(!membungkus.width_independent());
-        assert!(!membungkus.valid_for_width(2000.0));
+        assert!(!wrapping.width_independent());
+        assert!(!wrapping.valid_for_width(2000.0));
 
         // Wrapping switched off: any width at all, narrower ones included.
-        let satu_baris = e.layout(
-            "Dokumen Rahasia Perusahaan 2026.xlsx",
+        let one_row = e.layout(
+            "Confidential Company Document 2026.xlsx",
             &s.clone().single_line(),
             TextConstraints::width(80.0),
         );
-        assert!(satu_baris.width_independent());
-        assert!(satu_baris.valid_for_width(10.0));
+        assert!(one_row.width_independent());
+        assert!(one_row.valid_for_width(10.0));
 
         // Centred text keeps its size but not its glyph positions.
-        let tengah = e.layout(
+        let center = e.layout(
             "Documents",
             &s.clone().align(TextAlign::Center),
             TextConstraints::width(400.0),
         );
-        assert!(tengah.width_independent());
-        assert!(!tengah.valid_for_width(800.0));
+        assert!(center.width_independent());
+        assert!(!center.valid_for_width(800.0));
     }
 
     #[test]
-    fn berat_variable_font_mengubah_lebar() {
+    fn variable_font_weight_changes_the_width() {
         let mut e = engine();
-        let reguler = e.measure(
-            "Berat",
+        let regular = e.measure(
+            "Weight",
             &TextStyle::new().size(17.0),
             TextConstraints::UNBOUNDED,
         );
-        let tebal = e.measure(
-            "Berat",
+        let bold = e.measure(
+            "Weight",
             &TextStyle::new().size(17.0).weight(FontWeight::BLACK),
             TextConstraints::UNBOUNDED,
         );
         assert!(
-            tebal.width() > reguler.width(),
-            "variable font harus benar-benar menebal: {reguler:?} vs {tebal:?}"
+            bold.width() > regular.width(),
+            "the variable font must really get bolder: {regular:?} vs {bold:?}"
         );
     }
 
     #[test]
-    fn tracking_negatif_merapatkan_teks() {
+    fn negative_tracking_tightens_text() {
         let mut e = engine();
         let normal = e.measure(
             "Tracking",
             &TextStyle::new().size(24.0),
             TextConstraints::UNBOUNDED,
         );
-        let rapat = e.measure(
+        let tight = e.measure(
             "Tracking",
             &TextStyle::new().size(24.0).tracking(-0.03),
             TextConstraints::UNBOUNDED,
         );
-        assert!(rapat.width() < normal.width());
+        assert!(tight.width() < normal.width());
     }
 
     #[test]
-    fn align_tidak_mengubah_ukuran_tapi_menggeser_glyph() {
+    fn align_keeps_the_size_but_shifts_glyphs() {
         let mut e = engine();
-        let lebar = TextConstraints::width(200.0);
-        let kiri = e.layout("Rata", &TextStyle::new().size(13.0), lebar);
-        let tengah = e.layout(
-            "Rata",
+        let width = TextConstraints::width(200.0);
+        let left = e.layout("Align", &TextStyle::new().size(13.0), width);
+        let center = e.layout(
+            "Align",
             &TextStyle::new().size(13.0).align(TextAlign::Center),
-            lebar,
+            width,
         );
-        assert_eq!(kiri.size().height, tengah.size().height);
+        assert_eq!(left.size().height, center.size().height);
 
-        let a = e.rasterize(&kiri, Point::ZERO, Color::WHITE);
-        let b = e.rasterize(&tengah, Point::ZERO, Color::WHITE);
+        let a = e.rasterize(&left, Point::ZERO, Color::WHITE);
+        let b = e.rasterize(&center, Point::ZERO, Color::WHITE);
         let ax = a.bounds().unwrap().min_x();
         let bx = b.bounds().unwrap().min_x();
         assert!(
             bx > ax,
-            "rata tengah harus menggeser ke kanan: {ax} vs {bx}"
+            "center alignment must shift to the right: {ax} vs {bx}"
         );
     }
 
     #[test]
-    fn rasterize_mengisi_atlas_dan_menghasilkan_glyph() {
+    fn rasterize_fills_the_atlas_and_produces_glyphs() {
         let mut e = engine();
         let layout = e.layout(
-            "Halo dunia",
+            "Good earth",
             &TextStyle::new().size(15.0),
             TextConstraints::UNBOUNDED,
         );
@@ -1254,89 +1270,89 @@ mod tests {
         assert!(!e.glyphs().is_empty());
         assert!(e.glyphs().mask_atlas().dirty_region().is_some());
 
-        let bounds = run.bounds().expect("ada glyph");
-        assert!(bounds.min_x() >= 9.0, "mulai di dekat origin: {bounds:?}");
+        let bounds = run.bounds().expect("there are glyphs");
+        assert!(bounds.min_x() >= 9.0, "starts near the origin: {bounds:?}");
         assert!(bounds.min_y() >= 20.0);
         assert!(bounds.max_y() <= 20.0 + layout.size().height + 2.0);
     }
 
     #[test]
-    fn glyph_yang_sama_dipakai_ulang_antar_frame() {
+    fn the_same_glyph_is_reused_across_frames() {
         let mut e = engine();
         let s = TextStyle::new().size(15.0);
         let l = e.layout("AAA", &s, TextConstraints::UNBOUNDED);
 
         e.rasterize(&l, Point::ZERO, Color::WHITE);
-        let setelah_frame_pertama = e.glyphs().len();
+        let after_first_frame = e.glyphs().len();
         e.rasterize(&l, Point::ZERO, Color::WHITE);
         assert_eq!(
             e.glyphs().len(),
-            setelah_frame_pertama,
-            "frame kedua tidak boleh merasterisasi ulang"
+            after_first_frame,
+            "the second frame must not rasterise again"
         );
         // "AAA" at different positions: three As in different columns are still
         // one bitmap when their subpixel bins match.
-        assert!(setelah_frame_pertama <= 3);
+        assert!(after_first_frame <= 3);
     }
 
     #[test]
-    fn origin_pecahan_menghasilkan_varian_subpixel_baru() {
+    fn fractional_origin_produces_a_new_subpixel_variant() {
         let mut e = engine();
         let s = TextStyle::new().size(15.0);
         let l = e.layout("m", &s, TextConstraints::UNBOUNDED);
 
         e.rasterize(&l, Point::new(10.0, 10.0), Color::WHITE);
-        let sesudah_bulat = e.glyphs().len();
+        let after_whole = e.glyphs().len();
         e.rasterize(&l, Point::new(10.5, 10.0), Color::WHITE);
-        let sesudah_pecahan = e.glyphs().len();
+        let after_fraction = e.glyphs().len();
 
         assert!(
-            sesudah_pecahan > sesudah_bulat,
-            "geser setengah piksel harus jadi varian bitmap sendiri"
+            after_fraction > after_whole,
+            "a half-pixel shift must become its own bitmap variant"
         );
 
         // An identical offset adds nothing at all.
         e.rasterize(&l, Point::new(20.5, 10.0), Color::WHITE);
-        assert_eq!(e.glyphs().len(), sesudah_pecahan);
+        assert_eq!(e.glyphs().len(), after_fraction);
     }
 
     #[test]
-    fn scale_factor_hanya_mengubah_resolusi_bitmap_bukan_ukuran_logis() {
+    fn scale_factor_changes_bitmap_resolution_not_logical_size() {
         let mut e = engine();
         let s = TextStyle::new().size(15.0);
         let m1 = e.measure("Retina", &s, TextConstraints::UNBOUNDED);
         let l1 = e.layout("Retina", &s, TextConstraints::UNBOUNDED);
         let r1 = e.rasterize(&l1, Point::ZERO, Color::WHITE);
-        let tinggi_1x = r1.bounds().unwrap().size.height;
+        let height_1x = r1.bounds().unwrap().size.height;
 
         e.set_scale_factor(2.0);
         let m2 = e.measure("Retina", &s, TextConstraints::UNBOUNDED);
         let l2 = e.layout("Retina", &s, TextConstraints::UNBOUNDED);
         let r2 = e.rasterize(&l2, Point::ZERO, Color::WHITE);
 
-        assert_eq!(m1.size, m2.size, "ukuran logis tidak boleh berubah");
+        assert_eq!(m1.size, m2.size, "the logical size must not change");
         // The logical box may differ slightly because of pixel rounding, but it
         // must never double.
-        let tinggi_2x = r2.bounds().unwrap().size.height;
-        assert!((tinggi_2x - tinggi_1x).abs() < 2.0);
+        let height_2x = r2.bounds().unwrap().size.height;
+        assert!((height_2x - height_1x).abs() < 2.0);
         // The bitmap in the atlas really is twice as large.
-        let piksel_1x: u32 = r1
+        let pixels_1x: u32 = r1
             .glyphs
             .iter()
             .map(|g| e.glyphs().image(g.image).map_or(0, |i| i.rect.height))
             .max()
             .unwrap_or(0);
-        let piksel_2x: u32 = r2
+        let pixels_2x: u32 = r2
             .glyphs
             .iter()
             .map(|g| e.glyphs().image(g.image).map_or(0, |i| i.rect.height))
             .max()
             .unwrap_or(0);
-        assert!(piksel_2x > piksel_1x, "{piksel_1x} vs {piksel_2x}");
+        assert!(pixels_2x > pixels_1x, "{pixels_1x} vs {pixels_2x}");
     }
 
     #[test]
-    fn scale_factor_ngawur_diabaikan() {
+    fn nonsense_scale_factor_is_ignored() {
         let mut e = engine();
         e.set_scale_factor(0.0);
         assert_eq!(e.scale_factor(), 1.0);
@@ -1347,29 +1363,26 @@ mod tests {
     }
 
     #[test]
-    fn layout_tanda_dan_layout_biasa_menghasilkan_bentuk_yang_sama() {
+    fn marked_layout_and_plain_layout_produce_the_same_shape() {
         // Marks are a *color* decision, never a shaping decision: the glyph
         // count, the measurement, and therefore the layout box must be
         // identical with and without them, or a highlight would move text.
         let mut e = engine();
         let s = TextStyle::new().size(15.0);
-        let teks = "Open File";
-        let polos = e.layout(teks, &s, TextConstraints::UNBOUNDED);
-        let bertanda = e.layout_marked(
-            teks,
+        let text = "Open File";
+        let plain = e.layout(text, &s, TextConstraints::UNBOUNDED);
+        let marked = e.layout_marked(
+            text,
             &s,
             TextConstraints::UNBOUNDED,
             &[(0..4, 1u32)], // "Open", byte range
         );
-        assert_eq!(polos.glyph_count(), bertanda.glyph_count());
-        assert_eq!(
-            polos.measure().content_size,
-            bertanda.measure().content_size
-        );
+        assert_eq!(plain.glyph_count(), marked.glyph_count());
+        assert_eq!(plain.measure().content_size, marked.measure().content_size);
     }
 
     #[test]
-    fn rasterize_runs_mengelompokkan_berdasarkan_metadata() {
+    fn rasterize_runs_groups_by_metadata() {
         let mut e = engine();
         let s = TextStyle::new().size(15.0);
         let l = e.layout_marked(
@@ -1379,21 +1392,21 @@ mod tests {
             &[(0..4, 1u32)], // "Open" marked, " File" unmarked (metadata 0)
         );
 
-        let dasar = Color::WHITE;
-        let tanda = Color::hex(0x0A84FF);
-        let runs = e.rasterize_runs(&l, Point::ZERO, &[dasar, tanda]);
+        let base = Color::WHITE;
+        let mark = Color::hex(0x0A84FF);
+        let runs = e.rasterize_runs(&l, Point::ZERO, &[base, mark]);
 
         // Two colors → two runs, in draw order: the marked "Open" comes first
         // in the text, so its run leads.
-        assert_eq!(runs.len(), 2, "satu tanda + satu warna dasar");
-        assert_eq!(runs[0].color, tanda);
-        assert_eq!(runs[1].color, dasar);
+        assert_eq!(runs.len(), 2, "one mark + one base color");
+        assert_eq!(runs[0].color, mark);
+        assert_eq!(runs[1].color, base);
 
         // Every glyph drawn by the single-run path is drawn somewhere here:
         // the total is conserved across the split.
         let total: usize = runs.iter().map(|r| r.len()).sum();
-        let tunggal = e.rasterize(&l, Point::ZERO, dasar);
-        assert_eq!(total, tunggal.len());
+        let single = e.rasterize(&l, Point::ZERO, base);
+        assert_eq!(total, single.len());
 
         // The run split lands on the marked/unmarked boundary: "Open" has 4
         // glyphs, " File" has 5 characters but the space has no pixels, so 4
@@ -1403,7 +1416,7 @@ mod tests {
     }
 
     #[test]
-    fn metadata_di_luar_tabel_warna_jatuh_ke_dasar() {
+    fn metadata_outside_the_color_table_falls_back_to_base() {
         // A forgotten mark must never panic or drop glyphs: out-of-range
         // metadata is the base color, and the glyph survives.
         let mut e = engine();
@@ -1412,11 +1425,11 @@ mod tests {
         let runs = e.rasterize_runs(&l, Point::ZERO, &[Color::WHITE]);
         assert_eq!(runs.len(), 1);
         assert_eq!(runs[0].color, Color::WHITE);
-        assert_eq!(runs[0].len(), 2, "kedua glyph tetap digambar");
+        assert_eq!(runs[0].len(), 2, "both glyphs are still drawn");
     }
 
     #[test]
-    fn tanpa_tanda_rasterize_runs_tunggal() {
+    fn without_marks_rasterize_runs_yields_a_single_run() {
         // The degenerate case is the common case: an unmarked layout rasterizes
         // into exactly one run in the base color — the same shape `rasterize`
         // produces, just wrapped in a vec.
@@ -1429,7 +1442,7 @@ mod tests {
     }
 
     #[test]
-    fn tabel_warna_kosong_menghasilkan_kosong() {
+    fn empty_color_table_produces_nothing() {
         // `rasterize_runs` without a color table has nothing to draw with; the
         // contract is an empty vec rather than a panic.
         let mut e = engine();
@@ -1439,12 +1452,12 @@ mod tests {
     }
 
     #[test]
-    fn draw_mendorong_satu_perintah_per_potong_teks() {
+    fn draw_pushes_one_command_per_piece_of_text() {
         let mut e = engine();
         let mut scene = Scene::new(Color::BLACK);
         let m = e.draw(
             &mut scene,
-            "Judul",
+            "Title",
             &TextStyle::new().size(22.0),
             TextConstraints::UNBOUNDED,
             Point::new(24.0, 24.0),
@@ -1462,25 +1475,25 @@ mod tests {
             Point::ZERO,
             Color::WHITE,
         );
-        assert_eq!(scene.len(), 1, "spasi saja tidak punya piksel");
+        assert_eq!(scene.len(), 1, "spaces alone have no pixels");
     }
 
     #[test]
-    fn measure_line_selalu_satu_baris() {
+    fn measure_line_is_always_one_line() {
         let mut e = engine();
-        let ukuran = e.measure_line(
-            "Baris panjang sekali yang tidak boleh pernah dipatahkan",
+        let size = e.measure_line(
+            "A very long line that must never be broken",
             &TextStyle::new().size(13.0),
         );
-        assert!(ukuran.width > 100.0);
-        assert!(ukuran.height < 30.0);
+        assert!(size.width > 100.0);
+        assert!(size.height < 30.0);
     }
 
     #[test]
-    fn newline_menghasilkan_dua_baris() {
+    fn newline_produces_two_lines() {
         let mut e = engine();
         let m = e.measure(
-            "baris satu\nbaris dua",
+            "row one\nrow two",
             &TextStyle::new().size(13.0),
             TextConstraints::UNBOUNDED,
         );
@@ -1488,28 +1501,28 @@ mod tests {
     }
 
     #[test]
-    fn metrik_baris_terurut_dari_atas_ke_bawah() {
+    fn line_metrics_are_ordered_top_to_bottom() {
         let mut e = engine();
         let l = e.layout(
-            "satu\ndua\ntiga",
+            "one\ntwo\nthree",
             &TextStyle::new().size(13.0),
             TextConstraints::UNBOUNDED,
         );
-        let baris = l.lines();
-        assert_eq!(baris.len(), 3);
-        for pasangan in baris.windows(2) {
-            assert!(pasangan[1].top > pasangan[0].top);
-            assert!(pasangan[1].baseline > pasangan[0].baseline);
+        let row = l.lines();
+        assert_eq!(row.len(), 3);
+        for pair in row.windows(2) {
+            assert!(pair[1].top > pair[0].top);
+            assert!(pair[1].baseline > pair[0].baseline);
         }
-        assert!(!baris[0].rtl);
+        assert!(!row[0].rtl);
     }
 
     #[test]
-    fn clear_caches_mengosongkan_semuanya() {
+    fn clear_caches_empties_everything() {
         let mut e = engine();
-        let l = e.layout("Bersih", &TextStyle::new(), TextConstraints::UNBOUNDED);
+        let l = e.layout("Clean", &TextStyle::new(), TextConstraints::UNBOUNDED);
         e.rasterize(&l, Point::ZERO, Color::WHITE);
-        e.measure("Bersih", &TextStyle::new(), TextConstraints::UNBOUNDED);
+        e.measure("Clean", &TextStyle::new(), TextConstraints::UNBOUNDED);
         assert!(e.measure_cache_len() > 0 && !e.glyphs().is_empty());
         e.clear_caches();
         assert_eq!(e.measure_cache_len(), 0);
@@ -1517,13 +1530,13 @@ mod tests {
     }
 
     #[test]
-    fn font_bundel_dipakai_secara_default() {
+    fn bundled_font_is_used_by_default() {
         let e = engine();
         assert!(e.ui_family().is_some_and(|f| f.contains("Inter")));
     }
 
     #[test]
-    fn atlas_teks_biasa_berformat_mask() {
+    fn plain_text_atlas_uses_the_mask_format() {
         let mut e = engine();
         let l = e.layout(
             "W",

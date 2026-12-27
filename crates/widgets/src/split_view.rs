@@ -171,21 +171,21 @@ pub struct SplitStyle {
 impl SplitStyle {
     /// Resolve every token.
     pub fn from_theme(theme: &Theme) -> Self {
-        let rambut = theme.space_of(SpaceToken::Px);
-        let pegangan = theme.space(0.75);
+        let hairline = theme.space_of(SpaceToken::Px);
+        let handle = theme.space(0.75);
         Self {
-            thickness: rambut,
+            thickness: hairline,
             // A hairline is impossible to hit; the band around it is not. Half
             // the HIG target on each side puts the whole grab area at 44pt.
-            slop: MIN_HIT_TARGET * 0.5 - rambut * 0.5,
-            line_thickness: rambut,
+            slop: MIN_HIT_TARGET * 0.5 - hairline * 0.5,
+            line_thickness: hairline,
             line: theme.color.separator,
             hover: theme.color.surface_hover,
             pressed: theme.color.accent_muted,
             grip: theme.color.tertiary_label,
             grip_length: theme.space(6.0),
-            grip_thickness: pegangan,
-            grip_corners: Corners::uniform(pegangan * 0.5, theme.radius.style),
+            grip_thickness: handle,
+            grip_corners: Corners::uniform(handle * 0.5, theme.radius.style),
             focus_ring: FocusRing::new(theme.space(0.5), theme.color.focus_ring),
             key_step: theme.space(4.0),
         }
@@ -237,7 +237,7 @@ impl SplitStyle {
 /// assert_eq!(divider_offset(f32::NAN, 400.0, 0.0, 0.0), 200.0);
 /// ```
 pub fn divider_offset(fraction: f32, available: f32, min_leading: f32, min_trailing: f32) -> f32 {
-    let tersedia = if available.is_finite() {
+    let avail = if available.is_finite() {
         available.max(0.0)
     } else {
         0.0
@@ -247,9 +247,9 @@ pub fn divider_offset(fraction: f32, available: f32, min_leading: f32, min_trail
     } else {
         0.5
     };
-    let mut x = tersedia * f;
-    x = x.min((tersedia - min_trailing.max(0.0)).max(0.0));
-    x = x.max(min_leading.max(0.0).min(tersedia));
+    let mut x = avail * f;
+    x = x.min((avail - min_trailing.max(0.0)).max(0.0));
+    x = x.max(min_leading.max(0.0).min(avail));
     x
 }
 
@@ -367,7 +367,7 @@ impl SplitHandleBox {
         }
     }
 
-    fn arahkan(&mut self) {
+    fn point_at(&mut self) {
         let target = self.target_tint();
         if self.driven {
             self.tint.set_target(target);
@@ -382,9 +382,9 @@ impl SplitHandleBox {
         if !self.tint.is_animating() {
             return false;
         }
-        let sebelum = self.tint.position();
+        let before = self.tint.position();
         tick.advance(&mut self.tint);
-        self.tint.position() != sebelum
+        self.tint.position() != before
     }
 
     /// Finish the transition instantly (tests and snapshots).
@@ -491,9 +491,9 @@ impl RenderNode for SplitHandleBox {
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
         let b = ctx.local_bounds();
-        let sorot = self.tint.position();
-        if sorot.a > 0.0 {
-            ctx.quad(Quad::new(b).background(sorot));
+        let highlight = self.tint.position();
+        if highlight.a > 0.0 {
+            ctx.quad(Quad::new(b).background(highlight));
         }
         if self.style.line.a > 0.0 && self.style.line_thickness > 0.0 {
             ctx.quad(Quad::new(self.line_rect(b)).background(self.style.line));
@@ -556,11 +556,11 @@ impl RenderNode for SplitHandleBox {
                 ctx.request_paint();
             }
             Event::Key(k) if k.is_pressed() && k.modifiers.is_empty() => {
-                let langkah = self.style.key_step;
+                let step = self.style.key_step;
                 // Which arrows apply follows the axis: a vertical split is not
                 // moved with ←/→, and swallowing them would steal them from
                 // whatever is inside the panes.
-                let (mundur, maju) = match self.axis {
+                let (backward, forward) = match self.axis {
                     Axis::Horizontal => (
                         KeyCode::Named(NamedKey::ArrowLeft),
                         KeyCode::Named(NamedKey::ArrowRight),
@@ -570,12 +570,12 @@ impl RenderNode for SplitHandleBox {
                         KeyCode::Named(NamedKey::ArrowDown),
                     ),
                 };
-                if k.code == mundur {
+                if k.code == backward {
                     ctx.handled();
-                    self.nudge(-langkah);
-                } else if k.code == maju {
+                    self.nudge(-step);
+                } else if k.code == forward {
                     ctx.handled();
-                    self.nudge(langkah);
+                    self.nudge(step);
                 } else if k.code.is(NamedKey::Home) {
                     ctx.handled();
                     let lo = self.limits.0;
@@ -594,13 +594,13 @@ impl RenderNode for SplitHandleBox {
             Event::Pointer(p) => match p.phase {
                 PointerPhase::Enter if !self.hovered => {
                     self.hovered = true;
-                    self.arahkan();
+                    self.point_at();
                     ctx.request_paint();
                     ctx.request_animation();
                 }
                 PointerPhase::Leave if self.hovered && !self.is_dragging() => {
                     self.hovered = false;
-                    self.arahkan();
+                    self.point_at();
                     ctx.request_paint();
                     ctx.request_animation();
                 }
@@ -627,8 +627,8 @@ impl RenderNode for SplitHandleBox {
                                 // where the divider is now: a divider held
                                 // against its minimum must come back the moment
                                 // the pointer does, instead of creeping.
-                                let geser = self.axis_of(u.delta);
-                                self.request(self.drag_from + geser / self.length);
+                                let drag = self.axis_of(u.delta);
+                                self.request(self.drag_from + drag / self.length);
                             }
                             return;
                         }
@@ -636,7 +636,7 @@ impl RenderNode for SplitHandleBox {
                         // where the pointer last put it, exactly like AppKit.
                         DragPhase::End | DragPhase::Cancel => {}
                     }
-                    self.arahkan();
+                    self.point_at();
                     ctx.request_paint();
                     ctx.request_animation();
                 }
@@ -701,7 +701,7 @@ impl ViewNode for SplitHandleProps {
         let mut dirty = Dirty::NONE;
         if n.style != self.style {
             n.style = self.style;
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
         if n.axis != self.axis {
@@ -781,7 +781,7 @@ impl SplitViewBox {
         }
     }
 
-    fn arahkan(&mut self) {
+    fn point_at(&mut self) {
         let target = self.target_fraction();
         // A drag must not lag behind the finger, so it jumps; a collapse is a
         // transition, so it springs. Same value, two different meanings, and
@@ -844,9 +844,9 @@ impl SplitViewBox {
         if !self.effective.is_animating() {
             return false;
         }
-        let sebelum = self.effective.position();
+        let before = self.effective.position();
         tick.advance(&mut self.effective);
-        (self.effective.position() - sebelum).abs() > f32::EPSILON
+        (self.effective.position() - before).abs() > f32::EPSILON
     }
 
     /// Finish the collapse instantly (tests and snapshots).
@@ -868,85 +868,85 @@ impl RenderNode for SplitViewBox {
         // A split view fills what it is given — but "everything" has to stay a
         // number: under unbounded constraints it takes its minimum instead of
         // choosing infinity (§9.7).
-        let besar = constraints.biggest();
+        let large = constraints.biggest();
         let size = Size::new(
-            if besar.width.is_finite() {
-                besar.width
+            if large.width.is_finite() {
+                large.width
             } else {
                 constraints.min_width
             },
-            if besar.height.is_finite() {
-                besar.height
+            if large.height.is_finite() {
+                large.height
             } else {
                 constraints.min_height
             },
         );
-        let (utama, silang) = match self.axis {
+        let (main_axis, cross) = match self.axis {
             Axis::Horizontal => (size.width, size.height),
             Axis::Vertical => (size.height, size.width),
         };
 
         let band = self.style.thickness.max(0.0);
-        let tersedia = (utama - band).max(0.0);
-        self.length = tersedia;
+        let avail = (main_axis - band).max(0.0);
+        self.length = avail;
 
-        let depan = divider_offset(
+        let front = divider_offset(
             self.effective.position(),
-            tersedia,
+            avail,
             self.min_leading,
             self.min_trailing,
         );
-        let belakang = (tersedia - depan).max(0.0);
+        let rear = (avail - front).max(0.0);
 
         // A rect along the axis, translated into real coordinates — and
         // mirrored when the document reads right to left (§9.8). Only a row can
         // mirror: a column stacks downwards in every script.
-        let kotak = |mulai: f32, panjang: f32| -> Rect {
+        let bounds = |start: f32, length: f32| -> Rect {
             match self.axis {
                 Axis::Horizontal => {
                     let x = if self.rtl {
-                        size.width - mulai - panjang
+                        size.width - start - length
                     } else {
-                        mulai
+                        start
                     };
-                    Rect::new(x, 0.0, panjang, silang)
+                    Rect::new(x, 0.0, length, cross)
                 }
-                Axis::Vertical => Rect::new(0.0, mulai, silang, panjang),
+                Axis::Vertical => Rect::new(0.0, start, cross, length),
             }
         };
 
-        self.leading_rect = kotak(0.0, depan);
-        self.divider_rect = kotak(depan, band);
-        self.trailing_rect = kotak(depan + band, belakang);
+        self.leading_rect = bounds(0.0, front);
+        self.divider_rect = bounds(front, band);
+        self.trailing_rect = bounds(front + band, rear);
 
-        let awal = ctx.child(0);
-        ctx.layout_child_boundary(awal, BoxConstraints::tight(self.leading_rect.size));
-        ctx.place_child(awal, self.leading_rect.origin);
+        let initial = ctx.child(0);
+        ctx.layout_child_boundary(initial, BoxConstraints::tight(self.leading_rect.size));
+        ctx.place_child(initial, self.leading_rect.origin);
 
-        let akhir = ctx.child(1);
-        ctx.layout_child_boundary(akhir, BoxConstraints::tight(self.trailing_rect.size));
-        ctx.place_child(akhir, self.trailing_rect.origin);
+        let end = ctx.child(1);
+        ctx.layout_child_boundary(end, BoxConstraints::tight(self.trailing_rect.size));
+        ctx.place_child(end, self.trailing_rect.origin);
 
         // The grab band overhangs both panes; that overhang **is** the hit
         // target, which is why the divider is the last child and paints on top.
-        let pegangan = ctx.child(2);
+        let handle = ctx.child(2);
         let slop = self.style.slop.max(0.0);
-        let genggam = match self.axis {
+        let grip = match self.axis {
             Axis::Horizontal => Rect::new(
                 self.divider_rect.min_x() - slop,
                 0.0,
                 band + slop * 2.0,
-                silang,
+                cross,
             ),
             Axis::Vertical => Rect::new(
                 0.0,
                 self.divider_rect.min_y() - slop,
-                silang,
+                cross,
                 band + slop * 2.0,
             ),
         };
-        ctx.layout_child_boundary(pegangan, BoxConstraints::tight(genggam.size));
-        ctx.place_child(pegangan, genggam.origin);
+        ctx.layout_child_boundary(handle, BoxConstraints::tight(grip.size));
+        ctx.place_child(handle, grip.origin);
 
         size
     }
@@ -993,7 +993,7 @@ pub struct SplitViewProps {
 
 impl ViewNode for SplitViewProps {
     fn build(&self) -> Box<dyn RenderNode> {
-        let awal = match self.collapsed {
+        let initial = match self.collapsed {
             Some(side) => side.collapsed_fraction(),
             None => self.fraction.clamp(0.0, 1.0),
         };
@@ -1006,7 +1006,7 @@ impl ViewNode for SplitViewProps {
             collapsed: self.collapsed,
             // A split view that opens already collapsed does not unfold on its
             // first frame: it starts where it belongs.
-            effective: SpringValue::new(awal).with_spring(self.spring),
+            effective: SpringValue::new(initial).with_spring(self.spring),
             length: 0.0,
             leading_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             trailing_rect: Rect::new(0.0, 0.0, 0.0, 0.0),
@@ -1035,12 +1035,12 @@ impl ViewNode for SplitViewProps {
             n.min_trailing = self.min_trailing;
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
-        let pindah =
+        let relocate =
             (n.fraction - self.fraction).abs() > f32::EPSILON || n.collapsed != self.collapsed;
-        if pindah {
+        if relocate {
             n.fraction = self.fraction;
             n.collapsed = self.collapsed;
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::LAYOUT | Dirty::PAINT | Dirty::ANIMATION;
         }
         if n.effective.spring() != self.spring {
@@ -1249,7 +1249,7 @@ impl From<SplitView> for View {
 
 /// Every split-view node in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if let Some(node) = tree.render(id) {
             if node.downcast_ref::<SplitViewBox>().is_some()
                 || node.downcast_ref::<SplitHandleBox>().is_some()
@@ -1257,12 +1257,12 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
                 out.push(id);
             }
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -1280,36 +1280,36 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
 pub fn sync(tree: &mut RenderTree) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in nodes(tree) {
-        let Some((panjang, batas)) = tree
+        let Some((length, limit)) = tree
             .node_ref::<SplitViewBox>(id)
             .map(|s| (s.track_length(), s.limits()))
         else {
             continue;
         };
         // The divider is the third child, by construction.
-        let Some(pegangan) = tree.children(id).get(2).copied() else {
+        let Some(handle) = tree.children(id).get(2).copied() else {
             continue;
         };
-        let menyeret = match tree.node_mut_ref::<SplitHandleBox>(pegangan) {
+        let dragging = match tree.node_mut_ref::<SplitHandleBox>(handle) {
             Some(h) => {
-                h.publish(panjang, batas);
+                h.publish(length, limit);
                 h.is_dragging()
             }
             None => continue,
         };
-        let berubah = tree
+        let changed = tree
             .node_mut_ref::<SplitViewBox>(id)
             .map(|s| {
-                let berubah = s.dragging != menyeret;
-                s.dragging = menyeret;
-                if berubah && menyeret {
+                let changed = s.dragging != dragging;
+                s.dragging = dragging;
+                if changed && dragging {
                     // Grabbed: stop springing, start tracking the finger.
                     s.effective.settle();
                 }
-                berubah
+                changed
             })
             .unwrap_or(false);
-        if berubah {
+        if changed {
             tree.mark_needs_layout(id);
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
@@ -1321,30 +1321,30 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = sync(tree);
     for id in nodes(tree) {
-        if let Some((pindah, bergerak)) = tree
+        if let Some((relocate, moving)) = tree
             .node_mut_ref::<SplitViewBox>(id)
             .map(|s| (s.advance(tick), s.is_animating()))
         {
-            if pindah {
+            if relocate {
                 // The panes genuinely resize, so this is layout — and the
                 // container is a relayout boundary, so the work stops here.
                 tree.mark_needs_layout(id);
                 dirty |= Dirty::LAYOUT | Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
             continue;
         }
-        if let Some((berubah, bergerak)) = tree
+        if let Some((changed, moving)) = tree
             .node_mut_ref::<SplitHandleBox>(id)
             .map(|h| (h.advance(tick), h.is_animating()))
         {
-            if berubah {
+            if changed {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
         }
@@ -1422,18 +1422,18 @@ mod tests {
         nodes(tree)
             .into_iter()
             .find(|id| tree.node_ref::<SplitViewBox>(*id).is_some())
-            .expect("split view ada di pohon")
+            .expect("the split view is in the tree")
     }
 
     fn handle_id(tree: &RenderTree) -> NodeId {
         nodes(tree)
             .into_iter()
             .find(|id| tree.node_ref::<SplitHandleBox>(*id).is_some())
-            .expect("pegangan ada di pohon")
+            .expect("the handle is in the tree")
     }
 
     #[test]
-    fn pecahan_membagi_lintasan() {
+    fn fractions_divide_the_track() {
         let t = theme();
         let tree = built(panes(&t).fraction(0.25));
         let s = tree
@@ -1448,12 +1448,12 @@ mod tests {
                 - 800.0)
                 .abs()
                 < 0.01,
-            "dua panel plus pembatas harus persis mengisi kotaknya"
+            "the two panels plus the separator must fill the box exactly"
         );
     }
 
     #[test]
-    fn minimum_mengalahkan_pecahan() {
+    fn minimum_beats_the_fraction() {
         let t = theme();
         let tree = built(panes(&t).fraction(0.02).min_leading(200.0));
         let s = tree
@@ -1463,7 +1463,7 @@ mod tests {
     }
 
     #[test]
-    fn minimum_mustahil_dimenangkan_panel_awal() {
+    fn impossible_minimum_is_won_by_the_leading_panel() {
         // A window narrower than both minima put together: the navigation keeps
         // its width and the content pane gives way. This is the ordering rule
         // in `divider_offset`, checked end to end.
@@ -1471,7 +1471,7 @@ mod tests {
     }
 
     #[test]
-    fn sumbu_vertikal_menumpuk_panel() {
+    fn vertical_axis_stacks_the_panels() {
         let t = theme();
         let tree = built(panes(&t).vertical().fraction(0.4));
         let s = tree
@@ -1483,36 +1483,36 @@ mod tests {
     }
 
     #[test]
-    fn area_genggam_jauh_lebih_lebar_dari_garisnya() {
+    fn grab_area_is_much_wider_than_its_line() {
         let t = theme();
         let tree = built(panes(&t));
         let id = handle_id(&tree);
-        let lebar = tree.size(id).width;
+        let width = tree.size(id).width;
         let s = SplitStyle::from_theme(&t);
         assert!(
-            lebar >= MIN_HIT_TARGET,
-            "target sentuh {lebar} < {MIN_HIT_TARGET}"
+            width >= MIN_HIT_TARGET,
+            "touch target {width} < {MIN_HIT_TARGET}"
         );
         assert!(
-            s.line_thickness < lebar * 0.5,
-            "garis harus tetap tipis walau targetnya lebar"
+            s.line_thickness < width * 0.5,
+            "the line must stay thin even though its target is wide"
         );
     }
 
     #[test]
-    fn pegangan_adalah_separator_yang_mengumumkan_persentase() {
+    fn handle_is_a_separator_that_announces_its_percentage() {
         let t = theme();
         let tree = built(
             panes(&t)
                 .fraction(0.62)
-                .label("Lebar sidebar")
+                .label("Sidebar width")
                 .on_resize(|_| {}),
         );
         let a11y = tree.access_tree(None);
         let sep = a11y
             .find_role(AccessRole::Separator)
-            .expect("pembatas diumumkan");
-        assert_eq!(sep.node.label.as_deref(), Some("Lebar sidebar"));
+            .expect("the separator is announced");
+        assert_eq!(sep.node.label.as_deref(), Some("Sidebar width"));
         assert_eq!(sep.node.value.as_deref(), Some("62%"));
         assert!(sep.node.actions.contains(AccessActions::INCREMENT));
         assert!(sep.node.actions.contains(AccessActions::DECREMENT));
@@ -1520,42 +1520,42 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_on_resize_pembatas_bukan_titik_fokus() {
+    fn without_on_resize_the_separator_is_not_a_focus_stop() {
         let t = theme();
         let tree = built(panes(&t));
         let h = tree
             .node_ref::<SplitHandleBox>(handle_id(&tree))
-            .expect("node pegangan");
+            .expect("handle node");
         assert_eq!(h.focus_policy(), FocusPolicy::NONE);
     }
 
     #[test]
-    fn sync_menerbitkan_panjang_lintasan_dan_batasnya() {
+    fn sync_publishes_the_track_length_and_its_limits() {
         let t = theme();
         let tree = built(panes(&t).min_leading(200.0).min_trailing(100.0));
         let h = tree
             .node_ref::<SplitHandleBox>(handle_id(&tree))
-            .expect("node pegangan");
+            .expect("handle node");
         let s = tree
             .node_ref::<SplitViewBox>(split_id(&tree))
             .expect("node");
         assert!((h.track_length() - s.track_length()).abs() < 0.01);
         assert!(h.track_length() > 700.0);
         let (lo, hi) = h.limits();
-        assert!(lo > 0.0 && hi < 1.0 && lo < hi, "batas: {lo}..{hi}");
+        assert!(lo > 0.0 && hi < 1.0 && lo < hi, "limits: {lo}..{hi}");
     }
 
     #[test]
-    fn panah_menggeser_pembatas_lewat_callback() {
+    fn arrows_move_the_separator_through_the_callback() {
         let t = theme();
-        let diminta = Rc::new(RefCell::new(Vec::<f32>::new()));
-        let rekam = diminta.clone();
+        let requested = Rc::new(RefCell::new(Vec::<f32>::new()));
+        let record = requested.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             panes(&t)
                 .fraction(0.5)
-                .on_resize(move |f| rekam.borrow_mut().push(f)),
+                .on_resize(move |f| record.borrow_mut().push(f)),
         );
         tree.layout(BoxConstraints::tight(BOX));
         sync(&mut tree);
@@ -1570,20 +1570,23 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        let hasil = diminta.borrow();
-        assert_eq!(hasil.len(), 1, "satu tekan panah = satu permintaan");
-        assert!(hasil[0] > 0.5, "panah kanan harus melebarkan panel awal");
+        let result = requested.borrow();
+        assert_eq!(result.len(), 1, "one arrow press = one request");
+        assert!(
+            result[0] > 0.5,
+            "the right arrow must widen the leading panel"
+        );
     }
 
     #[test]
-    fn panah_vertikal_tidak_berlaku_pada_split_mendatar() {
+    fn vertical_arrows_do_not_apply_to_a_horizontal_split() {
         let t = theme();
-        let diminta = Rc::new(RefCell::new(0u32));
-        let rekam = diminta.clone();
+        let requested = Rc::new(RefCell::new(0u32));
+        let record = requested.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
-            panes(&t).on_resize(move |_| *rekam.borrow_mut() += 1),
+            panes(&t).on_resize(move |_| *record.borrow_mut() += 1),
         );
         tree.layout(BoxConstraints::tight(BOX));
         sync(&mut tree);
@@ -1598,18 +1601,18 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(*diminta.borrow(), 0);
+        assert_eq!(*requested.borrow(), 0);
         assert!(
             !resp.handled,
-            "panah yang bukan miliknya harus diteruskan ke isi panel"
+            "arrows it does not own must be passed on to the panel content"
         );
     }
 
     #[test]
-    fn home_dan_end_pergi_ke_batas() {
+    fn home_and_end_go_to_the_limits() {
         let t = theme();
-        let diminta = Rc::new(RefCell::new(Vec::<f32>::new()));
-        let rekam = diminta.clone();
+        let requested = Rc::new(RefCell::new(Vec::<f32>::new()));
+        let record = requested.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
@@ -1617,7 +1620,7 @@ mod tests {
                 .fraction(0.5)
                 .min_leading(200.0)
                 .min_trailing(100.0)
-                .on_resize(move |f| rekam.borrow_mut().push(f)),
+                .on_resize(move |f| record.borrow_mut().push(f)),
         );
         tree.layout(BoxConstraints::tight(BOX));
         sync(&mut tree);
@@ -1625,7 +1628,7 @@ mod tests {
         let id = handle_id(&tree);
         let (lo, hi) = tree
             .node_ref::<SplitHandleBox>(id)
-            .expect("node pegangan")
+            .expect("handle node")
             .limits();
         let mut router = InputRouter::new();
         router.focus_node(&mut tree, Some(id));
@@ -1635,35 +1638,35 @@ mod tests {
                 &Event::Key(KeyEvent::pressed(KeyCode::Named(key), Duration::ZERO)),
             );
         }
-        let hasil = diminta.borrow();
-        assert_eq!(hasil.len(), 2);
-        assert!((hasil[0] - lo).abs() < 1e-4);
-        assert!((hasil[1] - hi).abs() < 1e-4);
+        let result = requested.borrow();
+        assert_eq!(result.len(), 2);
+        assert!((result[0] - lo).abs() < 1e-4);
+        assert!((result[1] - hi).abs() < 1e-4);
     }
 
     #[test]
-    fn menyeret_melaporkan_pecahan_relatif_terhadap_awal_seret() {
+    fn dragging_reports_a_fraction_relative_to_the_drag_start() {
         let t = theme();
-        let diminta = Rc::new(RefCell::new(Vec::<f32>::new()));
-        let rekam = diminta.clone();
+        let requested = Rc::new(RefCell::new(Vec::<f32>::new()));
+        let record = requested.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             panes(&t)
                 .fraction(0.5)
-                .on_resize(move |f| rekam.borrow_mut().push(f)),
+                .on_resize(move |f| record.borrow_mut().push(f)),
         );
         tree.layout(BoxConstraints::tight(BOX));
         sync(&mut tree);
 
         let id = handle_id(&tree);
-        let kotak = tree.bounds(id);
-        let tengah = Point::new(kotak.center().x, kotak.center().y);
+        let bounds = tree.bounds(id);
+        let center = Point::new(bounds.center().x, bounds.center().y);
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Down, tengah, Duration::ZERO)
+                PointerEvent::new(PointerPhase::Down, center, Duration::ZERO)
                     .button(PointerButton::Primary),
             ),
         );
@@ -1671,40 +1674,40 @@ mod tests {
             &mut tree,
             &Event::Pointer(PointerEvent::new(
                 PointerPhase::Move,
-                Point::new(tengah.x + 80.0, tengah.y),
+                Point::new(center.x + 80.0, center.y),
                 Duration::from_millis(30),
             )),
         );
-        let hasil = diminta.borrow();
-        assert!(!hasil.is_empty(), "seret harus melaporkan sesuatu");
-        let panjang = tree
+        let result = requested.borrow();
+        assert!(!result.is_empty(), "the drag must report something");
+        let length = tree
             .node_ref::<SplitHandleBox>(id)
-            .expect("node pegangan")
+            .expect("handle node")
             .track_length();
-        let terakhir = *hasil.last().expect("ada laporan");
+        let last = *result.last().expect("there is a report");
         assert!(
-            (terakhir - (0.5 + 80.0 / panjang)).abs() < 1e-3,
-            "seret 80pt di lintasan {panjang} menghasilkan {terakhir}"
+            (last - (0.5 + 80.0 / length)).abs() < 1e-3,
+            "dragging 80pt on a track of {length} produced {last}"
         );
     }
 
     #[test]
-    fn klik_ganda_memicu_on_toggle() {
+    fn double_click_triggers_on_toggle() {
         let t = theme();
-        let dipicu = Rc::new(RefCell::new(0u32));
-        let rekam = dipicu.clone();
+        let triggered = Rc::new(RefCell::new(0u32));
+        let record = triggered.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             panes(&t)
                 .on_resize(|_| {})
-                .on_toggle(move || *rekam.borrow_mut() += 1),
+                .on_toggle(move || *record.borrow_mut() += 1),
         );
         tree.layout(BoxConstraints::tight(BOX));
         sync(&mut tree);
 
         let id = handle_id(&tree);
-        let tengah = tree.bounds(id).center();
+        let center = tree.bounds(id).center();
         let mut router = InputRouter::new();
         // `click_count` belongs to the router: it is counted from consecutive
         // presses at the same spot, so a double-click has to be *performed*
@@ -1717,16 +1720,16 @@ mod tests {
             router.dispatch(
                 &mut tree,
                 &Event::Pointer(
-                    PointerEvent::new(phase, tengah, Duration::from_millis(ms))
+                    PointerEvent::new(phase, center, Duration::from_millis(ms))
                         .button(PointerButton::Primary),
                 ),
             );
         }
-        assert_eq!(*dipicu.borrow(), 1);
+        assert_eq!(*triggered.borrow(), 1);
     }
 
     #[test]
-    fn menciut_meluncur_dan_menyelesaikan_di_nol() {
+    fn collapsing_glides_and_settles_at_zero() {
         let t = theme();
         let mut tree = RenderTree::new();
         reconcile(&mut tree, panes(&t).fraction(0.5));
@@ -1745,7 +1748,7 @@ mod tests {
             tree.node_ref::<SplitViewBox>(id)
                 .expect("node")
                 .is_animating(),
-            "panel yang menciut harus meluncur, bukan melompat"
+            "a collapsing panel must glide, not jump"
         );
 
         settle(&mut tree);
@@ -1756,7 +1759,7 @@ mod tests {
     }
 
     #[test]
-    fn lahir_dalam_keadaan_menciut_tidak_membuka_sendiri() {
+    fn created_in_a_collapsed_state_does_not_open_itself() {
         let t = theme();
         let tree = built(panes(&t).fraction(0.5).collapsed(Some(SplitSide::Trailing)));
         let s = tree
@@ -1767,7 +1770,7 @@ mod tests {
     }
 
     #[test]
-    fn rtl_menempatkan_panel_awal_di_kanan() {
+    fn rtl_puts_the_leading_panel_on_the_right() {
         let t = theme();
         let mut tree = RenderTree::new();
         tree.set_direction(TextDirection::Rtl);
@@ -1779,12 +1782,12 @@ mod tests {
         assert!(s.is_rtl());
         assert!(
             s.leading_rect().min_x() > s.trailing_rect().min_x(),
-            "panel awal harus di kanan pada dokumen RTL"
+            "the leading panel must be on the right in an RTL document"
         );
     }
 
     #[test]
-    fn kolom_tidak_ikut_bercermin_di_rtl() {
+    fn columns_are_not_mirrored_in_rtl() {
         // A column stacks downwards in every script; mirroring it would put the
         // first pane at the bottom, which no platform does.
         let t = theme();
@@ -1799,7 +1802,7 @@ mod tests {
     }
 
     #[test]
-    fn batas_pecahan_selalu_terurut() {
+    fn fraction_limits_are_always_ordered() {
         // Impossible minima must not produce a backwards range: a clamp against
         // `lo > hi` silently inverts, and the divider would fly to the wrong end.
         let (lo, hi) = fraction_limits(200.0, 180.0, 100.0);
@@ -1809,7 +1812,7 @@ mod tests {
     }
 
     #[test]
-    fn nudge_tanpa_panjang_tidak_membagi_dengan_nol() {
+    fn nudge_without_a_length_does_not_divide_by_zero() {
         let t = theme();
         let mut tree = RenderTree::new();
         reconcile(&mut tree, panes(&t).on_resize(|_| {}));
@@ -1818,13 +1821,13 @@ mod tests {
         let id = handle_id(&tree);
         let h = tree
             .node_mut_ref::<SplitHandleBox>(id)
-            .expect("node pegangan");
+            .expect("handle node");
         assert_eq!(h.track_length(), 0.0);
         assert!(!h.nudge(16.0));
     }
 
     #[test]
-    fn benar_di_kedua_preset() {
+    fn correct_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);

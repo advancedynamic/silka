@@ -466,17 +466,17 @@ impl Locale {
             return "—".to_string();
         }
         let d = Date::from_days(days.round() as i64);
-        let bulan = self.month_short(d.month);
+        let month = self.month_short(d.month);
         match unit {
             TimeUnit::Day | TimeUnit::Week => match self.date_order {
-                DateOrder::DayMonth => format!("{} {bulan}", d.day),
-                DateOrder::MonthDay => format!("{bulan} {}", d.day),
+                DateOrder::DayMonth => format!("{} {month}", d.day),
+                DateOrder::MonthDay => format!("{month} {}", d.day),
             },
             TimeUnit::Month => {
                 if d.month == 1 {
-                    format!("{bulan} {}", d.year)
+                    format!("{month} {}", d.year)
                 } else {
-                    bulan.to_string()
+                    month.to_string()
                 }
             }
             TimeUnit::Quarter => format!("{}{} {}", self.quarter_prefix, d.quarter(), d.year),
@@ -490,10 +490,10 @@ impl Locale {
             return "—".to_string();
         }
         let d = Date::from_days(days.round() as i64);
-        let bulan = self.month_short(d.month);
+        let month = self.month_short(d.month);
         match self.date_order {
-            DateOrder::DayMonth => format!("{} {bulan} {}", d.day, d.year),
-            DateOrder::MonthDay => format!("{bulan} {}, {}", d.day, d.year),
+            DateOrder::DayMonth => format!("{} {month} {}", d.day, d.year),
+            DateOrder::MonthDay => format!("{month} {}, {}", d.day, d.year),
         }
     }
 
@@ -575,10 +575,10 @@ impl Locale {
     /// assert_eq!(Locale::EN_US.date_long(Date::new(2026, 8, 10)), "August 10, 2026");
     /// ```
     pub fn date_long(&self, date: Date) -> String {
-        let bulan = self.month_long(date.month);
+        let month = self.month_long(date.month);
         match self.date_order {
-            DateOrder::DayMonth => format!("{} {bulan} {}", date.day, date.year),
-            DateOrder::MonthDay => format!("{bulan} {}, {}", date.day, date.year),
+            DateOrder::DayMonth => format!("{} {month} {}", date.day, date.year),
+            DateOrder::MonthDay => format!("{month} {}, {}", date.day, date.year),
         }
     }
 
@@ -617,17 +617,17 @@ impl Locale {
     /// assert_eq!(Locale::EN_US.parse_numeric(""), None);
     /// ```
     pub fn parse_numeric(&self, text: &str) -> Option<Date> {
-        let bagian: Vec<&str> = text
+        let part: Vec<&str> = text
             .split(['/', '.', '-'])
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .collect();
-        if bagian.len() != 3 {
+        if part.len() != 3 {
             return None;
         }
-        let a: u32 = bagian[0].parse().ok()?;
-        let b: u32 = bagian[1].parse().ok()?;
-        let year: i32 = bagian[2].parse().ok()?;
+        let a: u32 = part[0].parse().ok()?;
+        let b: u32 = part[1].parse().ok()?;
+        let year: i32 = part[2].parse().ok()?;
         let (day, month) = match self.date_order {
             DateOrder::DayMonth => (a, b),
             DateOrder::MonthDay => (b, a),
@@ -647,20 +647,20 @@ impl Locale {
         };
         let bytes: Vec<char> = digits.chars().collect();
         let mut out: Vec<char> = Vec::with_capacity(bytes.len() + bytes.len() / 3);
-        let mut sisa = bytes.len();
-        let mut kelompok = 0usize;
-        while sisa > 0 {
-            let size = *sizes.get(kelompok).unwrap_or(sizes.last().unwrap()) as usize;
+        let mut remaining = bytes.len();
+        let mut group = 0usize;
+        while remaining > 0 {
+            let size = *sizes.get(group).unwrap_or(sizes.last().unwrap()) as usize;
             let size = size.max(1);
-            let ambil = size.min(sisa);
-            if sisa < bytes.len() {
+            let take = size.min(remaining);
+            if remaining < bytes.len() {
                 out.insert(0, self.group);
             }
-            for (i, c) in bytes[sisa - ambil..sisa].iter().enumerate() {
+            for (i, c) in bytes[remaining - take..remaining].iter().enumerate() {
                 out.insert(i, *c);
             }
-            sisa -= ambil;
-            kelompok += 1;
+            remaining -= take;
+            group += 1;
         }
         out.into_iter().collect()
     }
@@ -677,7 +677,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pemisah_ribuan_berbeda_per_locale() {
+    fn the_thousands_separator_differs_per_locale() {
         // Getting this wrong does not look slightly off — it changes the number
         // by a factor of a million for half the world's readers.
         assert_eq!(Locale::EN_US.number(1_234_567.0, 0), "1,234,567");
@@ -686,14 +686,14 @@ mod tests {
     }
 
     #[test]
-    fn tanda_desimal_ikut_locale() {
+    fn the_decimal_mark_follows_the_locale() {
         assert_eq!(Locale::EN_US.number(1_234.5, 1), "1,234.5");
         assert_eq!(Locale::ID_ID.number(1_234.5, 1), "1.234,5");
         assert_eq!(Locale::DE_DE.number(0.25, 2), "0,25");
     }
 
     #[test]
-    fn pengelompokan_india_bukan_kelipatan_tiga() {
+    fn indian_grouping_is_not_multiples_of_three() {
         // The proof that `group_sizes` is a mechanism: 12,34,567 not 1,234,567.
         assert_eq!(Locale::EN_IN.number(1_234_567.0, 0), "12,34,567");
         assert_eq!(Locale::EN_IN.number(123_456_789.0, 0), "12,34,56,789");
@@ -702,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn angka_negatif_dan_nol_tidak_kacau() {
+    fn negative_numbers_and_zero_are_not_garbled() {
         assert_eq!(Locale::EN_US.number(-1_234.0, 0), "-1,234");
         assert_eq!(Locale::ID_ID.number(0.0, 0), "0");
         // −0.4 rounded to zero decimals must not come out as "-0".
@@ -710,7 +710,7 @@ mod tests {
     }
 
     #[test]
-    fn pembulatan_terjadi_sebelum_pemisahan() {
+    fn rounding_happens_before_separating() {
         // Splitting first turns 9.99 into "9,0" — a bug that only shows up on
         // the one axis label a reader is looking at.
         assert_eq!(Locale::EN_US.number(9.99, 1), "10.0");
@@ -718,14 +718,14 @@ mod tests {
     }
 
     #[test]
-    fn nilai_tidak_hingga_tidak_membocorkan_nan_ke_layar() {
+    fn a_non_finite_value_does_not_leak_nan_to_the_screen() {
         assert_eq!(Locale::EN_US.number(f64::NAN, 2), "—");
         assert_eq!(Locale::ID_ID.compact(f64::INFINITY), "—");
         assert_eq!(Locale::EN_US.date(f64::NAN, TimeUnit::Day), "—");
     }
 
     #[test]
-    fn skala_kata_mengikuti_bahasa() {
+    fn word_scales_follow_the_language() {
         assert_eq!(Locale::EN_US.compact(1_500_000.0), "1.5M");
         assert_eq!(Locale::ID_ID.compact(1_500_000.0), "1,5 jt");
         assert_eq!(Locale::DE_DE.compact(1_500_000.0), "1,5 Mio.");
@@ -735,53 +735,53 @@ mod tests {
     }
 
     #[test]
-    fn skala_india_memakai_lakh_dan_crore() {
+    fn the_indian_scale_uses_lakh_and_crore() {
         // Not the western scale shifted: 1e5 and 1e7 are the real steps.
         assert_eq!(Locale::EN_IN.compact(150_000.0), "1.5 L");
         assert_eq!(Locale::EN_IN.compact(25_000_000.0), "2.5 Cr");
     }
 
     #[test]
-    fn desimal_ringkas_hanya_di_bawah_sepuluh() {
+    fn compact_decimals_appear_only_below_ten() {
         assert_eq!(Locale::EN_US.compact(9_400_000.0), "9.4M");
         assert_eq!(Locale::EN_US.compact(94_300_000.0), "94M");
     }
 
     #[test]
-    fn urutan_tanggal_mengikuti_locale() {
-        let hari = Date::new(2026, 8, 10).to_days() as f64;
-        assert_eq!(Locale::EN_US.date(hari, TimeUnit::Day), "Aug 10");
-        assert_eq!(Locale::ID_ID.date(hari, TimeUnit::Day), "10 Agu");
-        assert_eq!(Locale::DE_DE.date(hari, TimeUnit::Day), "10 Aug");
+    fn date_order_follows_the_locale() {
+        let day = Date::new(2026, 8, 10).to_days() as f64;
+        assert_eq!(Locale::EN_US.date(day, TimeUnit::Day), "Aug 10");
+        assert_eq!(Locale::ID_ID.date(day, TimeUnit::Day), "10 Agu");
+        assert_eq!(Locale::DE_DE.date(day, TimeUnit::Day), "10 Aug");
     }
 
     #[test]
-    fn label_bulan_membawa_tahun_hanya_di_januari() {
+    fn month_labels_carry_the_year_only_in_january() {
         // Twelve repetitions of "2026" is noise; none at all leaves the reader
         // unable to see where the year turns over.
         let jan = Date::new(2026, 1, 1).to_days() as f64;
-        let agu = Date::new(2026, 8, 1).to_days() as f64;
+        let aug = Date::new(2026, 8, 1).to_days() as f64;
         assert_eq!(Locale::ID_ID.date(jan, TimeUnit::Month), "Jan 2026");
-        assert_eq!(Locale::ID_ID.date(agu, TimeUnit::Month), "Agu");
+        assert_eq!(Locale::ID_ID.date(aug, TimeUnit::Month), "Agu");
     }
 
     #[test]
-    fn kuartal_dan_tahun() {
-        let hari = Date::new(2026, 7, 1).to_days() as f64;
-        assert_eq!(Locale::EN_US.date(hari, TimeUnit::Quarter), "Q3 2026");
-        assert_eq!(Locale::ID_ID.date(hari, TimeUnit::Quarter), "K3 2026");
-        assert_eq!(Locale::EN_US.date(hari, TimeUnit::Year), "2026");
+    fn quarters_and_years() {
+        let day = Date::new(2026, 7, 1).to_days() as f64;
+        assert_eq!(Locale::EN_US.date(day, TimeUnit::Quarter), "Q3 2026");
+        assert_eq!(Locale::ID_ID.date(day, TimeUnit::Quarter), "K3 2026");
+        assert_eq!(Locale::EN_US.date(day, TimeUnit::Year), "2026");
     }
 
     #[test]
-    fn tanggal_penuh_untuk_tooltip() {
-        let hari = Date::new(2026, 8, 10).to_days() as f64;
-        assert_eq!(Locale::ID_ID.date_full(hari), "10 Agu 2026");
-        assert_eq!(Locale::EN_US.date_full(hari), "Aug 10, 2026");
+    fn the_full_date_for_tooltips() {
+        let day = Date::new(2026, 8, 10).to_days() as f64;
+        assert_eq!(Locale::ID_ID.date_full(day), "10 Agu 2026");
+        assert_eq!(Locale::EN_US.date_full(day), "Aug 10, 2026");
     }
 
     #[test]
-    fn kolom_pekan_berputar_mengikuti_hari_pertama() {
+    fn week_columns_rotate_with_the_first_weekday() {
         // The bug this exists to prevent: a grid whose headings say Monday
         // first while its cells are filled Sunday first. Both sides go through
         // `first_weekday`, so they cannot disagree.
@@ -796,19 +796,19 @@ mod tests {
             ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
         );
         // …and a Monday really does land in the column the headings promise.
-        let senin = Date::new(2026, 8, 10);
+        let monday = Date::new(2026, 8, 10);
         assert_eq!(
-            Locale::ID_ID.weekday_names()[senin.column_from(Locale::ID_ID.first_weekday) as usize],
+            Locale::ID_ID.weekday_names()[monday.column_from(Locale::ID_ID.first_weekday) as usize],
             "Sen"
         );
         assert_eq!(
-            Locale::EN_US.weekday_names()[senin.column_from(Locale::EN_US.first_weekday) as usize],
+            Locale::EN_US.weekday_names()[monday.column_from(Locale::EN_US.first_weekday) as usize],
             "Mon"
         );
     }
 
     #[test]
-    fn nama_bulan_panjang_untuk_judul_kalender() {
+    fn long_month_names_for_calendar_titles() {
         assert_eq!(
             Locale::ID_ID.month_year(Date::new(2026, 8, 1)),
             "Agustus 2026"
@@ -820,7 +820,7 @@ mod tests {
     }
 
     #[test]
-    fn tanggal_lisan_berbeda_dari_tanggal_tooltip() {
+    fn the_spoken_date_differs_from_the_tooltip_date() {
         // One abbreviates because it has to fit, the other is spoken aloud.
         let d = Date::new(2026, 8, 10);
         assert_eq!(Locale::ID_ID.date_long(d), "10 Agustus 2026");
@@ -832,7 +832,7 @@ mod tests {
     }
 
     #[test]
-    fn tanggal_numerik_bolak_balik() {
+    fn numeric_dates_round_trip() {
         for l in Locale::ALL {
             for d in [
                 Date::new(2026, 8, 3),
@@ -845,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn tanggal_numerik_menolak_yang_bukan_tanggal() {
+    fn numeric_dates_reject_what_is_not_a_date() {
         let l = Locale::EN_US;
         assert_eq!(l.parse_numeric("13/40/2026"), None);
         assert_eq!(l.parse_numeric("2026"), None);
@@ -858,7 +858,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_hari_bulan_benar_benar_bertukar() {
+    fn day_and_month_order_really_swap() {
         // The same three digits, two different real dates. A field that guessed
         // would be wrong half the time and never say so.
         assert_eq!(
@@ -872,11 +872,11 @@ mod tests {
     }
 
     #[test]
-    fn setiap_locale_menjawab_seluruh_kosakata() {
+    fn every_locale_answers_the_whole_vocabulary() {
         // The same guarantee the theme makes about tokens: no locale may leave
         // a case unanswered, because that case would only surface for the
         // readers who use it.
-        let hari = Date::new(2026, 3, 15).to_days() as f64;
+        let day = Date::new(2026, 3, 15).to_days() as f64;
         for l in Locale::ALL {
             assert!(!l.number(1_234.5, 1).is_empty(), "{}", l.tag);
             assert!(!l.compact(1_234_567.0).is_empty(), "{}", l.tag);
@@ -887,7 +887,7 @@ mod tests {
                 TimeUnit::Quarter,
                 TimeUnit::Year,
             ] {
-                assert!(!l.date(hari, unit).is_empty(), "{} {}", l.tag, unit.name());
+                assert!(!l.date(day, unit).is_empty(), "{} {}", l.tag, unit.name());
             }
             assert_eq!(l.months_short.len(), 12, "{}", l.tag);
             assert_eq!(l.months_long.len(), 12, "{}", l.tag);
@@ -895,10 +895,10 @@ mod tests {
             assert_eq!(l.weekdays_narrow.len(), 7, "{}", l.tag);
             assert!(l.first_weekday < 7, "{}", l.tag);
             // The seven columns are the seven days, never six with one twice.
-            let mut kolom: Vec<&str> = l.weekday_names().to_vec();
-            kolom.sort_unstable();
-            kolom.dedup();
-            assert_eq!(kolom.len(), 7, "{}", l.tag);
+            let mut column: Vec<&str> = l.weekday_names().to_vec();
+            column.sort_unstable();
+            column.dedup();
+            assert_eq!(column.len(), 7, "{}", l.tag);
         }
     }
 }

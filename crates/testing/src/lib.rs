@@ -34,13 +34,13 @@
 //! use silka_core::view::fixed;
 //!
 //! #[test]
-//! fn kartu_terlihat_sama_di_setiap_preset() {
+//! fn the_card_looks_right_in_every_preset() {
 //!     let mut gpu = gpu_or_skip!();
 //!     for_each_case(|case| {
 //!         let mut sim = Simulator::case(case, |_cx| fixed(120.0, 48.0).into());
 //!         sim.settle();
 //!         let capture = sim.capture(&mut gpu);
-//!         case.golden("kartu").tolerance(Tolerance::SHAPES).assert(&capture);
+//!         case.golden("card").tolerance(Tolerance::SHAPES).assert(&capture);
 //!     });
 //! }
 //! ```

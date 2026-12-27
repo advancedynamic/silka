@@ -182,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_bentrok_tidak_menimpa_apa_pun() {
+    fn a_name_clash_overwrites_nothing() {
         assert_eq!(unique_name("photo.png", |_| false), "photo.png");
         assert_eq!(
             unique_name("photo.png", |n| n == "photo.png"),
@@ -195,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn akhiran_ditaruh_sebelum_ekstensi() {
+    fn the_suffix_goes_before_the_extension() {
         // So the copy is still a PNG to everything that reads extensions.
         assert!(unique_name("photo.png", |n| n == "photo.png").ends_with(".png"));
         // A leading dot is a name, not an extension.
@@ -205,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn rencana_menyalin_ke_dalam_folder_tujuan() {
+    fn the_plan_copies_into_the_destination_folder() {
         let plan = plan(
             &[p("/other/a.txt"), p("/other/b.txt")],
             Path::new("/here"),
@@ -219,7 +219,7 @@ mod tests {
     }
 
     #[test]
-    fn dua_berkas_bernama_sama_menjadi_dua_berkas() {
+    fn two_files_with_the_same_name_become_two_files() {
         // The bug this guards: both copies write to the same destination and
         // the second silently destroys the first.
         let plan = plan(
@@ -233,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn menjatuhkan_ke_folder_yang_sama_tidak_melakukan_apa_apa() {
+    fn dropping_into_the_same_folder_does_nothing() {
         let plan = plan(&[p("/here/a.txt")], Path::new("/here"), |_| false);
         assert!(plan.is_empty());
         assert_eq!(plan.skipped, vec![(p("/here/a.txt"), Skip::AlreadyHere)]);
@@ -241,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn folder_tidak_bisa_dijatuhkan_ke_dalam_dirinya_sendiri() {
+    fn a_folder_cannot_be_dropped_into_itself() {
         // A recursive copy that ends when the disk is full.
         assert!(is_ancestor(Path::new("/a"), Path::new("/a/b/c")));
         assert!(is_ancestor(Path::new("/a"), Path::new("/a")));
@@ -253,19 +253,19 @@ mod tests {
     }
 
     #[test]
-    fn nama_yang_sudah_dipakai_di_tujuan_dihindari() {
+    fn a_name_already_taken_at_the_destination_is_avoided() {
         let plan = plan(&[p("/other/a.txt")], Path::new("/here"), |n| n == "a.txt");
         assert_eq!(plan.copies[0].to, p("/here/a 2.txt"));
     }
 
     #[test]
-    fn lintasan_tanpa_nama_dilewati_bukan_membuat_rencana_omong_kosong() {
+    fn a_path_without_a_name_is_skipped_instead_of_making_a_bogus_plan() {
         let plan = plan(&[p("/")], Path::new("/here"), |_| false);
         assert_eq!(plan.skipped, vec![(p("/"), Skip::Nameless)]);
     }
 
     #[test]
-    fn ringkasan_menyebut_keduanya() {
+    fn summary_names_both() {
         let plan = plan(
             &[p("/other/a.txt"), p("/here/b.txt")],
             Path::new("/here"),
@@ -284,7 +284,7 @@ mod tests {
     }
 
     #[test]
-    fn menyalin_pohon_menyalin_seluruh_isinya() {
+    fn copying_a_tree_copies_everything_in_it() {
         let root = std::env::temp_dir().join("silka-files-copy-tree");
         let _ = std::fs::remove_dir_all(&root);
         let from = root.join("from");

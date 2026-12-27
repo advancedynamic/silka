@@ -25,12 +25,12 @@ pub(crate) fn choose_surface_format(
 pub(crate) fn choose_alpha_mode(
     available: &[wgpu::CompositeAlphaMode],
 ) -> wgpu::CompositeAlphaMode {
-    for pilihan in [
+    for choice in [
         wgpu::CompositeAlphaMode::Opaque,
         wgpu::CompositeAlphaMode::Inherit,
     ] {
-        if available.contains(&pilihan) {
-            return pilihan;
+        if available.contains(&choice) {
+            return choice;
         }
     }
     available
@@ -65,36 +65,36 @@ mod tests {
     use wgpu::TextureFormat as Tf;
 
     #[test]
-    fn srgb_diutamakan_walau_bukan_yang_pertama() {
-        let tersedia = [Tf::Bgra8Unorm, Tf::Bgra8UnormSrgb];
-        assert_eq!(choose_surface_format(&tersedia), Some(Tf::Bgra8UnormSrgb));
+    fn srgb_is_preferred_even_when_it_is_not_first() {
+        let available = [Tf::Bgra8Unorm, Tf::Bgra8UnormSrgb];
+        assert_eq!(choose_surface_format(&available), Some(Tf::Bgra8UnormSrgb));
     }
 
     #[test]
-    fn tanpa_srgb_ambil_yang_pertama() {
-        let tersedia = [Tf::Rgba16Float, Tf::Bgra8Unorm];
-        assert_eq!(choose_surface_format(&tersedia), Some(Tf::Rgba16Float));
+    fn without_srgb_take_the_first() {
+        let available = [Tf::Rgba16Float, Tf::Bgra8Unorm];
+        assert_eq!(choose_surface_format(&available), Some(Tf::Rgba16Float));
     }
 
     #[test]
-    fn tanpa_format_sama_sekali_none() {
+    fn with_no_formats_at_all_none() {
         assert_eq!(choose_surface_format(&[]), None);
     }
 
     #[test]
-    fn alpha_opaque_diutamakan() {
-        let tersedia = [
+    fn opaque_alpha_is_preferred() {
+        let available = [
             wgpu::CompositeAlphaMode::PostMultiplied,
             wgpu::CompositeAlphaMode::Opaque,
         ];
         assert_eq!(
-            choose_alpha_mode(&tersedia),
+            choose_alpha_mode(&available),
             wgpu::CompositeAlphaMode::Opaque
         );
     }
 
     #[test]
-    fn alpha_jatuh_ke_inherit_lalu_apa_saja() {
+    fn alpha_falls_back_to_inherit_then_anything() {
         assert_eq!(
             choose_alpha_mode(&[
                 wgpu::CompositeAlphaMode::PostMultiplied,
@@ -110,25 +110,25 @@ mod tests {
     }
 
     #[test]
-    fn target_srgb_menerima_nilai_linear() {
+    fn an_srgb_target_receives_linear_values() {
         let c = clear_color(Color::srgb(0.5, 0.5, 0.5), Tf::Bgra8UnormSrgb);
         assert!((c.r - 0.214_041).abs() < 1e-4, "r = {}", c.r);
     }
 
     #[test]
-    fn target_non_srgb_menerima_nilai_apa_adanya() {
+    fn a_non_srgb_target_receives_values_as_they_are() {
         let c = clear_color(Color::srgb(0.5, 0.5, 0.5), Tf::Bgra8Unorm);
         assert!((c.r - 0.5).abs() < 1e-6);
     }
 
     #[test]
-    fn hitam_dan_putih_tetap_hitam_dan_putih() {
+    fn black_and_white_stay_black_and_white() {
         for format in [Tf::Bgra8UnormSrgb, Tf::Bgra8Unorm] {
-            let hitam = clear_color(Color::BLACK, format);
-            let putih = clear_color(Color::WHITE, format);
-            assert!(hitam.r.abs() < 1e-6);
-            assert!((putih.r - 1.0).abs() < 1e-6);
-            assert!((putih.a - 1.0).abs() < 1e-6);
+            let black = clear_color(Color::BLACK, format);
+            let white = clear_color(Color::WHITE, format);
+            assert!(black.r.abs() < 1e-6);
+            assert!((white.r - 1.0).abs() < 1e-6);
+            assert!((white.a - 1.0).abs() < 1e-6);
         }
     }
 }

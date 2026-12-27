@@ -25,43 +25,43 @@ use silka_core::view::{column, row, View};
 use silka_theme::Theme;
 use silka_widgets::{badge, badge_count, BadgeTone, BadgeVariant};
 
-use crate::kepala;
+use crate::header;
 
 /// The page title.
-pub const JUDUL: &str = "Badge";
+pub const TITLE: &str = "Badge";
 
 /// The paragraph under the title.
-pub const KETERANGAN: &str = "A status pill: five tones × three variants, plus a \
+pub const CAPTION: &str = "A status pill: five tones × three variants, plus a \
     counter that cannot overflow. A badge states something — the clickable \
     thing is a ghost-variant button, and mixing the two turns a status into a \
     mysterious button.";
 
 /// The a11y name of the status pill the tests look for.
-pub const NAMA_STATUS: &str = "Status: Paid";
+pub const STATUS_NAME: &str = "Status: Paid";
 /// The a11y name of the unread counter.
-pub const NAMA_HITUNG: &str = "Unread messages";
+pub const COUNT_NAME: &str = "Unread messages";
 /// The counter that is deliberately larger than its cap.
-pub const HITUNG_BESAR: u64 = 1_240;
+pub const LARGE_COUNT: u64 = 1_240;
 /// The cap the large counter is written against.
-pub const BATAS: u64 = 99;
+pub const LIMIT: u64 = 99;
 
 /// The view tree for the whole page.
-pub fn halaman(cx: &BuildCtx) -> View {
-    let t = kepala::mulai(cx);
-    kepala::halaman(
+pub fn page(cx: &BuildCtx) -> View {
+    let t = header::start(cx);
+    header::page(
         cx,
         &t,
-        JUDUL,
-        KETERANGAN,
-        [matriks(&t), penghitung(&t), dalam_kalimat(&t)],
+        TITLE,
+        CAPTION,
+        [matrix(&t), counter(&t), in_sentence(&t)],
     )
 }
 
 /// Every tone against every variant — the grid that makes an inconsistent tone
 /// impossible to miss.
-fn matriks(t: &Theme) -> View {
-    let baris = BadgeVariant::ALL.map(|variant| {
-        let pil = BadgeTone::ALL.map(|tone| {
+fn matrix(t: &Theme) -> View {
+    let row_view = BadgeVariant::ALL.map(|variant| {
+        let pill = BadgeTone::ALL.map(|tone| {
             View::from(
                 badge(tone.name())
                     .key(format!("{}-{}", variant.name(), tone.name()))
@@ -71,24 +71,24 @@ fn matriks(t: &Theme) -> View {
         });
         View::from(
             row([
-                kepala::catatan(t, variant.name()),
-                View::from(row(pil).spacing(t.space(2.0)).cross(CrossAlign::Center)),
+                header::notes(t, variant.name()),
+                View::from(row(pill).spacing(t.space(2.0)).cross(CrossAlign::Center)),
             ])
             .spacing(t.space(4.0))
             .cross(CrossAlign::Center),
         )
     });
 
-    kepala::spesimen(
+    header::specimen(
         t,
         "Tone × variant",
-        [View::from(column(baris).spacing(t.space(3.0)))],
+        [View::from(column(row_view).spacing(t.space(3.0)))],
     )
 }
 
 /// Counts, including one that has to be capped.
-fn penghitung(t: &Theme) -> View {
-    kepala::spesimen(
+fn counter(t: &Theme) -> View {
+    header::specimen(
         t,
         "Counter",
         [View::from(
@@ -96,10 +96,10 @@ fn penghitung(t: &Theme) -> View {
                 View::from(badge_count(3).tone(BadgeTone::Accent)),
                 View::from(badge_count(12).tone(BadgeTone::Accent)),
                 View::from(
-                    badge_count(HITUNG_BESAR)
-                        .max_count(HITUNG_BESAR, BATAS)
+                    badge_count(LARGE_COUNT)
+                        .max_count(LARGE_COUNT, LIMIT)
                         .tone(BadgeTone::Danger)
-                        .label(NAMA_HITUNG),
+                        .label(COUNT_NAME),
                 ),
                 View::from(badge("Draft").dot(true)),
             ])
@@ -110,18 +110,18 @@ fn penghitung(t: &Theme) -> View {
 }
 
 /// A badge where badges actually live: at the end of a line of text.
-fn dalam_kalimat(t: &Theme) -> View {
-    kepala::spesimen(
+fn in_sentence(t: &Theme) -> View {
+    header::specimen(
         t,
         "Inline",
         [View::from(
             row([
-                kepala::catatan(t, "Invoice #001280"),
+                header::notes(t, "Invoice #001280"),
                 View::from(
                     badge("Paid")
                         .tone(BadgeTone::Success)
                         .soft()
-                        .label(NAMA_STATUS),
+                        .label(STATUS_NAME),
                 ),
             ])
             .spacing(t.space(2.0))
@@ -142,48 +142,48 @@ mod tests {
     const VIEWPORT: Size = Size::new(900.0, 760.0);
 
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
     #[test]
-    fn pil_bernama_dibacakan_sekali_dan_pil_polos_tidak_dua_kali() {
+    fn a_named_pill_is_announced_once_and_a_plain_one_not_twice() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
-        for nama in [NAMA_STATUS, NAMA_HITUNG] {
+        let tree = ui.access_tree();
+        for name in [STATUS_NAME, COUNT_NAME] {
             assert!(
-                pohon.find_label(nama).is_some(),
-                "{nama} hilang dari pohon a11y:\n{}",
-                pohon.dump()
+                tree.find_label(name).is_some(),
+                "{name} is missing from the a11y tree:\n{}",
+                tree.dump()
             );
         }
         // A pill with no name of its own is still readable — its text is the
         // whole of what it says.
         assert!(
-            pohon.find_label(BadgeTone::Neutral.name()).is_some(),
-            "pil tanpa nama sama sekali tidak terbaca:\n{}",
-            pohon.dump()
+            tree.find_label(BadgeTone::Neutral.name()).is_some(),
+            "a pill without a name is not readable at all:\n{}",
+            tree.dump()
         );
         // …but a *named* pill must not be announced twice: the name replaces
         // the text rather than joining it.
         assert!(
-            pohon.find_label("Paid").is_none(),
-            "pil bernama dibacakan dua kali:\n{}",
-            pohon.dump()
+            tree.find_label("Paid").is_none(),
+            "a named pill is announced twice:\n{}",
+            tree.dump()
         );
-        assert!(ui.is_idle(), "badge tidak menganimasikan apa pun");
+        assert!(ui.is_idle(), "a badge animates nothing");
     }
 
     #[test]
-    fn penghitung_besar_dipotong_bukan_dibiarkan_meluber() {
+    fn a_large_counter_is_capped_instead_of_overflowing() {
         // The page's only claim about text: what the capped counter says.
-        assert_eq!(silka_widgets::format_count(HITUNG_BESAR, BATAS), "99+");
-        assert_eq!(silka_widgets::format_count(12, BATAS), "12");
+        assert_eq!(silka_widgets::format_count(LARGE_COUNT, LIMIT), "99+");
+        assert_eq!(silka_widgets::format_count(12, LIMIT), "12");
     }
 
     #[test]
-    fn setiap_warna_pil_datang_dari_token_di_kedua_preset() {
+    fn every_pill_color_comes_from_a_token_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -191,7 +191,7 @@ mod tests {
                 ui.frame();
                 assert_eq!(ui.scene().clear_color(), t.color.background);
 
-                let sah = [
+                let is_valid = [
                     t.color.label,
                     t.color.secondary_label,
                     t.color.tertiary_label,
@@ -204,8 +204,8 @@ mod tests {
                 for c in ui.scene().commands() {
                     if let Command::GlyphRun(r) = c {
                         assert!(
-                            sah.contains(&r.color),
-                            "warna teks lepas dari token: {:?} ({preset:?} {appearance:?})",
+                            is_valid.contains(&r.color),
+                            "text color is not from a token: {:?} ({preset:?} {appearance:?})",
                             r.color
                         );
                     }

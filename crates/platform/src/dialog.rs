@@ -10,14 +10,14 @@
 //!
 //! if let Some(path) = file_dialog()
 //!     .title("Open a document")
-//!     .filter("Teks", &["txt", "md"])
+//!     .filter("Text", &["txt", "md"])
 //!     .pick_file()
 //! {
 //!     println!("{}", path.display());
 //! }
 //!
-//! let jawab = message("Save?").body("There are unsaved changes.").ask();
-//! assert!(matches!(jawab, MessageAnswer::Yes | MessageAnswer::No));
+//! let answer = message("Save?").body("There are unsaved changes.").ask();
+//! assert!(matches!(answer, MessageAnswer::Yes | MessageAnswer::No));
 //! ```
 //!
 //! ## Always give the dialog a parent
@@ -70,7 +70,7 @@ impl FileFilter {
 /// Users of the API write `".txt"` about as often as `"txt"`, and every native
 /// dialog wants the second form; a leading dot silently filters everything out
 /// instead of erroring, which is the worst kind of bug to chase.
-fn rapikan_ekstensi(ext: &str) -> String {
+fn tidy_extensions(ext: &str) -> String {
     ext.trim().trim_start_matches('.').to_ascii_lowercase()
 }
 
@@ -161,7 +161,7 @@ impl<'a> FileDialog<'a> {
     pub fn filter(mut self, name: impl Into<String>, extensions: &[&str]) -> Self {
         self.filters.push(FileFilter {
             name: name.into(),
-            extensions: extensions.iter().map(|e| rapikan_ekstensi(e)).collect(),
+            extensions: extensions.iter().map(|e| tidy_extensions(e)).collect(),
         });
         self
     }
@@ -183,7 +183,7 @@ impl<'a> FileDialog<'a> {
         self.parent.is_some()
     }
 
-    fn ke_rfd(&self) -> rfd::FileDialog {
+    fn to_rfd(&self) -> rfd::FileDialog {
         let mut d = rfd::FileDialog::new();
         if let Some(t) = &self.title {
             d = d.set_title(t);
@@ -205,22 +205,22 @@ impl<'a> FileDialog<'a> {
 
     /// Ask for one existing file. `None` means the user cancelled.
     pub fn pick_file(self) -> Option<PathBuf> {
-        self.ke_rfd().pick_file()
+        self.to_rfd().pick_file()
     }
 
     /// Ask for several existing files.
     pub fn pick_files(self) -> Option<Vec<PathBuf>> {
-        self.ke_rfd().pick_files()
+        self.to_rfd().pick_files()
     }
 
     /// Ask for a folder.
     pub fn pick_folder(self) -> Option<PathBuf> {
-        self.ke_rfd().pick_folder()
+        self.to_rfd().pick_folder()
     }
 
     /// Ask where to save.
     pub fn save_file(self) -> Option<PathBuf> {
-        self.ke_rfd().save_file()
+        self.to_rfd().save_file()
     }
 }
 
@@ -382,7 +382,7 @@ impl<'a> MessageDialog<'a> {
         self.buttons
     }
 
-    fn ke_rfd(&self) -> rfd::MessageDialog {
+    fn to_rfd(&self) -> rfd::MessageDialog {
         let mut d = rfd::MessageDialog::new()
             .set_title(self.title.clone())
             .set_description(self.body.clone())
@@ -400,7 +400,7 @@ impl<'a> MessageDialog<'a> {
     /// pretending otherwise leaves the caller writing a state machine for a
     /// decision the user has already made.
     pub fn ask(self) -> MessageAnswer {
-        jawaban_dari_rfd(self.ke_rfd().show())
+        answer_from_rfd(self.to_rfd().show())
     }
 
     /// Show the dialog purely to inform, ignoring the answer.
@@ -431,7 +431,7 @@ fn rfd_buttons(buttons: MessageButtons) -> rfd::MessageButtons {
 /// A custom button is not something this API can produce, so if one ever comes
 /// back it is treated as a cancel: the safe reading of "the user pressed
 /// something we do not understand" is *do not proceed*.
-fn jawaban_dari_rfd(result: rfd::MessageDialogResult) -> MessageAnswer {
+fn answer_from_rfd(result: rfd::MessageDialogResult) -> MessageAnswer {
     match result {
         rfd::MessageDialogResult::Yes => MessageAnswer::Yes,
         rfd::MessageDialogResult::No => MessageAnswer::No,
@@ -446,23 +446,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ekstensi_dinormalkan_tanpa_titik() {
+    fn extensions_are_normalised_without_the_dot() {
         // A leading dot makes native dialogs match nothing at all — silently.
-        assert_eq!(rapikan_ekstensi(".TXT"), "txt");
-        assert_eq!(rapikan_ekstensi(" md "), "md");
-        assert_eq!(rapikan_ekstensi("png"), "png");
+        assert_eq!(tidy_extensions(".TXT"), "txt");
+        assert_eq!(tidy_extensions(" md "), "md");
+        assert_eq!(tidy_extensions("png"), "png");
     }
 
     #[test]
-    fn filter_menyimpan_nama_dan_ekstensi_bersih() {
-        let d = file_dialog().filter("Gambar", &[".PNG", "jpg"]);
+    fn a_filter_keeps_a_clean_name_and_extensions() {
+        let d = file_dialog().filter("Images", &[".PNG", "jpg"]);
         assert_eq!(d.filters().len(), 1);
-        assert_eq!(d.filters()[0].name(), "Gambar");
+        assert_eq!(d.filters()[0].name(), "Images");
         assert_eq!(d.filters()[0].extensions(), ["png", "jpg"]);
     }
 
     #[test]
-    fn dialog_bawaan_tanpa_induk_dan_tanpa_filter() {
+    fn the_default_dialog_has_no_parent_and_no_filter() {
         let d = file_dialog();
         assert!(!d.has_parent());
         assert!(d.filters().is_empty());
@@ -471,66 +471,66 @@ mod tests {
     }
 
     #[test]
-    fn chaining_mengisi_hanya_yang_disebut() {
+    fn chaining_fills_in_only_what_is_named() {
         let d = file_dialog()
-            .title("Buka")
+            .title("Open")
             .directory("/tmp")
-            .file_name("catatan.md");
-        assert_eq!(d.title.as_deref(), Some("Buka"));
+            .file_name("notes.md");
+        assert_eq!(d.title.as_deref(), Some("Open"));
         assert_eq!(d.directory.as_deref(), Some(Path::new("/tmp")));
-        assert_eq!(d.file_name.as_deref(), Some("catatan.md"));
+        assert_eq!(d.file_name.as_deref(), Some("notes.md"));
     }
 
     #[test]
-    fn pesan_bawaan_informasi_dengan_satu_tombol() {
-        let m = message("Judul");
+    fn the_default_message_is_informational_with_one_button() {
+        let m = message("Title");
         assert_eq!(m.level, MessageLevel::Info);
         assert_eq!(m.button_set(), MessageButtons::Ok);
         assert!(m.body.is_empty());
     }
 
     #[test]
-    fn pesan_bisa_dinaikkan_tingkat_keseriusannya() {
-        let m = message("Gagal")
-            .body("Berkas tidak terbaca.")
+    fn message_severity_can_be_raised() {
+        let m = message("Failed")
+            .body("The file could not be read.")
             .level(MessageLevel::Error)
             .buttons(MessageButtons::YesNoCancel);
         assert_eq!(m.level, MessageLevel::Error);
         assert_eq!(m.button_set(), MessageButtons::YesNoCancel);
-        assert_eq!(m.body, "Berkas tidak terbaca.");
+        assert_eq!(m.body, "The file could not be read.");
     }
 
     #[test]
-    fn jawaban_rfd_dipetakan_satu_lawan_satu() {
+    fn rfd_answers_map_one_to_one() {
         assert_eq!(
-            jawaban_dari_rfd(rfd::MessageDialogResult::Yes),
+            answer_from_rfd(rfd::MessageDialogResult::Yes),
             MessageAnswer::Yes
         );
         assert_eq!(
-            jawaban_dari_rfd(rfd::MessageDialogResult::No),
+            answer_from_rfd(rfd::MessageDialogResult::No),
             MessageAnswer::No
         );
         assert_eq!(
-            jawaban_dari_rfd(rfd::MessageDialogResult::Ok),
+            answer_from_rfd(rfd::MessageDialogResult::Ok),
             MessageAnswer::Ok
         );
         assert_eq!(
-            jawaban_dari_rfd(rfd::MessageDialogResult::Cancel),
+            answer_from_rfd(rfd::MessageDialogResult::Cancel),
             MessageAnswer::Cancel
         );
     }
 
     #[test]
-    fn tombol_kustom_dibaca_sebagai_batal() {
+    fn a_custom_button_is_read_as_cancel() {
         // "Something we do not understand" must never mean "go ahead".
         assert_eq!(
-            jawaban_dari_rfd(rfd::MessageDialogResult::Custom("Hapus".into())),
+            answer_from_rfd(rfd::MessageDialogResult::Custom("Delete".into())),
             MessageAnswer::Cancel
         );
     }
 
     #[test]
-    fn tingkat_dan_tombol_diterjemahkan_ke_rfd() {
+    fn level_and_buttons_are_translated_to_rfd() {
         assert!(matches!(
             rfd_level(MessageLevel::Warning),
             rfd::MessageLevel::Warning

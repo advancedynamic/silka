@@ -1,5 +1,5 @@
 //! `icon_button()` — a button whose whole content is a symbol
-//! (`KOMPONEN.md` Tier 2: "hit area ≥ 44pt walau visual kecil").
+//! (`KOMPONEN.md` Tier 2: "hit area ≥ 44pt even when it looks small").
 //!
 //! ```
 //! # use silka_widgets::{icon_button, IconName};

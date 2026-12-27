@@ -136,13 +136,13 @@ mod tests {
     use crate::{Appearance, Preset, Theme};
 
     #[test]
-    fn token_none_benar_benar_tidak_menggambar() {
+    fn none_token_really_draws_nothing() {
         let s = Theme::default().shadow;
         assert!(!s.get(ShadowToken::None).is_visible());
     }
 
     #[test]
-    fn elevasi_makin_tinggi_makin_lebar_dan_makin_jauh() {
+    fn higher_elevation_is_wider_and_farther() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let s = Theme::new(preset, Appearance::Light).shadow;
             let blur: Vec<f32> = ShadowToken::ALL
@@ -151,19 +151,19 @@ mod tests {
                 .collect();
             assert!(blur.windows(2).all(|w| w[0] < w[1]), "{preset:?}: {blur:?}");
 
-            let jatuh: Vec<f32> = ShadowToken::ALL
+            let falling: Vec<f32> = ShadowToken::ALL
                 .iter()
                 .map(|t| s.get(*t).key.offset.y)
                 .collect();
             assert!(
-                jatuh.windows(2).all(|w| w[0] <= w[1]),
-                "{preset:?}: {jatuh:?}"
+                falling.windows(2).all(|w| w[0] <= w[1]),
+                "{preset:?}: {falling:?}"
             );
         }
     }
 
     #[test]
-    fn setiap_elevasi_terlihat_dan_berpasangan() {
+    fn every_elevation_is_visible_and_paired() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let s = Theme::new(preset, Appearance::Light).shadow;
             for token in [
@@ -176,12 +176,12 @@ mod tests {
                 assert!(pair.is_visible(), "{preset:?} {}", token.name());
                 assert!(
                     pair.ambient.blur > pair.key.blur,
-                    "{preset:?} {}: ambient harus lebih lebar dari key",
+                    "{preset:?} {}: ambient must be wider than key",
                     token.name()
                 );
                 assert!(
                     pair.key.offset.y > 0.0,
-                    "{preset:?} {}: key harus punya arah cahaya (turun)",
+                    "{preset:?} {}: key must have a light direction (down)",
                     token.name()
                 );
             }
@@ -189,11 +189,11 @@ mod tests {
     }
 
     #[test]
-    fn nama_token_unik() {
-        let mut nama: Vec<&str> = ShadowToken::ALL.iter().map(|t| t.name()).collect();
-        nama.sort_unstable();
-        let sebelum = nama.len();
-        nama.dedup();
-        assert_eq!(nama.len(), sebelum);
+    fn token_names_are_unique() {
+        let mut name: Vec<&str> = ShadowToken::ALL.iter().map(|t| t.name()).collect();
+        name.sort_unstable();
+        let before = name.len();
+        name.dedup();
+        assert_eq!(name.len(), before);
     }
 }

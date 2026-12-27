@@ -8,10 +8,10 @@ rust-version.workspace = true
 publish = false
 
 [dev-dependencies]
-# Rendering headless untuk golden/snapshot test halaman gallery (§9.5):
-# halaman yang sama yang tampil di window digambar ke tekstur offscreen lalu
-# dihitung pikselnya. Hanya dev-dependency — aplikasi sendiri tidak pernah
-# menyentuh backend langsung, ia lewat `silka-platform`.
+# Headless rendering for the golden/snapshot tests of the gallery pages (§9.5):
+# the same page the window shows is drawn to an offscreen texture and its pixels
+# are counted. Dev-dependency only; the application itself never touches the
+# backend directly, it goes through `silka-platform`.
 silka-renderer.workspace = true
 
 # Three small example applications: usage patterns as living documentation

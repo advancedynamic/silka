@@ -338,7 +338,7 @@ impl PaintCtx<'_> {
 
     /// True when this local box contributes pixels inside the clip in force.
     pub fn is_visible(&self, local: Rect) -> bool {
-        terlihat(local.translated(self.origin), self.clip)
+        visible(local.translated(self.origin), self.clip)
     }
 
     /// Draw a quad (local coordinates).
@@ -346,8 +346,8 @@ impl PaintCtx<'_> {
     /// Corner radii are automatically clamped against the box size, so the shape
     /// sent to the shader is never impossible.
     pub fn quad(&mut self, quad: Quad) -> &mut Self {
-        let quad = self.absolutkan(quad);
-        if terlihat(quad.rect, self.clip) {
+        let quad = self.make_absolute(quad);
+        if visible(quad.rect, self.clip) {
             self.scene.push(quad);
         }
         self
@@ -357,19 +357,19 @@ impl PaintCtx<'_> {
     ///
     /// The order is set by `silka-paint`: ambient, key, then the quad itself.
     pub fn shadowed(&mut self, quad: Quad, shadows: ShadowPair) -> &mut Self {
-        let quad = self.absolutkan(quad);
-        for lapis in shadows.layers() {
-            if !lapis.is_visible() {
+        let quad = self.make_absolute(quad);
+        for layer in shadows.layers() {
+            if !layer.is_visible() {
                 continue;
             }
-            let bayangan = silka_paint::ShadowQuad::for_quad(&quad, lapis);
+            let shadow = silka_paint::ShadowQuad::for_quad(&quad, layer);
             // The gaussian tail counts too: a shadow whose box lies outside the
             // clip can still contribute pixels inside it.
-            if bayangan.is_visible() && terlihat(bayangan.bounds(), self.clip) {
-                self.scene.push(bayangan);
+            if shadow.is_visible() && visible(shadow.bounds(), self.clip) {
+                self.scene.push(shadow);
             }
         }
-        if terlihat(quad.rect, self.clip) {
+        if visible(quad.rect, self.clip) {
             self.scene.push(quad);
         }
         self
@@ -403,17 +403,17 @@ impl PaintCtx<'_> {
     /// long run inside a scroll view is not shipped to the GPU in full just
     /// because a small part of it is visible.
     pub fn glyph_run(&mut self, run: GlyphRun) -> &mut Self {
-        let mut absolut = GlyphRun::with_capacity(run.color, run.glyphs.len());
-        absolut.clip = run.clip.map(|c| c.translated(self.origin));
+        let mut absolute = GlyphRun::with_capacity(run.color, run.glyphs.len());
+        absolute.clip = run.clip.map(|c| c.translated(self.origin));
         for glyph in &run.glyphs {
             let bounds = glyph.bounds.translated(self.origin);
-            if !terlihat(bounds, self.clip) {
+            if !visible(bounds, self.clip) {
                 continue;
             }
-            absolut.push(silka_paint::Glyph::new(glyph.image, bounds));
+            absolute.push(silka_paint::Glyph::new(glyph.image, bounds));
         }
-        if !absolut.is_empty() {
-            self.scene.push(absolut);
+        if !absolute.is_empty() {
+            self.scene.push(absolute);
         }
         self
     }
@@ -440,13 +440,13 @@ impl PaintCtx<'_> {
         if !stroke.is_visible() {
             return self;
         }
-        let absolut = stroke.translated(self.origin);
+        let absolute = stroke.translated(self.origin);
         // The bounds include the stroke's own width and its mitre allowance, so a
         // line whose vertices sit just outside the clip is not dropped while its
         // edge would still have been visible.
-        if let Some(b) = absolut.bounds() {
-            if terlihat(b, self.clip) {
-                self.scene.push(absolut);
+        if let Some(b) = absolute.bounds() {
+            if visible(b, self.clip) {
+                self.scene.push(absolute);
             }
         }
         self
@@ -472,13 +472,13 @@ impl PaintCtx<'_> {
     /// # let _ = paint;
     /// ```
     pub fn image(&mut self, image: ImageQuad) -> &mut Self {
-        let absolut = ImageQuad {
+        let absolute = ImageQuad {
             rect: image.rect.translated(self.origin),
             ..image
         }
         .normalized();
-        if absolut.is_visible() && terlihat(absolut.rect, self.clip) {
-            self.scene.push(absolut);
+        if absolute.is_visible() && visible(absolute.rect, self.clip) {
+            self.scene.push(absolute);
         }
         self
     }
@@ -519,24 +519,24 @@ impl PaintCtx<'_> {
         // Local → absolute → enclosing: the node's own origin is undone, the
         // local matrix applied, the origin put back, and only then is whatever
         // transform is already in force applied on top.
-        let absolut = Transform::translate(-self.origin.x, -self.origin.y)
+        let absolute = Transform::translate(-self.origin.x, -self.origin.y)
             .then(transform)
             .then(Transform::translate(self.origin.x, self.origin.y))
             .then(self.transform);
-        if !absolut.is_invertible() {
+        if !absolute.is_invertible() {
             // Collapsed to zero area, or fed a NaN by a spring that overshot:
             // nothing inside can produce a pixel (§9.7).
             return self;
         }
 
-        let sebelum = self.scene.len();
-        self.scene.push(Command::PushTransform(absolut));
-        let simpan = self.transform;
-        self.transform = absolut;
+        let before = self.scene.len();
+        self.scene.push(Command::PushTransform(absolute));
+        let save = self.transform;
+        self.transform = absolute;
         f(self);
-        self.transform = simpan;
-        if self.scene.len() == sebelum + 1 {
-            self.scene.truncate(sebelum);
+        self.transform = save;
+        if self.scene.len() == before + 1 {
+            self.scene.truncate(before);
         } else {
             self.scene.push(Command::PopTransform);
         }
@@ -570,24 +570,24 @@ impl PaintCtx<'_> {
     pub fn with_layer(&mut self, layer: Layer, f: impl FnOnce(&mut Self)) -> &mut Self {
         // The composite happens after the contents are rendered, in absolute
         // space, so the bounds travel through the transform in force.
-        let absolut = Layer {
+        let absolute = Layer {
             bounds: self
                 .transform
                 .map_rect(layer.bounds.translated(self.origin)),
             ..layer
         };
-        if !absolut.is_visible() {
+        if !absolute.is_visible() {
             return self;
         }
-        if absolut.is_pass_through() {
+        if absolute.is_pass_through() {
             f(self);
             return self;
         }
-        let sebelum = self.scene.len();
-        self.scene.push(Command::PushLayer(absolut));
+        let before = self.scene.len();
+        self.scene.push(Command::PushLayer(absolute));
         f(self);
-        if self.scene.len() == sebelum + 1 {
-            self.scene.truncate(sebelum);
+        if self.scene.len() == before + 1 {
+            self.scene.truncate(before);
         } else {
             self.scene.push(Command::PopLayer);
         }
@@ -619,9 +619,9 @@ impl PaintCtx<'_> {
             "a node may only paint its own children"
         );
         if self.clip_open {
-            self.gambar_anak(child);
+            self.draw_child(child);
         } else {
-            self.dengan_clip(|ctx| ctx.gambar_anak(child));
+            self.with_clip(|ctx| ctx.draw_child(child));
         }
     }
 
@@ -634,20 +634,20 @@ impl PaintCtx<'_> {
             return;
         }
         if self.clip_open {
-            self.semua_anak();
+            self.all_children();
         } else {
-            self.dengan_clip(|ctx| ctx.semua_anak());
+            self.with_clip(|ctx| ctx.all_children());
         }
     }
 
-    fn semua_anak(&mut self) {
+    fn all_children(&mut self) {
         let kids: Vec<NodeId> = self.tree.children(self.node).to_vec();
         for child in kids {
-            self.gambar_anak(child);
+            self.draw_child(child);
         }
     }
 
-    fn gambar_anak(&mut self, child: NodeId) {
+    fn draw_child(&mut self, child: NodeId) {
         paint_node(
             self.tree,
             self.scene,
@@ -664,7 +664,7 @@ impl PaintCtx<'_> {
     /// A wrapper that turns out to contain nothing is rolled back: the scene must
     /// not carry an empty clip pair that forces the backend to set a scissor for
     /// no reason.
-    fn dengan_clip(&mut self, f: impl FnOnce(&mut Self)) {
+    fn with_clip(&mut self, f: impl FnOnce(&mut Self)) {
         let Some(clip) = self.child_clip.filter(|_| self.clips) else {
             f(self);
             return;
@@ -674,20 +674,20 @@ impl PaintCtx<'_> {
             // visible, so there is no point walking it.
             return;
         }
-        let sebelum = self.scene.len();
+        let before = self.scene.len();
         self.scene.push(Command::PushClip(clip));
-        let dibuka = self.clip_open;
+        let opened = self.clip_open;
         self.clip_open = true;
         f(self);
-        self.clip_open = dibuka;
-        if self.scene.len() == sebelum + 1 {
-            self.scene.truncate(sebelum);
+        self.clip_open = opened;
+        if self.scene.len() == before + 1 {
+            self.scene.truncate(before);
         } else {
             self.scene.push(Command::PopClip);
         }
     }
 
-    fn absolutkan(&self, quad: Quad) -> Quad {
+    fn make_absolute(&self, quad: Quad) -> Quad {
         Quad {
             rect: quad.rect.translated(self.origin),
             ..quad
@@ -696,7 +696,7 @@ impl PaintCtx<'_> {
     }
 }
 
-fn terlihat(rect: Rect, clip: Option<Rect>) -> bool {
+fn visible(rect: Rect, clip: Option<Rect>) -> bool {
     if rect.size.is_empty() {
         return false;
     }
@@ -741,7 +741,7 @@ fn paint_node(
         }
     }
 
-    let awal = scene.len();
+    let initial = scene.len();
     let Some(render) = tree.take_render(id) else {
         debug_assert!(
             false,
@@ -753,15 +753,15 @@ fn paint_node(
     // Downstream, `None` means "unbounded", so an empty intersection must NOT be
     // mapped to `None`: that would swap "nothing is visible" for "everything is
     // visible" and leak the node's content into the scene. A degenerate rect
-    // (zero size) is used as the sentinel — `dengan_clip` cuts the traversal
-    // short and `terlihat` rejects every rect against it.
+    // (zero size) is used as the sentinel — `with_clip` cuts the traversal
+    // short and `visible` rejects every rect against it.
     let child_clip = if clips {
-        let sendiri = Rect::from_origin_size(origin, size);
+        let own = Rect::from_origin_size(origin, size);
         Some(match clip {
-            Some(c) => sendiri
+            Some(c) => own
                 .intersect(c)
                 .unwrap_or(Rect::from_origin_size(origin, Size::ZERO)),
-            None => sendiri,
+            None => own,
         })
     } else {
         clip
@@ -787,7 +787,7 @@ fn paint_node(
         origin,
         clip,
         transform,
-        commands: scene.commands()[awal..].to_vec(),
+        commands: scene.commands()[initial..].to_vec(),
     });
     tree.finish_paint(id, cache);
 }

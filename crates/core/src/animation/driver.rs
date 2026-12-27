@@ -34,9 +34,9 @@ use super::value::{Animatable, SpringValue};
 /// while !scheduler.is_idle() {
 ///     let start = scheduler.begin_frame(now);
 ///     let tick = driver.begin_frame(now);
-///     let _posisi = tick.advance(&mut x); // used by layout/paint this frame
-///     let lagi = driver.end_frame(tick);  // ANIMATION or NONE
-///     scheduler.request(lagi);
+///     let _position = tick.advance(&mut x); // used by layout/paint this frame
+///     let once_more = driver.end_frame(tick);  // ANIMATION or NONE
+///     scheduler.request(once_more);
 ///     scheduler.end_frame(start, now, true);
 ///     now += Duration::from_micros(8_333);
 /// }

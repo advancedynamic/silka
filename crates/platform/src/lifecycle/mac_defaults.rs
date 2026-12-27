@@ -153,10 +153,10 @@ pub fn accent_color(index: i64, appearance: Appearance) -> Option<Color> {
 /// deliberately ignored: it is localized, so matching on it would break for
 /// every user whose Mac is not in English.
 pub fn parse_highlight_color(raw: &str) -> Option<Color> {
-    let mut komponen = raw.split_whitespace().filter_map(|t| t.parse::<f32>().ok());
-    let r = komponen.next()?;
-    let g = komponen.next()?;
-    let b = komponen.next()?;
+    let mut component = raw.split_whitespace().filter_map(|t| t.parse::<f32>().ok());
+    let r = component.next()?;
+    let g = component.next()?;
+    let b = component.next()?;
     if ![r, g, b]
         .iter()
         .all(|c| c.is_finite() && (0.0..=1.0).contains(c))
@@ -171,7 +171,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn indeks_aksen_dipetakan_ke_warna_sistem_apple() {
+    fn accent_indices_map_to_apple_system_colors() {
         assert_eq!(
             accent_color(4, Appearance::Light),
             Some(Color::hex(0x007AFF))
@@ -191,7 +191,7 @@ mod tests {
     }
 
     #[test]
-    fn indeks_asing_tidak_membuat_panik() {
+    fn an_unknown_index_does_not_panic() {
         // A future macOS adding an eighth accent must land the app on its
         // preset color, not on an out-of-bounds index.
         assert_eq!(accent_color(7, Appearance::Light), None);
@@ -200,11 +200,11 @@ mod tests {
     }
 
     #[test]
-    fn setiap_pasangan_punya_varian_terang_dan_gelap_yang_berbeda() {
-        for (indeks, pair) in ACCENTS {
+    fn every_pair_has_distinct_light_and_dark_variants() {
+        for (index, pair) in ACCENTS {
             assert_ne!(
                 pair.light, pair.dark,
-                "{indeks} ({}) memakai warna yang sama di kedua mode",
+                "{index} ({}) uses the same color in both modes",
                 pair.name
             );
             assert!(!pair.name.is_empty());
@@ -212,17 +212,17 @@ mod tests {
     }
 
     #[test]
-    fn indeks_aksen_unik() {
-        let mut indeks: Vec<i64> = ACCENTS.iter().map(|(i, _)| *i).collect();
-        let sebelum = indeks.len();
-        indeks.sort_unstable();
-        indeks.dedup();
-        assert_eq!(indeks.len(), sebelum, "ada indeks aksen kembar");
+    fn accent_indices_are_unique() {
+        let mut index: Vec<i64> = ACCENTS.iter().map(|(i, _)| *i).collect();
+        let before = index.len();
+        index.sort_unstable();
+        index.dedup();
+        assert_eq!(index.len(), before, "there is a duplicate accent index");
     }
 
     #[test]
-    fn highlight_color_diurai_apa_adanya() {
-        let c = parse_highlight_color("0.968627 0.831373 1.000000 Purple").expect("terurai");
+    fn highlight_color_is_parsed_verbatim() {
+        let c = parse_highlight_color("0.968627 0.831373 1.000000 Purple").expect("parsed");
         assert!((c.r - 0.968627).abs() < 1e-6);
         assert!((c.g - 0.831373).abs() < 1e-6);
         assert!((c.b - 1.0).abs() < 1e-6);
@@ -230,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn highlight_color_tanpa_nama_tetap_sah() {
+    fn highlight_color_without_a_name_is_still_valid() {
         // The name is localized; on a non-English Mac it is a different word,
         // and on some versions it is missing entirely.
         assert!(parse_highlight_color("0.5 0.5 0.5").is_some());
@@ -238,10 +238,10 @@ mod tests {
     }
 
     #[test]
-    fn highlight_color_rusak_ditolak() {
+    fn a_corrupt_highlight_color_is_rejected() {
         assert_eq!(parse_highlight_color(""), None);
         assert_eq!(parse_highlight_color("0.5 0.5"), None);
-        assert_eq!(parse_highlight_color("merah muda"), None);
+        assert_eq!(parse_highlight_color("light pink"), None);
         // Out of range is corruption, not a color.
         assert_eq!(parse_highlight_color("1.5 0.2 0.2"), None);
         assert_eq!(parse_highlight_color("-0.1 0.2 0.2"), None);
@@ -249,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn nama_kunci_tidak_pernah_diketik_dua_kali() {
+    fn key_names_are_never_typed_twice() {
         // These strings are the entire contract with macOS; a typo in one of
         // them is a silently disabled feature.
         assert_eq!(KEY_ACCENT, "AppleAccentColor");

@@ -110,15 +110,15 @@ pub fn shimmer_slices(phase: f32, width: f32, band: f32, slices: usize) -> Vec<(
     for i in 0..slices {
         let x0 = head + i as f32 * step;
         let x1 = x0 + step;
-        let kiri = x0.max(0.0);
-        let kanan = x1.min(width);
-        if kanan <= kiri {
+        let left = x0.max(0.0);
+        let right = x1.min(width);
+        if right <= left {
             continue;
         }
         // A triangle across the band: 0 at both ends, 1 in the middle.
         let t = (i as f32 + 0.5) / slices as f32;
         let alpha = 1.0 - (t * 2.0 - 1.0).abs();
-        out.push((kiri, kanan - kiri, alpha));
+        out.push((left, right - left, alpha));
     }
     out
 }
@@ -428,7 +428,7 @@ pub fn skeleton_text(lines: usize) -> View {
 /// ```
 pub fn skeleton_text_in(theme: &Theme, lines: usize) -> View {
     let lines = lines.max(1);
-    let baris: Vec<View> = (0..lines)
+    let row: Vec<View> = (0..lines)
         .map(|i| {
             let mut s = skeleton_in(theme).key(Key::num(i as i64));
             if i + 1 == lines && lines > 1 {
@@ -439,7 +439,7 @@ pub fn skeleton_text_in(theme: &Theme, lines: usize) -> View {
             s.into()
         })
         .collect();
-    column(baris).spacing(theme.space(2.0)).into()
+    column(row).spacing(theme.space(2.0)).into()
 }
 
 /// The skeleton builder — Dart-style (§2.5).
@@ -531,16 +531,16 @@ impl From<Skeleton> for View {
 
 /// Every skeleton node in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if tree.node_ref::<SkeletonBox>(id).is_some() {
             out.push(id);
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -551,15 +551,15 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in nodes(tree) {
-        let hasil = tree
+        let result = tree
             .node_mut_ref::<SkeletonBox>(id)
             .map(|s| (s.advance(tick), s.is_animating()));
-        if let Some((bergeser, bergerak)) = hasil {
-            if bergeser {
+        if let Some((shifted, moving)) = result {
+            if shifted {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if bergerak {
+            if moving {
                 dirty |= Dirty::ANIMATION;
             }
         }
@@ -629,11 +629,11 @@ mod tests {
 
     #[test]
     fn the_sweep_enters_and_leaves_instead_of_popping_into_existence() {
-        let awal = shimmer_slices(0.0, 200.0, 90.0, 6);
-        let tengah = shimmer_slices(0.5, 200.0, 90.0, 6);
-        let lebar_awal: f32 = awal.iter().map(|s| s.1).sum();
-        let lebar_tengah: f32 = tengah.iter().map(|s| s.1).sum();
-        assert!(lebar_awal < lebar_tengah, "still entering from the left");
+        let initial = shimmer_slices(0.0, 200.0, 90.0, 6);
+        let center = shimmer_slices(0.5, 200.0, 90.0, 6);
+        let initial_width: f32 = initial.iter().map(|s| s.1).sum();
+        let middle_width: f32 = center.iter().map(|s| s.1).sum();
+        assert!(initial_width < middle_width, "still entering from the left");
     }
 
     #[test]
@@ -653,9 +653,9 @@ mod tests {
     fn the_highlight_is_brightest_in_the_middle_of_the_band() {
         let s = shimmer_slices(0.5, 200.0, 90.0, 9);
         let alphas: Vec<f32> = s.iter().map(|x| x.2).collect();
-        let tengah = alphas.len() / 2;
-        assert!(alphas[tengah] > alphas[0]);
-        assert!(alphas[tengah] > alphas[alphas.len() - 1]);
+        let center = alphas.len() / 2;
+        assert!(alphas[center] > alphas[0]);
+        assert!(alphas[center] > alphas[alphas.len() - 1]);
     }
 
     #[test]
@@ -698,11 +698,11 @@ mod tests {
         let mut tree = laid_out(skeleton_in(&theme()));
         let id = tree.children(tree.root())[0];
         assert!(advance(&mut tree, &tick(200, Motion::Full)).contains(Dirty::ANIMATION));
-        let bergerak = tree.node_ref::<SkeletonBox>(id).unwrap().phase();
-        assert!(bergerak > 0.0);
+        let moving = tree.node_ref::<SkeletonBox>(id).unwrap().phase();
+        assert!(moving > 0.0);
 
         advance(&mut tree, &tick(200, Motion::Reduced));
-        assert_eq!(tree.node_ref::<SkeletonBox>(id).unwrap().phase(), bergerak);
+        assert_eq!(tree.node_ref::<SkeletonBox>(id).unwrap().phase(), moving);
         assert!(!is_animating(&tree), "an endless loop must not pin the GPU");
     }
 

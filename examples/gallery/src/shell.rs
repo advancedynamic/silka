@@ -23,7 +23,7 @@
 //! ([`silka_platform::headless_app`] plus the same four callbacks `run_app`
 //! installs) and reverses the direction of that one value: the window
 //! **announces** the OS appearance, and the gallery decides what to do with it
-//! ([`tema_berikut`]).
+//! ([`following_theme`]).
 //!
 //! Acknowledged debt: this is a copy of `run_app`'s frame wiring, so a change
 //! there has to be repeated here. The proper fix is a `WindowConfig` option
@@ -54,7 +54,7 @@ use silka_widgets::{
     spacer, switch, text, ButtonVariant, Fonts, IconName, TITLE_BAR_HEIGHT,
 };
 
-use crate::catalog::{Halaman, Kelompok};
+use crate::catalog::{Group, Page};
 use crate::file_upload::Uploads;
 
 /// Width of the navigation sidebar, in multiples of the body type size.
@@ -66,19 +66,19 @@ const SIDEBAR_EM: f32 = 14.0;
 
 /// The a11y name of the sidebar — the tests find it by this name, which is
 /// also what a screen reader announces (§3.8).
-pub const NAMA_SISI: &str = "Component list";
+pub const SIDE_NAME: &str = "Component list";
 /// The a11y name of the preset switcher.
-pub const NAMA_PRESET: &str = "Preset";
+pub const PRESET_NAME: &str = "Preset";
 /// The a11y name of the appearance switcher.
-pub const NAMA_TAMPILAN: &str = "View";
+pub const APPEARANCE_LABEL: &str = "View";
 /// The a11y name of the density switcher.
-pub const NAMA_KERAPATAN: &str = "Density";
+pub const DENSITY_NAME: &str = "Density";
 /// The label of the reduced-motion switch.
-pub const NAMA_GERAK: &str = "Reduce motion";
+pub const MOTION_NAME: &str = "Reduce motion";
 /// The a11y name of the button that hides and shows the sidebar.
 pub const FOLD_LABEL: &str = "Toggle sidebar";
 /// The brand shown at the top left.
-pub const MEREK: &str = "silka";
+pub const BRAND: &str = "silka";
 
 // ---------------------------------------------------------------------------
 // Shell state (kept in `Env`, so any page can read it too)
@@ -86,37 +86,37 @@ pub const MEREK: &str = "silka";
 
 /// How the gallery picks between light and dark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ModeTampilan {
+pub enum AppearanceMode {
     /// Follow the OS — the default, and the setting that makes a live dark
     /// mode change visible while the window stays open.
     #[default]
-    Sistem,
+    System,
     /// Pinned to light, whatever the OS says.
-    Terang,
+    Light,
     /// Pinned to dark, whatever the OS says.
-    Gelap,
+    Dark,
 }
 
-impl ModeTampilan {
+impl AppearanceMode {
     /// Every mode, in the order of the segmented control.
-    pub const SEMUA: [ModeTampilan; 3] = [
-        ModeTampilan::Sistem,
-        ModeTampilan::Terang,
-        ModeTampilan::Gelap,
+    pub const ALL: [AppearanceMode; 3] = [
+        AppearanceMode::System,
+        AppearanceMode::Light,
+        AppearanceMode::Dark,
     ];
 
     /// The label in the segmented control.
-    pub fn judul(self) -> &'static str {
+    pub fn title(self) -> &'static str {
         match self {
-            ModeTampilan::Sistem => "System",
-            ModeTampilan::Terang => "Light",
-            ModeTampilan::Gelap => "Dark",
+            AppearanceMode::System => "System",
+            AppearanceMode::Light => "Light",
+            AppearanceMode::Dark => "Dark",
         }
     }
 
-    /// Its index in [`ModeTampilan::SEMUA`].
-    pub fn indeks(self) -> usize {
-        ModeTampilan::SEMUA
+    /// Its index in [`AppearanceMode::ALL`].
+    pub fn index(self) -> usize {
+        AppearanceMode::ALL
             .iter()
             .position(|m| *m == self)
             .unwrap_or(0)
@@ -125,9 +125,9 @@ impl ModeTampilan {
     /// The appearance this mode pins to, or `None` when it follows the OS.
     pub fn appearance(self) -> Option<Appearance> {
         match self {
-            ModeTampilan::Sistem => None,
-            ModeTampilan::Terang => Some(Appearance::Light),
-            ModeTampilan::Gelap => Some(Appearance::Dark),
+            AppearanceMode::System => None,
+            AppearanceMode::Light => Some(Appearance::Light),
+            AppearanceMode::Dark => Some(Appearance::Dark),
         }
     }
 }
@@ -138,21 +138,21 @@ impl ModeTampilan {
 /// keyed by type: `Signal<bool>` would collide with the next boolean anyone
 /// puts in there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct GerakDikurangi(pub bool);
+pub struct ReducedMotion(pub bool);
 
 /// The density override offered by the shell.
 ///
 /// Held as a separate signal rather than read back off the theme, because the
-/// theme is *applied* from this choice (`tema_berikut`) — the arrow of
+/// theme is *applied* from this choice (`following_theme`) — the arrow of
 /// information runs the other way, and reading the effect back as the cause
 /// would make the OS appearance override fight the picker on every frame.
 ///
 /// The gallery opens **compact**: it is a desktop tool full of rows, and the
 /// source lists and toolbars it sits next to on a Mac are drawn at that size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Kerapatan(pub Density);
+pub struct DensityChoice(pub Density);
 
-impl Default for Kerapatan {
+impl Default for DensityChoice {
     fn default() -> Self {
         Self(Density::Compact)
     }
@@ -164,7 +164,7 @@ pub struct SidebarFolded(pub bool);
 
 /// Present in `Env` when a page is shown inside the shell.
 ///
-/// The toolbar already carries the page's name, so [`crate::kepala`] leaves its
+/// The toolbar already carries the page's name, so [`crate::header`] leaves its
 /// own heading out; a `--solo` page has no toolbar and keeps it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InsideShell;
@@ -174,16 +174,16 @@ pub struct InsideShell;
 /// Pure on purpose: this is the whole "who owns the theme" decision, and it is
 /// tested directly rather than through a window that cannot exist in CI.
 /// The preset always survives — only the appearance is decided here.
-pub fn tema_berikut(sekarang: Theme, mode: ModeTampilan, os: Appearance) -> Theme {
-    sekarang.with_appearance(mode.appearance().unwrap_or(os))
+pub fn following_theme(now: Theme, mode: AppearanceMode, os: Appearance) -> Theme {
+    now.with_appearance(mode.appearance().unwrap_or(os))
 }
 
 /// The same decision for density: the picker's choice wins over whatever the
 /// theme currently carries, and travels across preset and appearance changes
 /// (`with_preset`/`with_appearance` preserve density — but the *picker* is the
 /// source of truth here, so it is applied rather than trusted to survive).
-pub fn tema_kerapatan(sekarang: Theme, kerapatan: Kerapatan) -> Theme {
-    sekarang.with_density(kerapatan.0)
+pub fn density_theme(now: Theme, density: DensityChoice) -> Theme {
+    now.with_density(density.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -198,16 +198,16 @@ pub fn tema_kerapatan(sekarang: Theme, kerapatan: Kerapatan) -> Theme {
 ///
 /// The last two lines are not animation at all: they are the seams that
 /// publish, to whatever floats above a trigger, the two facts about it that
-/// only a finished frame knows — **where** it is ([`crate::jangkar`]) and
-/// whether the pointer is resting on it ([`crate::sentuh`]). Both ride here
+/// only a finished frame knows — **where** it is ([`crate::anchor`]) and
+/// whether the pointer is resting on it ([`crate::touch`]). Both ride here
 /// because this is the one callback that runs **after** a layout and before
 /// the next build.
-pub fn maju(tree: &mut RenderTree, tick: &Tick) -> Dirty {
+pub fn forward(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     silka_widgets::advance(tree, tick)
         | silka_chart::advance(tree, tick)
         | crate::spring::advance(tree, tick)
-        | crate::jangkar::sync(tree)
-        | crate::sentuh::sync(tree, tick)
+        | crate::anchor::sync(tree)
+        | crate::touch::sync(tree, tick)
 }
 
 // ---------------------------------------------------------------------------
@@ -220,18 +220,18 @@ pub fn maju(tree: &mut RenderTree, tick: &Tick) -> Dirty {
 /// exercise a different application than the one that ships.
 ///
 /// [`Env`]: silka_core::app::Env
-pub fn aplikasi(tema: Theme, awal: Halaman, solo: bool) -> AppRuntime {
-    let kerapatan = Kerapatan::default();
-    let ui = headless_app(tema_kerapatan(tema, kerapatan), move |cx| {
+pub fn application(theme: Theme, initial: Page, solo: bool) -> AppRuntime {
+    let density = DensityChoice::default();
+    let ui = headless_app(density_theme(theme, density), move |cx| {
         if solo {
-            solo_view(cx, awal)
+            solo_view(cx, initial)
         } else {
-            kerangka(cx, awal)
+            skeleton(cx, initial)
         }
     })
-    .with_env(|rt| rt.signal(ModeTampilan::default()))
-    .with_env(|rt| rt.signal(kerapatan))
-    .with_env(|rt| rt.signal(GerakDikurangi::default()))
+    .with_env(|rt| rt.signal(AppearanceMode::default()))
+    .with_env(|rt| rt.signal(density))
+    .with_env(|rt| rt.signal(ReducedMotion::default()))
     .with_env(|rt| rt.signal(SidebarFolded::default()))
     .with_env(Uploads::new);
     if solo {
@@ -245,11 +245,11 @@ pub fn aplikasi(tema: Theme, awal: Halaman, solo: bool) -> AppRuntime {
 ///
 /// `solo` drops the chrome and shows a single page filling the window — the
 /// shape wanted for pixel-level QA, where the sidebar would only be noise.
-pub fn jalankan(
+pub fn run(
     config: WindowConfig,
-    tema: Theme,
+    theme: Theme,
     fonts: Fonts,
-    awal: Halaman,
+    initial: Page,
     solo: bool,
 ) -> Result<(), PlatformError> {
     // On macOS the sidebar runs to the top of the window and the traffic lights
@@ -260,33 +260,33 @@ pub fn jalankan(
         config.unified_titlebar(TITLE_BAR_HEIGHT)
     };
     let inset = config.window_buttons_inset();
-    let ui = aplikasi(tema, awal, solo).with_env(move |_| inset);
+    let ui = application(theme, initial, solo).with_env(move |_| inset);
 
     // Read the handles out **before** the runtime moves into the closures:
     // afterwards it lives behind a `RefCell` that the frame callback borrows.
     let mode = ui
-        .env::<Signal<ModeTampilan>>()
-        .expect("shell menitipkan mode appearance");
-    let tema_sig = ui
+        .env::<Signal<AppearanceMode>>()
+        .expect("the shell provides the appearance mode");
+    let theme_sig = ui
         .env::<Signal<Theme>>()
-        .expect("headless_app menitipkan Signal<Theme>");
-    let gerak = ui
-        .env::<Signal<GerakDikurangi>>()
-        .expect("shell menitipkan mode gerak");
-    let skala = ui.env::<Signal<ScaleFactor>>();
+        .expect("headless_app provides Signal<Theme>");
+    let motion = ui
+        .env::<Signal<ReducedMotion>>()
+        .expect("the shell provides the motion mode");
+    let scale = ui.env::<Signal<ScaleFactor>>();
     let uploads = ui.env::<Uploads>().expect("the shell keeps the uploads");
     let window_uploads = uploads.clone();
     // A background task that finishes while the window is idle has to wake it.
     ui.tasks().notify_with(wake_notifier());
 
     let app = Rc::new(RefCell::new(ui));
-    let untuk_frame = app.clone();
-    let untuk_input = app.clone();
-    let untuk_access = app;
+    let for_frame = app.clone();
+    let for_input = app.clone();
+    let for_access = app;
 
     // Only a *change* flips the animation driver: asserting it every frame
     // would fight whoever wires the OS "reduce motion" setting later on.
-    let mut gerak_terakhir = GerakDikurangi::default();
+    let mut last_motion = ReducedMotion::default();
 
     config
         // Without this line the `GlyphRun` commands carry no bitmaps and every
@@ -301,37 +301,37 @@ pub fn jalankan(
         })
         .on_frame(move |ctx| {
             uploads.choose_if_asked(ctx.native());
-            let mut ui = untuk_frame.borrow_mut();
+            let mut ui = for_frame.borrow_mut();
             uploads.accept(&ui);
             ui.resize(ctx.size());
 
             // The window announces the OS appearance; the gallery decides.
             // This is the one line that differs from `run_app`, and it is the
             // reason the preset switcher can exist at all.
-            tema_sig.set_if_changed(tema_berikut(
-                tema_sig.get(),
+            theme_sig.set_if_changed(following_theme(
+                theme_sig.get(),
                 mode.get(),
                 ctx.theme().appearance,
             ));
-            ui.set_clear_color(tema_sig.get().color.background);
+            ui.set_clear_color(theme_sig.get().color.background);
 
             // Text is rasterised at the real screen resolution; a window
             // dragged to another monitor writes this signal and only the
             // components that read it are rebuilt (§3.3).
-            if let Some(s) = skala {
+            if let Some(s) = scale {
                 s.set_if_changed(ScaleFactor(ctx.scale_factor() as f32));
             }
             ui.set_vsync(ctx.vsync());
 
-            let g = gerak.get();
-            if g != gerak_terakhir {
-                gerak_terakhir = g;
+            let g = motion.get();
+            if g != last_motion {
+                last_motion = g;
                 let _ = ui.set_motion(Motion::from_reduced(g.0));
             }
 
             // Springs are advanced **before** the frame: the value that moves
             // becomes this frame's value, not the next frame's (§3.5).
-            let _ = ui.animate(maju);
+            let _ = ui.animate(forward);
             ui.frame();
 
             // The only way a next frame happens: something is still dirty.
@@ -340,8 +340,8 @@ pub fn jalankan(
             }
             ui.scene().clone()
         })
-        .on_input(move |event| untuk_input.borrow_mut().dispatch(event))
-        .on_access(move || untuk_access.borrow().access_tree())
+        .on_input(move |event| for_input.borrow_mut().dispatch(event))
+        .on_access(move || for_access.borrow().access_tree())
         .run()
 }
 
@@ -350,13 +350,13 @@ pub fn jalankan(
 // ---------------------------------------------------------------------------
 
 /// A single page filling the window, with no chrome (`--solo`).
-fn solo_view(cx: &BuildCtx, halaman: Halaman) -> View {
+fn solo_view(cx: &BuildCtx, page: Page) -> View {
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
     // Icons are coverage masks tied to a pixel grid, exactly like glyphs, so
     // the bitmap atlas needs the same number (§3.3).
     silka_widgets::active_images().set_scale_factor(dpi.get());
-    halaman.view(cx)
+    page.view(cx)
 }
 
 /// The whole shell: a full-height sidebar beside toolbar, page and status bar.
@@ -365,7 +365,7 @@ fn solo_view(cx: &BuildCtx, halaman: Halaman) -> View {
 /// tokens, so a preset change genuinely does rebuild all of it) but not the
 /// selected page — that lives one level down, so switching pages rebuilds the
 /// chrome that names the page and the content area only (§2.5).
-fn kerangka(cx: &BuildCtx, awal: Halaman) -> View {
+fn skeleton(cx: &BuildCtx, initial: Page) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
@@ -373,18 +373,18 @@ fn kerangka(cx: &BuildCtx, awal: Halaman) -> View {
     // the bitmap atlas needs the same number (§3.3).
     silka_widgets::active_images().set_scale_factor(dpi.get());
 
-    let halaman = use_signal(|| awal);
+    let page = use_signal(|| initial);
 
     let body = column([
-        toolbar(halaman),
+        toolbar(page),
         divider().into(),
-        isi(halaman),
+        content(page),
         divider().into(),
-        status_bar(halaman),
+        status_bar(page),
     ])
     .cross(CrossAlign::Stretch);
 
-    row([sisi(halaman), View::from(expanded(body))])
+    row([side(page), View::from(expanded(body))])
         // The sidebar is as tall as the window, not as tall as its rows.
         .cross(CrossAlign::Stretch)
         .background(content_background(&t))
@@ -403,60 +403,60 @@ fn segments(t: &Theme, item: impl IntoIterator<Item = &'static str>, height: Con
 ///
 /// Its own component, so flipping a switcher does not rebuild the page that
 /// happens to be open — only the bar and whatever actually reads the theme.
-fn toolbar(halaman: Signal<Halaman>) -> View {
-    component("bilah-top", move |cx| {
+fn toolbar(page: Signal<Page>) -> View {
+    component("top-bar", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let tema_sig: Signal<Theme> = cx.expect_env();
-        let mode: Signal<ModeTampilan> = cx.expect_env();
+        let theme_sig: Signal<Theme> = cx.expect_env();
+        let mode: Signal<AppearanceMode> = cx.expect_env();
         let folded: Signal<SidebarFolded> = cx.expect_env();
         let inset: WindowButtonsInset = cx.expect_env();
 
         let preset_picker = segments(&t, ["Cupertino", "Tailwind"], ControlToken::Md)
             .selected(usize::from(t.preset == Preset::Tailwind))
-            .label(NAMA_PRESET)
+            .label(PRESET_NAME)
             .on_select(move |i| {
                 let preset = if i == 0 {
                     Preset::Cupertino
                 } else {
                     Preset::Tailwind
                 };
-                tema_sig.update(|t| *t = t.with_preset(preset));
+                theme_sig.update(|t| *t = t.with_preset(preset));
             });
 
         let appearance_picker = segments(
             &t,
-            ModeTampilan::SEMUA.map(ModeTampilan::judul),
+            AppearanceMode::ALL.map(AppearanceMode::title),
             ControlToken::Md,
         )
-        .selected(mode.get().indeks())
-        .label(NAMA_TAMPILAN)
+        .selected(mode.get().index())
+        .label(APPEARANCE_LABEL)
         .on_select(move |i| {
-            let m = ModeTampilan::SEMUA[i];
+            let m = AppearanceMode::ALL[i];
             mode.set(m);
             // Applied here as well as in the frame callback so the
             // switcher also works in a headless test, where there is no
             // window to announce anything.
             if let Some(a) = m.appearance() {
-                tema_sig.update(|t| *t = t.with_appearance(a));
+                theme_sig.update(|t| *t = t.with_appearance(a));
             }
         });
 
         // With the sidebar folded away the traffic lights sit on this bar, so
         // it has to make room for them itself.
-        let awal = if folded.get().0 {
+        let initial = if folded.get().0 {
             inset.0.max(t.space(1.0))
         } else {
             t.space(1.0)
         };
 
-        let isi = row([
+        let content = row([
             icon_button(IconName::Menu, FOLD_LABEL)
                 .variant(ButtonVariant::Ghost)
                 .md()
                 .toggled(!folded.get().0)
                 .on_press(move || folded.update(|s| s.0 = !s.0))
                 .into(),
-            text(halaman.get().judul())
+            text(page.get().title())
                 .size(t.typography.headline.size)
                 .weight(FontWeight::SEMIBOLD)
                 .tracking(t.typography.headline.tracking)
@@ -474,13 +474,13 @@ fn toolbar(halaman: Signal<Halaman>) -> View {
         .cross(CrossAlign::Center)
         .padding(Insets {
             right: t.space(4.0),
-            left: awal,
+            left: initial,
             ..Insets::ZERO
         });
 
         constrained(
             BoxConstraints::new(0.0, f32::INFINITY, TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT),
-            isi,
+            content,
         )
         .into()
     })
@@ -488,27 +488,27 @@ fn toolbar(halaman: Signal<Halaman>) -> View {
 
 /// The status bar: where you are in the catalogue, and the two settings that
 /// are set once and then left alone.
-fn status_bar(halaman: Signal<Halaman>) -> View {
+fn status_bar(page: Signal<Page>) -> View {
     component("status-bar", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let tema_sig: Signal<Theme> = cx.expect_env();
-        let gerak: Signal<GerakDikurangi> = cx.expect_env();
-        let kerapatan: Signal<Kerapatan> = cx.expect_env();
+        let theme_sig: Signal<Theme> = cx.expect_env();
+        let motion: Signal<ReducedMotion> = cx.expect_env();
+        let density: Signal<DensityChoice> = cx.expect_env();
 
         let density_picker = segments(&t, ["Comfortable", "Compact"], ControlToken::Sm)
             .selected(usize::from(t.density == Density::Compact))
-            .label(NAMA_KERAPATAN)
+            .label(DENSITY_NAME)
             .on_select(move |i| {
                 let k = if i == 0 {
                     Density::Comfortable
                 } else {
                     Density::Compact
                 };
-                kerapatan.set(Kerapatan(k));
+                density.set(DensityChoice(k));
                 // Applied here as well as in the frame callback, the same way
                 // the appearance switcher does it: a headless test has no
                 // frame callback to lean on.
-                tema_sig.update(|t| *t = tema_kerapatan(*t, Kerapatan(k)));
+                theme_sig.update(|t| *t = density_theme(*t, DensityChoice(k)));
             });
 
         // The switch only writes the signal; the animation driver itself is
@@ -521,16 +521,16 @@ fn status_bar(halaman: Signal<Halaman>) -> View {
         style.track = Size::new(height + t.space(3.0), height - t.space(1.0));
         style.pill.style = CornerStyle::Arc;
         style.min_target = height;
-        let sakelar_gerak = switch(NAMA_GERAK)
-            .on(gerak.get().0)
+        let motion_toggle = switch(MOTION_NAME)
+            .on(motion.get().0)
             .style(style)
-            .on_change(move |v| gerak.set(GerakDikurangi(v)));
+            .on_change(move |v| motion.set(ReducedMotion(v)));
 
         row([
             text(format!(
                 "{} components  ·  {}",
-                Halaman::SEMUA.len(),
-                halaman.get().kelompok().judul()
+                Page::ALL.len(),
+                page.get().group().title()
             ))
             .size(t.typography.subheadline.size)
             .color(t.color.secondary_label)
@@ -538,7 +538,7 @@ fn status_bar(halaman: Signal<Halaman>) -> View {
             .into(),
             View::from(spacer()),
             View::from(density_picker),
-            View::from(sakelar_gerak),
+            View::from(motion_toggle),
         ])
         .spacing(t.space(4.0))
         .cross(CrossAlign::Center)
@@ -548,27 +548,27 @@ fn status_bar(halaman: Signal<Halaman>) -> View {
 }
 
 /// The navigation sidebar: one row per catalogue entry, grouped by tier.
-fn sisi(halaman: Signal<Halaman>) -> View {
-    component("navigasi", move |cx| {
+fn side(page: Signal<Page>) -> View {
+    component("navigation", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
         let folded: Signal<SidebarFolded> = cx.expect_env();
         let inset: WindowButtonsInset = cx.expect_env();
-        let aktif = halaman.get();
+        let active = page.get();
         let style = SidebarStyle::source_list(&t);
 
-        let mut anak: Vec<View> = Vec::with_capacity(Halaman::SEMUA.len() + Kelompok::SEMUA.len());
-        for kelompok in Kelompok::SEMUA {
-            let isi_kelompok: Vec<Halaman> = Halaman::SEMUA
+        let mut child: Vec<View> = Vec::with_capacity(Page::ALL.len() + Group::ALL.len());
+        for group in Group::ALL {
+            let group_content: Vec<Page> = Page::ALL
                 .into_iter()
-                .filter(|h| h.kelompok() == kelompok)
+                .filter(|h| h.group() == group)
                 .collect();
-            if isi_kelompok.is_empty() {
+            if group_content.is_empty() {
                 continue;
             }
             // The caption sits closer to its own rows than to the group above.
-            let top = if anak.is_empty() { 1.0 } else { 4.0 };
-            anak.push(
-                row([sidebar_section(kelompok.judul()).color(t.color.secondary_label)])
+            let top = if child.is_empty() { 1.0 } else { 4.0 };
+            child.push(
+                row([sidebar_section(group.title()).color(t.color.secondary_label)])
                     .padding(Insets {
                         top: t.space(top),
                         bottom: t.space(1.0),
@@ -576,13 +576,13 @@ fn sisi(halaman: Signal<Halaman>) -> View {
                     })
                     .into(),
             );
-            for h in isi_kelompok {
-                anak.push(
-                    sidebar_item(h.judul())
+            for h in group_content {
+                child.push(
+                    sidebar_item(h.title())
                         .key(h.slug())
                         .style(style)
-                        .selected(h == aktif)
-                        .on_press(move || halaman.set(h))
+                        .selected(h == active)
+                        .on_press(move || page.set(h))
                         .into(),
                 );
             }
@@ -590,10 +590,10 @@ fn sisi(halaman: Signal<Halaman>) -> View {
 
         // Level with the toolbar, so the hairline under it lines up with
         // nothing being out of place on this side.
-        let kepala = constrained(
+        let header = constrained(
             BoxConstraints::new(0.0, f32::INFINITY, TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT),
             row([
-                text(MEREK)
+                text(BRAND)
                     .size(t.typography.headline.size)
                     .weight(FontWeight::SEMIBOLD)
                     .tracking(t.typography.headline.tracking)
@@ -612,20 +612,17 @@ fn sisi(halaman: Signal<Halaman>) -> View {
             }),
         );
 
-        let daftar = column(anak).cross(CrossAlign::Stretch).padding(Insets {
+        let list = column(child).cross(CrossAlign::Stretch).padding(Insets {
             bottom: t.space(3.0),
             ..Insets::symmetric(t.space(2.0), 0.0)
         });
 
-        sidebar([
-            View::from(kepala),
-            View::from(expanded(scroll_view(daftar))),
-        ])
-        .style(style)
-        .width(sidebar_width(&t))
-        .collapsed(folded.get().0)
-        .label(NAMA_SISI)
-        .into()
+        sidebar([View::from(header), View::from(expanded(scroll_view(list)))])
+            .style(style)
+            .width(sidebar_width(&t))
+            .collapsed(folded.get().0)
+            .label(SIDE_NAME)
+            .into()
     })
 }
 
@@ -639,22 +636,22 @@ fn sidebar_width(t: &Theme) -> f32 {
 /// Each page is built inside a component **keyed by its slug**, so switching
 /// pages drops the old scope with all of its state instead of handing the
 /// next page a drawer full of someone else's signals.
-fn isi(halaman: Signal<Halaman>) -> View {
-    let luar = component("isi", move |cx| {
+fn content(page: Signal<Page>) -> View {
+    let outer = component("content", move |cx| {
         let _t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let h = halaman.get();
-        let dalam = component(h.slug(), move |cx| h.view(cx));
+        let h = page.get();
+        let inner = component(h.slug(), move |cx| h.view(cx));
 
-        if h.gulir_sendiri() {
-            dalam
+        if h.scrolls_itself() {
+            inner
         } else {
             // Everything else gets a scrolling container, so a long catalogue
             // page is still reachable in a small window instead of being cut
             // off at the bottom edge.
-            scroll_view(dalam).label(h.judul()).into()
+            scroll_view(inner).label(h.title()).into()
         }
     });
-    expanded(luar).into()
+    expanded(outer).into()
 }
 
 #[cfg(test)]
@@ -669,28 +666,28 @@ mod tests {
 
     const VIEWPORT: Size = Size::new(1280.0, 860.0);
 
-    fn ui(tema: Theme) -> AppRuntime {
-        let mut ui = aplikasi(tema, Halaman::AWAL, false).sized(VIEWPORT.width, VIEWPORT.height);
+    fn ui(theme: Theme) -> AppRuntime {
+        let mut ui =
+            application(theme, Page::INITIAL, false).sized(VIEWPORT.width, VIEWPORT.height);
         ui.frame();
         ui
     }
 
     /// A node's rectangle **according to the a11y tree** — the tests click
     /// exactly where a screen reader announces (§3.8).
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn ada_label(ui: &AppRuntime, label: &str) -> bool {
+    fn has_label(ui: &AppRuntime, label: &str) -> bool {
         ui.access_tree().find_label(label).is_some()
     }
 
     /// One full tap at point `p`, followed by the frame it schedules.
-    fn klik(ui: &mut AppRuntime, p: Point) {
+    fn click(ui: &mut AppRuntime, p: Point) {
         for e in [
             PointerEvent::new(PointerPhase::Move, p, Duration::ZERO),
             PointerEvent::new(PointerPhase::Down, p, Duration::from_millis(8))
@@ -703,40 +700,40 @@ mod tests {
         ui.frame();
     }
 
-    fn tema() -> Theme {
+    fn theme() -> Theme {
         Theme::cupertino(Appearance::Dark)
     }
 
     #[test]
-    fn sidebar_menampilkan_seluruh_katalog() {
-        let ui = ui(tema());
-        let pohon = ui.access_tree();
-        let label: Vec<&str> = pohon
+    fn the_sidebar_shows_the_whole_catalogue() {
+        let ui = ui(theme());
+        let tree = ui.access_tree();
+        let label: Vec<&str> = tree
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::ListItem)
             .filter_map(|e| e.node.label.as_deref())
             .collect();
-        for h in Halaman::SEMUA {
+        for h in Page::ALL {
             assert!(
-                label.contains(&h.judul()),
-                "komponen '{}' tidak punya baris navigasi — galeri yang tidak \
-                 mendaftarkan komponennya adalah galeri yang bohong",
-                h.judul()
+                label.contains(&h.title()),
+                "component '{}' has no navigation row — a gallery that does not \
+                 list its components is a gallery that lies",
+                h.title()
             );
         }
     }
 
     #[test]
-    fn klik_navigasi_mengganti_halaman() {
-        let mut ui = ui(tema());
+    fn a_navigation_click_changes_the_page() {
+        let mut ui = ui(theme());
         // The counter page is the smallest page with an unmistakable label.
-        let tombol = kotak(&ui, Halaman::Counter.judul());
-        klik(&mut ui, tombol.center());
+        let button = bounds(&ui, Page::Counter.title());
+        click(&mut ui, button.center());
 
         assert!(
-            ada_label(&ui, crate::counter::TOMBOL_TAMBAH),
-            "halaman counter tidak terbuka setelah tombolnya diklik"
+            has_label(&ui, crate::counter::ADD_BUTTON),
+            "the counter page did not open after its button was clicked"
         );
     }
 
@@ -745,78 +742,78 @@ mod tests {
     /// The shell's own background quad is what the eye actually sees; the
     /// window's clear colour is set by the frame callback, which does not exist
     /// in a headless test.
-    fn menggambar_latar(ui: &AppRuntime, warna: silka_paint::Color) -> bool {
+    fn paints_background(ui: &AppRuntime, color: silka_paint::Color) -> bool {
         ui.scene().commands().iter().any(|c| match c {
-            silka_paint::Command::Quad(q) => q.background == warna,
+            silka_paint::Command::Quad(q) => q.background == color,
             _ => false,
         })
     }
 
     #[test]
-    fn pemilih_preset_mengganti_token_seluruh_aplikasi() {
+    fn the_preset_picker_swaps_the_tokens_of_the_whole_app() {
         // Dark, because that is where the two presets' content planes differ:
         // in light both are plain white and the colour would prove nothing.
         let cupertino = content_background(&Theme::cupertino(Appearance::Dark));
         let tailwind = content_background(&Theme::tailwind(Appearance::Dark));
         assert_ne!(cupertino, tailwind);
 
-        let mut ui = ui(tema());
-        assert!(menggambar_latar(&ui, cupertino));
-        assert!(!menggambar_latar(&ui, tailwind));
+        let mut ui = ui(theme());
+        assert!(paints_background(&ui, cupertino));
+        assert!(!paints_background(&ui, tailwind));
 
-        let tab_tailwind = kotak(&ui, "Tailwind");
-        klik(&mut ui, tab_tailwind.center());
+        let tab_tailwind = bounds(&ui, "Tailwind");
+        click(&mut ui, tab_tailwind.center());
 
-        let tema: Signal<Theme> = ui.env().expect("Signal<Theme>");
-        assert_eq!(tema.get().preset, Preset::Tailwind);
+        let theme: Signal<Theme> = ui.env().expect("Signal<Theme>");
+        assert_eq!(theme.get().preset, Preset::Tailwind);
         assert!(
-            menggambar_latar(&ui, tailwind),
-            "latar belakang harus ikut preset, bukan menempel di nilai lama"
+            paints_background(&ui, tailwind),
+            "the background must follow the preset, not stick to the old value"
         );
     }
 
     #[test]
-    fn pemilih_tampilan_mengunci_gelap() {
+    fn the_appearance_picker_pins_dark() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
-        let tab_gelap = kotak(&ui, ModeTampilan::Gelap.judul());
-        klik(&mut ui, tab_gelap.center());
+        let dark_tab = bounds(&ui, AppearanceMode::Dark.title());
+        click(&mut ui, dark_tab.center());
 
-        let mode: Signal<ModeTampilan> = ui.env().expect("Signal<ModeTampilan>");
-        assert_eq!(mode.get(), ModeTampilan::Gelap);
-        let tema: Signal<Theme> = ui.env().expect("Signal<Theme>");
-        assert_eq!(tema.get().appearance, Appearance::Dark);
+        let mode: Signal<AppearanceMode> = ui.env().expect("Signal<AppearanceMode>");
+        assert_eq!(mode.get(), AppearanceMode::Dark);
+        let theme: Signal<Theme> = ui.env().expect("Signal<Theme>");
+        assert_eq!(theme.get().appearance, Appearance::Dark);
     }
 
     #[test]
-    fn mode_sistem_ikut_os_mode_terkunci_tidak() {
-        let terang = Theme::cupertino(Appearance::Light);
+    fn system_mode_follows_the_os_and_a_pinned_mode_does_not() {
+        let light = Theme::cupertino(Appearance::Light);
         // Following the OS: a dark-mode change on the OS lands.
         assert_eq!(
-            tema_berikut(terang, ModeTampilan::Sistem, Appearance::Dark).appearance,
+            following_theme(light, AppearanceMode::System, Appearance::Dark).appearance,
             Appearance::Dark
         );
         // Pinned: the same OS change is ignored.
         assert_eq!(
-            tema_berikut(terang, ModeTampilan::Terang, Appearance::Dark).appearance,
+            following_theme(light, AppearanceMode::Light, Appearance::Dark).appearance,
             Appearance::Light
         );
         // And the preset always survives — this is the bug that would make the
         // preset switcher useless: the OS resets it every frame.
         let tailwind = Theme::tailwind(Appearance::Dark);
         assert_eq!(
-            tema_berikut(tailwind, ModeTampilan::Sistem, Appearance::Light).preset,
+            following_theme(tailwind, AppearanceMode::System, Appearance::Light).preset,
             Preset::Tailwind
         );
     }
 
     #[test]
-    fn sakelar_gerak_mengubah_driver_animasi() {
-        let mut ui = ui(tema());
-        let toggle = kotak(&ui, NAMA_GERAK);
-        klik(&mut ui, toggle.center());
+    fn the_motion_toggle_changes_the_animation_driver() {
+        let mut ui = ui(theme());
+        let toggle = bounds(&ui, MOTION_NAME);
+        click(&mut ui, toggle.center());
 
-        let gerak: Signal<GerakDikurangi> = ui.env().expect("Signal<GerakDikurangi>");
-        assert!(gerak.get().0, "toggle tidak menulis signal gerak");
+        let motion: Signal<ReducedMotion> = ui.env().expect("Signal<ReducedMotion>");
+        assert!(motion.get().0, "the toggle did not write the motion signal");
     }
 
     /// The density picker changes the **theme the shell serves**, and the
@@ -825,52 +822,48 @@ mod tests {
     /// this.
     #[test]
     fn density_picker_changes_row_height() {
-        let mut ui = ui(tema());
-        let baris = Halaman::Primitif.judul();
-        let compact = tema().with_density(Density::Compact);
-        let comfortable = tema().with_density(Density::Comfortable);
+        let mut ui = ui(theme());
+        let row = Page::Primitives.title();
+        let compact = theme().with_density(Density::Compact);
+        let comfortable = theme().with_density(Density::Comfortable);
 
         // The gallery opens compact, whatever density the theme came with.
         assert_eq!(
-            kotak(&ui, baris).size.height,
+            bounds(&ui, row).size.height,
             compact.control_of(ControlToken::Md)
         );
 
         // Click each **segment's own center**: the segments are equal, so the
         // quarter points are correct by construction. The control is measured
         // again each time, because density moves the status bar it sits in.
-        for (position, density, tema) in [
+        for (position, density, theme) in [
             (0.25, Density::Comfortable, comfortable),
             (0.75, Density::Compact, compact),
         ] {
-            let picker = kotak(&ui, NAMA_KERAPATAN);
-            klik(
+            let picker = bounds(&ui, DENSITY_NAME);
+            click(
                 &mut ui,
                 Point::new(
                     picker.min_x() + picker.size.width * position,
                     picker.center().y,
                 ),
             );
-            let signal: Signal<Kerapatan> = ui.env().expect("Signal<Kerapatan>");
-            assert_eq!(signal.get(), Kerapatan(density));
+            let signal: Signal<DensityChoice> = ui.env().expect("Signal<Density>");
+            assert_eq!(signal.get(), DensityChoice(density));
             assert_eq!(
-                kotak(&ui, baris).size.height,
-                tema.control_of(ControlToken::Md),
+                bounds(&ui, row).size.height,
+                theme.control_of(ControlToken::Md),
                 "row height did not follow {density:?}"
             );
         }
     }
 
     #[test]
-    fn setiap_halaman_bisa_dibangun_dan_menghasilkan_gambar() {
-        for h in Halaman::SEMUA {
-            let mut ui = aplikasi(tema(), h, true).sized(VIEWPORT.width, VIEWPORT.height);
+    fn every_page_can_be_built_and_produces_an_image() {
+        for h in Page::ALL {
+            let mut ui = application(theme(), h, true).sized(VIEWPORT.width, VIEWPORT.height);
             ui.frame();
-            assert!(
-                !ui.scene().is_empty(),
-                "halaman '{}' tidak menggambar apa pun",
-                h.judul()
-            );
+            assert!(!ui.scene().is_empty(), "page '{}' draws nothing", h.title());
         }
     }
 
@@ -878,89 +871,93 @@ mod tests {
 
     #[test]
     fn full_height_sidebar_sits_beside_toolbar_content_and_status_bar() {
-        let t = tema();
+        let t = theme();
         let mut ui = ui(t);
 
-        let sisi = kotak(&ui, NAMA_SISI);
-        let preset = kotak(&ui, NAMA_PRESET);
-        let appearance = kotak(&ui, NAMA_TAMPILAN);
-        let kerapatan = kotak(&ui, NAMA_KERAPATAN);
-        let gerak = kotak(&ui, NAMA_GERAK);
+        let side = bounds(&ui, SIDE_NAME);
+        let preset = bounds(&ui, PRESET_NAME);
+        let appearance = bounds(&ui, APPEARANCE_LABEL);
+        let density = bounds(&ui, DENSITY_NAME);
+        let motion = bounds(&ui, MOTION_NAME);
 
         // The sidebar hugs the reading-start edge, keeps the width the
         // catalogue was laid out for, and runs the whole height of the window —
         // on macOS the traffic lights sit on it.
-        assert_eq!(sisi.min_x(), 0.0, "sidebar tidak menempel di tepi kiri");
         assert_eq!(
-            sisi.min_y(),
+            side.min_x(),
+            0.0,
+            "the sidebar does not touch the left edge"
+        );
+        assert_eq!(
+            side.min_y(),
             0.0,
             "the sidebar does not start at the top edge"
         );
         assert!(
-            (sisi.size.width - sidebar_width(&t)).abs() < 0.5,
-            "lebar sidebar {} bukan {}",
-            sisi.size.width,
+            (side.size.width - sidebar_width(&t)).abs() < 0.5,
+            "the sidebar width is {}, not {}",
+            side.size.width,
             sidebar_width(&t)
         );
         assert!(
-            sisi.max_y() >= VIEWPORT.height - 0.5,
-            "sidebar berhenti di {} padahal window setinggi {}",
-            sisi.max_y(),
+            side.max_y() >= VIEWPORT.height - 0.5,
+            "the sidebar stops at {} although the window is {} high",
+            side.max_y(),
             VIEWPORT.height
         );
 
         // Toolbar: beside the sidebar, inside its band, preset before view, and
         // pushed to the far side.
-        for (nama, k) in [("preset", preset), ("appearance", appearance)] {
+        for (name, k) in [("preset", preset), ("appearance", appearance)] {
             assert!(
                 k.min_x() > VIEWPORT.width * 0.5,
-                "{nama} slid to the left: {k:?}"
+                "{name} slid to the left: {k:?}"
             );
             assert!(
                 k.min_y() >= 0.0 && k.max_y() <= TITLE_BAR_HEIGHT,
-                "{nama} left the toolbar: {k:?}"
+                "{name} left the toolbar: {k:?}"
             );
         }
         assert!(appearance.min_x() >= preset.max_x());
         assert!(appearance.max_x() <= VIEWPORT.width);
 
         // Status bar: along the bottom edge, density before motion.
-        for (nama, k) in [("kerapatan", kerapatan), ("gerak", gerak)] {
+        for (name, k) in [("density", density), ("motion", motion)] {
             assert!(
-                k.min_x() > sisi.max_x() && k.max_x() <= VIEWPORT.width,
-                "{nama} left the content column: {k:?}"
+                k.min_x() > side.max_x() && k.max_x() <= VIEWPORT.width,
+                "{name} left the content column: {k:?}"
             );
             assert!(
                 k.min_y() > VIEWPORT.height - TITLE_BAR_HEIGHT && k.max_y() <= VIEWPORT.height,
-                "{nama} is not in the status bar: {k:?}"
+                "{name} is not in the status bar: {k:?}"
             );
         }
-        assert!(gerak.min_x() >= kerapatan.max_x());
+        assert!(motion.min_x() >= density.max_x());
 
         // Every navigation button lives inside the sidebar — the arrangement
         // no unit test would notice if the row above collapsed.
-        for h in Halaman::SEMUA {
-            let b = kotak(&ui, h.judul());
+        for h in Page::ALL {
+            let b = bounds(&ui, h.title());
             assert!(
-                b.min_x() >= sisi.min_x() - 0.5 && b.max_x() <= sisi.max_x() + 0.5,
-                "tombol '{}' keluar dari sidebar: {b:?} vs {sisi:?}",
-                h.judul()
+                b.min_x() >= side.min_x() - 0.5 && b.max_x() <= side.max_x() + 0.5,
+                "button '{}' leaves the sidebar: {b:?} vs {side:?}",
+                h.title()
             );
         }
 
         // And the page opens **beside** the sidebar, never underneath it.
-        let nav_counter = kotak(&ui, Halaman::Counter.judul()).center();
-        klik(&mut ui, nav_counter);
-        let tambah = kotak(&ui, crate::counter::TOMBOL_TAMBAH);
+        let nav_counter = bounds(&ui, Page::Counter.title()).center();
+        click(&mut ui, nav_counter);
+        let add = bounds(&ui, crate::counter::ADD_BUTTON);
         assert!(
-            tambah.min_x() >= sisi.max_x() - 0.5,
-            "isi halaman menimpa sidebar: {} < {}",
-            tambah.min_x(),
-            sisi.max_x()
+            add.min_x() >= side.max_x() - 0.5,
+            "the page content covers the sidebar: {} < {}",
+            add.min_x(),
+            side.max_x()
         );
         assert!(
-            tambah.min_y() >= TITLE_BAR_HEIGHT && tambah.max_y() <= kerapatan.min_y(),
-            "page content overlaps the toolbar or status bar: {tambah:?}"
+            add.min_y() >= TITLE_BAR_HEIGHT && add.max_y() <= density.min_y(),
+            "page content overlaps the toolbar or status bar: {add:?}"
         );
     }
 
@@ -968,24 +965,24 @@ mod tests {
 
     /// Count the pixels that are **not** the background colour in a region,
     /// and hash it: enough to answer "did this part of the screen change?".
-    fn cuplik(
+    fn snippet(
         img: &silka_renderer::Rgba8Image,
-        wilayah: Rect,
-        latar: silka_paint::Color,
-        skala: f64,
+        territory: Rect,
+        background: silka_paint::Color,
+        scale: f64,
     ) -> (u32, u64) {
-        let f = |v: f32| (v as f64 * skala).round().max(0.0) as u32;
+        let f = |v: f32| (v as f64 * scale).round().max(0.0) as u32;
         let mut n = 0u32;
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        for y in f(wilayah.min_y())..f(wilayah.max_y()).min(img.height()) {
-            for x in f(wilayah.min_x())..f(wilayah.max_x()).min(img.width()) {
+        for y in f(territory.min_y())..f(territory.max_y()).min(img.height()) {
+            for x in f(territory.min_x())..f(territory.max_x()).min(img.width()) {
                 let p = img.pixel(x, y);
                 for c in p {
                     hash ^= c as u64;
                     hash = hash.wrapping_mul(0x100_0000_01b3);
                 }
-                let jauh = |c: u8, token: f32| (c as f32 - token * 255.0).abs() > 24.0;
-                if jauh(p[0], latar.r) || jauh(p[1], latar.g) || jauh(p[2], latar.b) {
+                let far = |c: u8, token: f32| (c as f32 - token * 255.0).abs() > 24.0;
+                if far(p[0], background.r) || far(p[1], background.g) || far(p[2], background.b) {
                     n += 1;
                 }
             }
@@ -997,57 +994,57 @@ mod tests {
     /// rendered through the same GPU path the window uses, and switching preset
     /// or appearance has to change the **pixels** — not merely a signal.
     #[test]
-    fn ganti_preset_dan_gelap_mengubah_piksel_di_layar() {
+    fn changing_preset_and_dark_mode_changes_the_pixels_on_screen() {
         let Ok(gpu) = silka_renderer::Gpu::headless() else {
-            eprintln!("dilewati: tidak ada GPU untuk render headless");
+            eprintln!("skipped: no GPU for headless rendering");
             return;
         };
 
-        const SKALA: f64 = 2.0;
-        let terang = Theme::cupertino(Appearance::Light);
-        let mut ui = ui(terang);
+        const SCALE: f64 = 2.0;
+        let light = Theme::cupertino(Appearance::Light);
+        let mut ui = ui(light);
         // The scale factor the window would report; without it the glyphs are
         // rasterised for the wrong resolution.
         if let Some(s) = ui.env::<Signal<ScaleFactor>>() {
-            s.set(ScaleFactor(SKALA as f32));
+            s.set(ScaleFactor(SCALE as f32));
         }
         ui.frame();
 
         let mut target = silka_renderer::OffscreenTarget::new(
             &gpu,
-            silka_renderer::SurfaceGeometry::from_logical(VIEWPORT, SKALA),
+            silka_renderer::SurfaceGeometry::from_logical(VIEWPORT, SCALE),
         )
         .expect("target headless");
-        let gambar = |ui: &AppRuntime, target: &mut silka_renderer::OffscreenTarget| {
+        let draw = |ui: &AppRuntime, target: &mut silka_renderer::OffscreenTarget| {
             active_fonts()
-                .with(|mesin| target.render_with_glyphs(&gpu, ui.scene(), mesin))
-                .expect("render kerangka galeri")
+                .with(|engine| target.render_with_glyphs(&gpu, ui.scene(), engine))
+                .expect("render the gallery shell")
         };
 
-        let sisi = kotak(&ui, NAMA_SISI);
-        let sebelum = gambar(&ui, &mut target);
-        let (n0, h0) = cuplik(&sebelum, sisi, terang.color.surface, SKALA);
+        let side = bounds(&ui, SIDE_NAME);
+        let before = draw(&ui, &mut target);
+        let (n0, h0) = snippet(&before, side, light.color.surface, SCALE);
         assert!(
             n0 > 500,
-            "sidebar nyaris kosong di layar: hanya {n0} piksel bukan-latar"
+            "the sidebar is nearly empty on screen: only {n0} non-background pixels"
         );
 
         // Negative control: a band above the window has nothing in it, so the
         // sampling threshold cannot be passing by accident.
-        let kosong = Rect::new(0.0, -20.0, VIEWPORT.width, 10.0);
-        assert_eq!(cuplik(&sebelum, kosong, terang.color.surface, SKALA).0, 0);
+        let empty = Rect::new(0.0, -20.0, VIEWPORT.width, 10.0);
+        assert_eq!(snippet(&before, empty, light.color.surface, SCALE).0, 0);
 
-        let tab_tailwind = kotak(&ui, "Tailwind").center();
-        klik(&mut ui, tab_tailwind);
-        let tailwind = gambar(&ui, &mut target);
-        let (_, h1) = cuplik(&tailwind, sisi, terang.color.surface, SKALA);
-        assert_ne!(h0, h1, "ganti preset tidak mengubah satu piksel pun");
+        let tab_tailwind = bounds(&ui, "Tailwind").center();
+        click(&mut ui, tab_tailwind);
+        let tailwind = draw(&ui, &mut target);
+        let (_, h1) = snippet(&tailwind, side, light.color.surface, SCALE);
+        assert_ne!(h0, h1, "changing the preset did not change a single pixel");
 
-        let tab_gelap = kotak(&ui, ModeTampilan::Gelap.judul()).center();
-        klik(&mut ui, tab_gelap);
-        let gelap = gambar(&ui, &mut target);
-        let (_, h2) = cuplik(&gelap, sisi, terang.color.surface, SKALA);
-        assert_ne!(h1, h2, "mode gelap tidak mengubah satu piksel pun");
+        let dark_tab = bounds(&ui, AppearanceMode::Dark.title()).center();
+        click(&mut ui, dark_tab);
+        let dark = draw(&ui, &mut target);
+        let (_, h2) = snippet(&dark, side, light.color.surface, SCALE);
+        assert_ne!(h1, h2, "dark mode did not change a single pixel");
     }
 
     /// Run the springs until nothing moves, then take one more frame.
@@ -1056,7 +1053,7 @@ mod tests {
         let mut now = std::time::Instant::now();
         for _ in 0..240 {
             now += Duration::from_millis(8);
-            let _ = ui.animate_at(now, maju);
+            let _ = ui.animate_at(now, forward);
             ui.frame();
         }
     }
@@ -1066,24 +1063,24 @@ mod tests {
     #[test]
     fn sidebar_folds_and_unfolds() {
         const INSET: f32 = 80.0;
-        let mut ui = aplikasi(tema(), Halaman::AWAL, false)
+        let mut ui = application(theme(), Page::INITIAL, false)
             .with_env(|_| WindowButtonsInset(INSET))
             .sized(VIEWPORT.width, VIEWPORT.height);
         ui.frame();
-        let toggle = kotak(&ui, FOLD_LABEL);
-        assert!(toggle.min_x() >= sidebar_width(&tema()));
+        let toggle = bounds(&ui, FOLD_LABEL);
+        assert!(toggle.min_x() >= sidebar_width(&theme()));
 
-        klik(&mut ui, toggle.center());
+        click(&mut ui, toggle.center());
         settle(&mut ui);
-        let folded = kotak(&ui, FOLD_LABEL);
+        let folded = bounds(&ui, FOLD_LABEL);
         assert!(
             (folded.min_x() - INSET).abs() < 0.5,
             "the fold button covers the traffic lights or did not move: {folded:?}"
         );
 
-        klik(&mut ui, folded.center());
+        click(&mut ui, folded.center());
         settle(&mut ui);
-        assert_eq!(kotak(&ui, FOLD_LABEL), toggle);
+        assert_eq!(bounds(&ui, FOLD_LABEL), toggle);
     }
 
     /// The toolbar names the page, so the page does not say it twice; on its
@@ -1092,13 +1089,13 @@ mod tests {
     fn page_title_is_shown_once() {
         let count = |solo| {
             let mut ui =
-                aplikasi(tema(), Halaman::Tombol, solo).sized(VIEWPORT.width, VIEWPORT.height);
+                application(theme(), Page::Button, solo).sized(VIEWPORT.width, VIEWPORT.height);
             ui.frame();
             ui.access_tree()
                 .entries()
                 .iter()
                 .filter(|e| e.node.role != AccessRole::ListItem)
-                .filter(|e| e.node.label.as_deref() == Some(Halaman::Tombol.judul()))
+                .filter(|e| e.node.label.as_deref() == Some(Page::Button.title()))
                 .count()
         };
         // Toolbar title, plus the scroll container that carries the same name.
@@ -1107,13 +1104,13 @@ mod tests {
     }
 
     #[test]
-    fn solo_tidak_membawa_kerangka() {
+    fn solo_does_not_bring_the_shell() {
         let mut ui =
-            aplikasi(tema(), Halaman::Counter, true).sized(VIEWPORT.width, VIEWPORT.height);
+            application(theme(), Page::Counter, true).sized(VIEWPORT.width, VIEWPORT.height);
         ui.frame();
         assert!(
-            !ada_label(&ui, NAMA_SISI),
-            "mode solo seharusnya tanpa sidebar"
+            !has_label(&ui, SIDE_NAME),
+            "solo mode should have no sidebar"
         );
     }
 
@@ -1128,10 +1125,11 @@ mod tests {
                 walk(tree, *child, nodes, runs);
             }
         }
-        for page in Halaman::SEMUA {
+        for page in Page::ALL {
             // A runtime owns its thread's signals, so each page gets a thread.
             let (nodes, runs) = std::thread::spawn(move || {
-                let mut ui = aplikasi(tema(), page, false).sized(VIEWPORT.width, VIEWPORT.height);
+                let mut ui =
+                    application(theme(), page, false).sized(VIEWPORT.width, VIEWPORT.height);
                 ui.frame();
                 let (mut nodes, mut runs) = (0, 0);
                 walk(ui.tree(), ui.tree().root(), &mut nodes, &mut runs);

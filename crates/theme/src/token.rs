@@ -29,8 +29,8 @@
 //! use silka_paint::Color;
 //! use silka_theme::{ColorToken, Theme, Token};
 //!
-//! fn bg(theme: &Theme, warna: impl Token<Value = Color>) -> Color {
-//!     theme.resolve(warna)
+//! fn bg(theme: &Theme, color: impl Token<Value = Color>) -> Color {
+//!     theme.resolve(color)
 //! }
 //!
 //! let t = Theme::default();
@@ -175,7 +175,7 @@ mod tests {
     use silka_paint::CornerStyle;
 
     #[test]
-    fn token_resolve_ke_nilai_token_theme() {
+    fn token_resolves_to_the_theme_token_value() {
         let t = Theme::tailwind(Appearance::Dark);
         assert_eq!(t.resolve(ColorToken::Accent), t.color.accent);
         assert_eq!(t.resolve(SpaceToken::S4), 16.0);
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn token_yang_sama_menghasilkan_nilai_berbeda_per_theme() {
+    fn the_same_token_yields_different_values_per_theme() {
         // This is the heart of §2.7: the widget writes the token once, and the
         // preset does the talking.
         let a = Theme::cupertino(Appearance::Light);
@@ -200,10 +200,10 @@ mod tests {
     }
 
     #[test]
-    fn nilai_literal_lewat_tanpa_diubah() {
+    fn literal_value_passes_through_unchanged() {
         let t = Theme::default();
-        let warna = Color::hex(0x123456);
-        assert_eq!(t.resolve(warna), warna);
+        let color = Color::hex(0x123456);
+        assert_eq!(t.resolve(color), color);
         assert_eq!(t.resolve(7.5_f32), 7.5);
         let c = Corners::uniform(3.0, CornerStyle::Arc);
         assert_eq!(t.resolve(c), c);
@@ -213,33 +213,30 @@ mod tests {
     }
 
     #[test]
-    fn utility_generik_menerima_token_maupun_nilai() {
-        fn latar(theme: &Theme, warna: impl Token<Value = Color>) -> Color {
-            theme.resolve(warna)
+    fn generic_utility_accepts_tokens_and_values() {
+        fn background(theme: &Theme, color: impl Token<Value = Color>) -> Color {
+            theme.resolve(color)
         }
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Dark);
-            assert_eq!(latar(&t, ColorToken::Surface), t.color.surface);
-            assert_eq!(latar(&t, Color::BLACK), Color::BLACK);
+            assert_eq!(background(&t, ColorToken::Surface), t.color.surface);
+            assert_eq!(background(&t, Color::BLACK), Color::BLACK);
         }
     }
 
     #[test]
-    fn resolusi_mengikuti_appearance_aktif() {
-        let terang = Theme::cupertino(Appearance::Light);
-        let gelap = terang.with_appearance(Appearance::Dark);
+    fn resolution_follows_the_active_appearance() {
+        let light = Theme::cupertino(Appearance::Light);
+        let dark = light.with_appearance(Appearance::Dark);
         assert_ne!(
-            terang.resolve(ColorToken::Background),
-            gelap.resolve(ColorToken::Background)
+            light.resolve(ColorToken::Background),
+            dark.resolve(ColorToken::Background)
         );
         // Geometry does not move with dark mode — only color does.
         assert_eq!(
-            terang.resolve(RadiusToken::Lg),
-            gelap.resolve(RadiusToken::Lg)
+            light.resolve(RadiusToken::Lg),
+            dark.resolve(RadiusToken::Lg)
         );
-        assert_eq!(
-            terang.resolve(SpaceToken::S6),
-            gelap.resolve(SpaceToken::S6)
-        );
+        assert_eq!(light.resolve(SpaceToken::S6), dark.resolve(SpaceToken::S6));
     }
 }

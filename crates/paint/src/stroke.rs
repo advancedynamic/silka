@@ -359,7 +359,7 @@ mod tests {
     }
 
     #[test]
-    fn lebar_dan_setengah_lebar() {
+    fn width_and_half_width() {
         let s = Stroke::new(Color::WHITE, 3.0);
         assert_eq!(s.width, 3.0);
         assert_eq!(s.half_width(), 1.5);
@@ -368,27 +368,27 @@ mod tests {
     }
 
     #[test]
-    fn jumlah_ruas_terbuka_dan_tertutup() {
+    fn segment_count_open_and_closed() {
         assert_eq!(zigzag().segment_count(), 2);
         assert_eq!(zigzag().closed(true).segment_count(), 3);
         assert_eq!(Stroke::new(Color::WHITE, 1.0).segment_count(), 0);
-        let mut satu = Stroke::new(Color::WHITE, 1.0);
-        satu.push(Point::ZERO);
-        assert_eq!(satu.segment_count(), 0, "satu titik bukan garis");
-        assert_eq!(satu.closed(true).segment_count(), 0);
+        let mut one = Stroke::new(Color::WHITE, 1.0);
+        one.push(Point::ZERO);
+        assert_eq!(one.segment_count(), 0, "a single point is not a line");
+        assert_eq!(one.closed(true).segment_count(), 0);
     }
 
     #[test]
-    fn ruas_tertutup_kembali_ke_titik_awal() {
+    fn a_closed_segment_returns_to_the_starting_point() {
         let s = zigzag().closed(true);
-        let ruas: Vec<(Point, Point)> = s.segments().collect();
-        assert_eq!(ruas.len(), 3);
-        assert_eq!(ruas[2].0, Point::new(20.0, 0.0));
-        assert_eq!(ruas[2].1, Point::new(0.0, 0.0));
+        let segments: Vec<(Point, Point)> = s.segments().collect();
+        assert_eq!(segments.len(), 3);
+        assert_eq!(segments[2].0, Point::new(20.0, 0.0));
+        assert_eq!(segments[2].1, Point::new(0.0, 0.0));
     }
 
     #[test]
-    fn rect_menghasilkan_empat_ruas_tertutup() {
+    fn rect_produces_four_closed_segments() {
         let s = Stroke::rect(Rect::new(0.0, 0.0, 10.0, 4.0), Color::WHITE, 1.0);
         assert!(s.closed);
         assert_eq!(s.segment_count(), 4);
@@ -396,19 +396,19 @@ mod tests {
     }
 
     #[test]
-    fn tidak_terlihat_kalau_tanpa_lebar_warna_atau_titik() {
+    fn invisible_without_width_color_or_points() {
         assert!(!Stroke::new(Color::WHITE, 0.0).is_visible());
-        assert!(zigzag().is_visible(), "zigzag harus terlihat");
-        let mut transparan = zigzag();
-        transparan.color = Color::TRANSPARENT;
-        assert!(!transparan.is_visible());
-        let mut tanpa_lebar = zigzag();
-        tanpa_lebar.width = 0.0;
-        assert!(!tanpa_lebar.is_visible());
+        assert!(zigzag().is_visible(), "the zigzag must be visible");
+        let mut transparent = zigzag();
+        transparent.color = Color::TRANSPARENT;
+        assert!(!transparent.is_visible());
+        let mut without_width = zigzag();
+        without_width.width = 0.0;
+        assert!(!without_width.is_visible());
     }
 
     #[test]
-    fn bounds_menyertakan_setengah_lebar() {
+    fn bounds_include_half_the_width() {
         let s = Stroke::line(
             Point::new(0.0, 5.0),
             Point::new(100.0, 5.0),
@@ -416,7 +416,7 @@ mod tests {
             4.0,
         )
         .join(LineJoin::Round);
-        let b = s.bounds().expect("ada titik");
+        let b = s.bounds().expect("there are points");
         assert_eq!(b.min_x(), -2.0);
         assert_eq!(b.min_y(), 3.0);
         assert_eq!(b.max_x(), 102.0);
@@ -424,16 +424,16 @@ mod tests {
     }
 
     #[test]
-    fn bounds_miter_menyisakan_ruang_untuk_taji() {
+    fn miter_bounds_leave_room_for_the_spike() {
         // A mitre spike reaches further than half a width, and the limit is
         // exactly what bounds it — otherwise a dirty region would cut the spike.
-        let bulat = zigzag().join(LineJoin::Round).bounds().unwrap();
-        let taji = zigzag().join(LineJoin::Miter).bounds().unwrap();
-        assert!(taji.size.width > bulat.size.width);
+        let round = zigzag().join(LineJoin::Round).bounds().unwrap();
+        let spike = zigzag().join(LineJoin::Miter).bounds().unwrap();
+        assert!(spike.size.width > round.size.width);
     }
 
     #[test]
-    fn bounds_cap_square_lebih_panjang() {
+    fn square_cap_bounds_are_longer() {
         let butt = Stroke::line(Point::ZERO, Point::new(10.0, 0.0), Color::WHITE, 4.0)
             .cap(LineCap::Butt)
             .bounds()
@@ -446,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn titik_nan_tidak_meracuni_bounds() {
+    fn a_nan_point_does_not_poison_the_bounds() {
         // One bad datum must lose its own segment, not the whole series.
         let mut s = Stroke::new(Color::WHITE, 2.0);
         s.extend([
@@ -454,12 +454,12 @@ mod tests {
             Point::new(f32::NAN, 3.0),
             Point::new(10.0, 0.0),
         ]);
-        let b = s.bounds().expect("masih ada titik waras");
+        let b = s.bounds().expect("there are still sane points");
         assert!(b.min_x().is_finite() && b.size.width.is_finite());
     }
 
     #[test]
-    fn translated_menggeser_titik_dan_clip() {
+    fn translated_moves_the_points_and_the_clip() {
         let s = zigzag().clip(Rect::new(0.0, 0.0, 10.0, 10.0));
         let t = s.translated(Point::new(100.0, 50.0));
         assert_eq!(t.points[0], Point::new(100.0, 50.0));
@@ -469,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn cap_square_memperpanjang_jalur_setengah_lebar() {
+    fn square_cap_extends_the_path_by_half_the_width() {
         assert_eq!(LineCap::Square.extension(6.0), 3.0);
         assert_eq!(LineCap::Butt.extension(6.0), 0.0);
         assert_eq!(LineCap::Round.extension(6.0), 0.0);
@@ -478,14 +478,14 @@ mod tests {
     }
 
     #[test]
-    fn hanya_join_bulat_butuh_titik_simpul() {
+    fn only_round_joins_need_vertex_dots() {
         assert!(LineJoin::Round.needs_vertex_dot());
         assert!(!LineJoin::Miter.needs_vertex_dot());
         assert!(!LineJoin::Bevel.needs_vertex_dot());
     }
 
     #[test]
-    fn miter_limit_tidak_pernah_di_bawah_satu() {
+    fn miter_limit_is_never_below_one() {
         assert_eq!(
             Stroke::new(Color::WHITE, 1.0).miter_limit(0.1).miter_limit,
             1.0

@@ -7,13 +7,13 @@
 //!
 //! The three that matter are the three the task set:
 //!
-//! - [`sepuluh_ribu_entri_hanya_membangun_selusin_baris`] — ten thousand real
+//! - [`ten_thousand_entries_build_only_a_dozen_rows`] — ten thousand real
 //!   files in one real folder, and a render tree whose size does not know that.
-//! - [`membuka_simpul_besar_tidak_memblokir_ui`] — the expand handler returns
+//! - [`opening_a_large_node_does_not_block_the_ui`] — the expand handler returns
 //!   in microseconds against a directory that takes milliseconds to scan, and
 //!   the window shows a placeholder in the meantime.
-//! - `ops::tests::menghapus_tidak_pernah_permanen` and
-//!   [`menghapus_lewat_menu_konteks_memakai_trash`] — delete is a trash, from
+//! - `ops::tests::deleting_is_never_permanent` and
+//!   [`deleting_through_the_context_menu_uses_the_trash`] — delete is a trash, from
 //!   the source code up to the context menu.
 
 use std::path::{Path, PathBuf};
@@ -167,7 +167,7 @@ const HUGE: usize = 10_000;
 const SMALL: usize = 100;
 
 #[test]
-fn sepuluh_ribu_entri_hanya_membangun_selusin_baris() {
+fn ten_thousand_entries_build_only_a_dozen_rows() {
     // The claim: a folder with ten thousand entries costs the same as a folder
     // with a hundred, because only the rows on screen are ever built. The way
     // it fails is not subtle — a list that builds every row turns a hundred
@@ -221,7 +221,7 @@ fn sepuluh_ribu_entri_hanya_membangun_selusin_baris() {
 }
 
 #[test]
-fn baris_yang_terlihat_tetap_benar_setelah_menggulung() {
+fn the_visible_rows_are_still_right_after_scrolling() {
     // Virtualization is only useful if the rows it does build are the right
     // ones. After scrolling to the end, the last entry has to be reachable —
     // and its name is the one natural sort puts last, not the one byte order
@@ -245,7 +245,7 @@ fn baris_yang_terlihat_tetap_benar_setelah_menggulung() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn membuka_simpul_besar_tidak_memblokir_ui() {
+fn opening_a_large_node_does_not_block_the_ui() {
     let scratch = Scratch::new("expand");
     let big = scratch.path().join("big");
     std::fs::create_dir_all(&big).expect("subdirectory");
@@ -294,7 +294,7 @@ fn membuka_simpul_besar_tidak_memblokir_ui() {
 }
 
 #[test]
-fn simpul_yang_belum_dimuat_menampilkan_penampung() {
+fn a_node_that_is_not_loaded_yet_shows_a_placeholder() {
     // The placeholder is what makes "does not block" visible to a user: the
     // node opens immediately and says what it is doing.
     let scratch = Scratch::new("placeholder");
@@ -322,7 +322,7 @@ fn simpul_yang_belum_dimuat_menampilkan_penampung() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn menghapus_lewat_menu_konteks_memakai_trash() {
+fn deleting_through_the_context_menu_uses_the_trash() {
     // The end-to-end half of the claim: a row selected in the window, the
     // context menu's own item id, and a file that afterwards is not where it
     // was — reached through the application's real code path rather than by
@@ -349,7 +349,7 @@ fn menghapus_lewat_menu_konteks_memakai_trash() {
 }
 
 #[test]
-fn menu_konteks_tanpa_baris_terpilih_tidak_melakukan_apa_apa() {
+fn the_context_menu_without_a_selected_row_does_nothing() {
     let scratch = Scratch::new("nomenu");
     std::fs::write(scratch.path().join("safe.txt"), b"stay").expect("write");
     let mut screen = Screen::at(scratch.path());
@@ -369,7 +369,7 @@ fn menu_konteks_tanpa_baris_terpilih_tidak_melakukan_apa_apa() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn geometri_daftar_dibaca_dari_render_tree() {
+fn the_list_geometry_is_read_from_the_render_tree() {
     // The hit test the drag depends on. Measured out of the laid-out tree
     // rather than assumed from a stack of constants — which is what keeps it
     // right when the rename bar appears and pushes the listing down.
@@ -411,7 +411,7 @@ fn geometri_daftar_dibaca_dari_render_tree() {
 }
 
 #[test]
-fn menggenggam_baris_menghasilkan_seretan_yang_sah() {
+fn grabbing_a_row_produces_a_valid_drag() {
     // The whole gesture, minus AppKit: press on a row, move past the threshold,
     // and what comes out is a drag description the platform layer accepts.
     let scratch = Scratch::new("drag");
@@ -477,7 +477,7 @@ fn menggenggam_baris_menghasilkan_seretan_yang_sah() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn menjatuhkan_berkas_dari_luar_menyalinnya_ke_sini() {
+fn dropping_files_from_outside_copies_them_here() {
     let source = Scratch::new("drop-source");
     std::fs::write(source.path().join("photo.png"), b"not really a png").expect("write");
 
@@ -509,7 +509,7 @@ fn menjatuhkan_berkas_dari_luar_menyalinnya_ke_sini() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn remah_jalur_membawa_ke_folder_yang_disebutnya() {
+fn a_breadcrumb_leads_to_the_folder_it_names() {
     let scratch = Scratch::new("crumbs");
     let deep = scratch.path().join("a/b");
     std::fs::create_dir_all(&deep).expect("directories");
@@ -534,7 +534,7 @@ fn remah_jalur_membawa_ke_folder_yang_disebutnya() {
 }
 
 #[test]
-fn membuka_folder_membuka_pohon_sampai_ke_sana() {
+fn opening_a_folder_expands_the_tree_down_to_it() {
     let scratch = Scratch::new("reveal");
     let deep = scratch.path().join("a/b");
     std::fs::create_dir_all(&deep).expect("directories");
@@ -556,7 +556,7 @@ fn membuka_folder_membuka_pohon_sampai_ke_sana() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn pohon_dan_daftar_muncul_di_pohon_aksesibilitas() {
+fn the_tree_and_the_list_appear_in_the_accessibility_tree() {
     // `KOMPONEN.md`'s definition of done: a screen reader can find both panes
     // by name. Free here, because both widgets emit their own nodes — but free
     // only as long as the application actually gives them names.
@@ -583,9 +583,9 @@ fn pohon_dan_daftar_muncul_di_pohon_aksesibilitas() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn pratinjau_gambar_sungguhan_benar_benar_tergambar() {
+fn a_real_image_preview_is_really_drawn() {
     // Green tests are not proof that anything reached the screen — the lesson
-    // recorded in `catatan/STATUS.md` after three integration holes passed a
+    // recorded in `notes/STATUS.md` after three integration holes passed a
     // full suite. So this one goes one level below the widgets and reads the
     // **paint commands** the frame produced: a real PNG, decoded on a task
     // thread, has to end up as an `Image` command carrying that bitmap's own

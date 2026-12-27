@@ -203,8 +203,8 @@ pub fn monitor_for(placement: &WindowPlacement, monitors: &[MonitorArea]) -> Opt
             let (w, h) = overlap(rect, m.rect());
             (w.saturating_mul(h), *m)
         })
-        .filter(|(luas, _)| *luas > 0)
-        .max_by_key(|(luas, _)| *luas)
+        .filter(|(area, _)| *area > 0)
+        .max_by_key(|(area, _)| *area)
         .map(|(_, m)| m)
 }
 
@@ -293,17 +293,17 @@ pub fn restore_placement(saved: WindowPlacement, monitors: &[MonitorArea]) -> Wi
 
     // Shrink to the monitor the window is on, or to the largest one when the
     // position is already lost.
-    let layar = monitor_for(&out, monitors).or_else(|| {
+    let screen = monitor_for(&out, monitors).or_else(|| {
         monitors
             .iter()
             .copied()
             .max_by_key(|m| m.width as u64 * m.height as u64)
     });
-    if let Some(layar) = layar {
-        let muat = layar.logical_size();
+    if let Some(screen) = screen {
+        let load = screen.logical_size();
         out.size = Size::new(
-            out.size.width.min(muat.width).max(MIN_RESTORED.width),
-            out.size.height.min(muat.height).max(MIN_RESTORED.height),
+            out.size.width.min(load.width).max(MIN_RESTORED.width),
+            out.size.height.min(load.height).max(MIN_RESTORED.height),
         );
     }
 
@@ -322,13 +322,13 @@ mod tests {
         MonitorArea::new(0, 0, 2560, 1600, 2.0)
     }
 
-    fn eksternal() -> MonitorArea {
+    fn external() -> MonitorArea {
         // A 1× monitor to the right of the laptop.
         MonitorArea::new(2560, 0, 1920, 1080, 1.0)
     }
 
     #[test]
-    fn posisi_yang_masih_terlihat_dipertahankan() {
+    fn a_position_that_is_still_visible_is_kept() {
         let saved = WindowPlacement::sized(Size::new(800.0, 600.0))
             .at(200, 100)
             .scaled(2.0);
@@ -338,28 +338,28 @@ mod tests {
     }
 
     #[test]
-    fn monitor_yang_dicabut_membuat_posisi_dilupakan() {
+    fn an_unplugged_monitor_makes_the_position_forgotten() {
         // Saved on the external monitor; the user has since undocked.
         let saved = WindowPlacement::sized(Size::new(900.0, 600.0))
             .at(3000, 200)
             .scaled(1.0);
         let out = restore_placement(saved, &[laptop()]);
-        assert_eq!(out.position, None, "window akan hilang di luar layar");
+        assert_eq!(out.position, None, "the window would be lost off screen");
         // The size survives — only the position was unreachable.
         assert_eq!(out.size, Size::new(900.0, 600.0));
     }
 
     #[test]
-    fn monitor_yang_masih_ada_membuat_posisi_dipertahankan() {
+    fn a_monitor_still_present_keeps_the_position() {
         let saved = WindowPlacement::sized(Size::new(900.0, 600.0))
             .at(3000, 200)
             .scaled(1.0);
-        let out = restore_placement(saved, &[laptop(), eksternal()]);
+        let out = restore_placement(saved, &[laptop(), external()]);
         assert_eq!(out.position, Some((3000, 200)));
     }
 
     #[test]
-    fn judul_di_atas_tepi_layar_tidak_bisa_diraih() {
+    fn a_title_above_the_screen_edge_cannot_be_grabbed() {
         // A window whose title bar is above the screen top cannot be dragged
         // back down on macOS — restoring it is a trap.
         let saved = WindowPlacement::sized(Size::new(600.0, 400.0))
@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn sisa_seiris_di_tepi_kanan_masih_dianggap_bisa_diraih() {
+    fn a_sliver_at_the_right_edge_still_counts_as_grabbable() {
         // 300 physical px still on screen at 2× = 150 points wide: more than
         // the grab strip, so the user can pull it back.
         let saved = WindowPlacement::sized(Size::new(800.0, 600.0))
@@ -379,26 +379,26 @@ mod tests {
         assert!(is_reachable(&saved, &[laptop()]));
 
         // 100 physical px = 50 points: not enough to grab.
-        let nyaris = WindowPlacement::sized(Size::new(800.0, 600.0))
+        let nearly = WindowPlacement::sized(Size::new(800.0, 600.0))
             .at(2560 - 100, 100)
             .scaled(2.0);
-        assert!(!is_reachable(&nyaris, &[laptop()]));
+        assert!(!is_reachable(&nearly, &[laptop()]));
     }
 
     #[test]
-    fn window_lebih_besar_dari_layar_dikecilkan() {
+    fn a_window_larger_than_the_screen_is_shrunk() {
         // Saved on an ultrawide, restored on the laptop.
         let saved = WindowPlacement::sized(Size::new(3000.0, 1400.0))
             .at(10, 10)
             .scaled(1.0);
         let out = restore_placement(saved, &[laptop()]);
-        let muat = laptop().logical_size();
-        assert!(out.size.width <= muat.width, "{:?}", out.size);
-        assert!(out.size.height <= muat.height, "{:?}", out.size);
+        let load = laptop().logical_size();
+        assert!(out.size.width <= load.width, "{:?}", out.size);
+        assert!(out.size.height <= load.height, "{:?}", out.size);
     }
 
     #[test]
-    fn window_terlalu_kecil_dinaikkan_ke_ukuran_minimum() {
+    fn a_window_too_small_is_raised_to_the_minimum_size() {
         let saved = WindowPlacement::sized(Size::new(4.0, 2.0))
             .at(50, 50)
             .scaled(2.0);
@@ -407,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_daftar_monitor_nilai_tersimpan_dipercaya() {
+    fn without_a_monitor_list_the_stored_value_is_trusted() {
         // Headless CI, or a compositor that refuses to enumerate: the user's
         // own last position is a better guess than ours.
         let saved = WindowPlacement::sized(Size::new(800.0, 600.0))
@@ -419,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_posisi_tersimpan_os_yang_menempatkan() {
+    fn without_a_stored_position_the_os_places_it() {
         let saved = WindowPlacement::sized(Size::new(800.0, 600.0));
         let out = restore_placement(saved, &[laptop()]);
         assert_eq!(out.position, None);
@@ -433,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn maximized_dibawa_apa_adanya() {
+    fn maximized_is_carried_as_is() {
         let saved = WindowPlacement::sized(Size::new(800.0, 600.0))
             .at(0, 0)
             .scaled(2.0)
@@ -443,24 +443,24 @@ mod tests {
     }
 
     #[test]
-    fn skala_menentukan_ukuran_fisik_bukan_logisnya() {
+    fn scale_sets_the_physical_size_not_the_logical_one() {
         // The same 800×600 points is 1600×1200 px on Retina and 800×600 on a
         // 1× monitor — the reachability check has to know which.
         let retina = WindowPlacement::sized(Size::new(800.0, 600.0))
             .at(0, 0)
             .scaled(2.0);
         assert_eq!(retina.physical_rect(), Some((0, 0, 1600, 1200)));
-        let biasa = retina.scaled(1.0);
-        assert_eq!(biasa.physical_rect(), Some((0, 0, 800, 600)));
+        let ordinary = retina.scaled(1.0);
+        assert_eq!(ordinary.physical_rect(), Some((0, 0, 800, 600)));
     }
 
     #[test]
-    fn skala_tidak_masuk_akal_diperlakukan_sebagai_satu() {
-        let rusak = WindowPlacement::sized(Size::new(100.0, 100.0))
+    fn a_nonsensical_scale_is_handled_as_one() {
+        let broken = WindowPlacement::sized(Size::new(100.0, 100.0))
             .at(0, 0)
             .scaled(0.0);
-        assert_eq!(rusak.physical_rect(), Some((0, 0, 100, 100)));
-        let nan = rusak.scaled(f64::NAN);
+        assert_eq!(broken.physical_rect(), Some((0, 0, 100, 100)));
+        let nan = broken.scaled(f64::NAN);
         assert_eq!(nan.physical_rect(), Some((0, 0, 100, 100)));
         assert_eq!(
             MonitorArea::new(0, 0, 100, 100, 0.0).logical_size(),
@@ -469,20 +469,20 @@ mod tests {
     }
 
     #[test]
-    fn monitor_dengan_tumpang_tindih_terbesar_yang_dipilih() {
+    fn the_monitor_with_the_largest_overlap_is_chosen() {
         let saved = WindowPlacement::sized(Size::new(400.0, 300.0))
             .at(2500, 100)
             .scaled(1.0);
         // 60 px on the laptop, 340 px on the external monitor.
-        let m = monitor_for(&saved, &[laptop(), eksternal()]).expect("ada monitor");
-        assert_eq!(m.x, eksternal().x);
+        let m = monitor_for(&saved, &[laptop(), external()]).expect("there is a monitor");
+        assert_eq!(m.x, external().x);
     }
 
     #[test]
-    fn window_di_antara_dua_monitor_tetap_bisa_diraih() {
+    fn a_window_between_two_monitors_can_still_be_grabbed() {
         let saved = WindowPlacement::sized(Size::new(400.0, 300.0))
             .at(2400, 100)
             .scaled(1.0);
-        assert!(is_reachable(&saved, &[laptop(), eksternal()]));
+        assert!(is_reachable(&saved, &[laptop(), external()]));
     }
 }

@@ -247,13 +247,13 @@ impl OffscreenTarget {
             })
             .map_err(|e| RendererError::DeviceUnavailable(e.to_string()))?;
 
-        let baris = (width * 4) as usize;
-        let mut pixels = Vec::with_capacity(baris * height as usize);
+        let row = (width * 4) as usize;
+        let mut pixels = Vec::with_capacity(row * height as usize);
         {
             let view = self.readback.slice(..).get_mapped_range();
             for y in 0..height as usize {
-                let mulai = y * self.padded_row as usize;
-                pixels.extend_from_slice(&view[mulai..mulai + baris]);
+                let start = y * self.padded_row as usize;
+                pixels.extend_from_slice(&view[start..start + row]);
             }
         }
         self.readback.unmap();
@@ -277,7 +277,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn baris_dibulatkan_ke_kelipatan_256() {
+    fn rows_are_rounded_up_to_a_multiple_of_256() {
         assert_eq!(padded_row_bytes(64), 256);
         assert_eq!(padded_row_bytes(65), 512);
         assert_eq!(padded_row_bytes(128), 512);
@@ -285,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn piksel_di_luar_batas_aman() {
+    fn out_of_bounds_pixels_are_safe() {
         let img = Rgba8Image {
             width: 2,
             height: 1,

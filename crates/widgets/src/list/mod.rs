@@ -170,16 +170,16 @@ impl Virtualized for ListBody {
 /// Every node of type `N` in `tree`, in tree order.
 pub fn nodes_of<N: Virtualized>(tree: &RenderTree) -> Vec<NodeId> {
     let mut out = Vec::new();
-    kumpulkan::<N>(tree, tree.root(), &mut out);
+    collect::<N>(tree, tree.root(), &mut out);
     out
 }
 
-fn kumpulkan<N: Virtualized>(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+fn collect<N: Virtualized>(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
     if tree.node_ref::<N>(id).is_some() {
         out.push(id);
     }
-    for anak in tree.children(id) {
-        kumpulkan::<N>(tree, *anak, out);
+    for child in tree.children(id) {
+        collect::<N>(tree, *child, out);
     }
 }
 
@@ -215,31 +215,31 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
 pub fn sync_virtual<N: Virtualized>(tree: &mut RenderTree) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in nodes_of::<N>(tree) {
-        let Some(wadah) = scroll_view::enclosing(tree, id) else {
+        let Some(container) = scroll_view::enclosing(tree, id) else {
             continue;
         };
 
         let state = tree.node_ref::<N>(id).and_then(N::virtual_state);
 
         // 1. The `scroll_to` the application left behind via `ListState`.
-        if let Some(tujuan) = state.and_then(|s| s.take_request()) {
-            let berubah = tree
-                .node_mut_ref::<ScrollView>(wadah)
-                .is_some_and(|s| s.scroll_to(tujuan));
-            if berubah {
-                tree.mark_needs_layout(wadah);
+        if let Some(destination) = state.and_then(|s| s.take_request()) {
+            let changed = tree
+                .node_mut_ref::<ScrollView>(container)
+                .is_some_and(|s| s.scroll_to(destination));
+            if changed {
+                tree.mark_needs_layout(container);
                 dirty |= Dirty::LAYOUT | Dirty::PAINT | Dirty::ANIMATION;
             }
         }
 
         // 1b. The `jump_to` the application left behind — no spring, so no
         // `Dirty::ANIMATION`: nothing is left moving for this one.
-        if let Some(tujuan) = state.and_then(|s| s.take_jump()) {
-            let berubah = tree
-                .node_mut_ref::<ScrollView>(wadah)
-                .is_some_and(|s| s.jump_to(tujuan));
-            if berubah {
-                tree.mark_needs_layout(wadah);
+        if let Some(destination) = state.and_then(|s| s.take_jump()) {
+            let changed = tree
+                .node_mut_ref::<ScrollView>(container)
+                .is_some_and(|s| s.jump_to(destination));
+            if changed {
+                tree.mark_needs_layout(container);
                 dirty |= Dirty::LAYOUT | Dirty::PAINT;
             }
         }
@@ -251,21 +251,21 @@ pub fn sync_virtual<N: Virtualized>(tree: &mut RenderTree) -> Dirty {
                 .node_ref::<N>(id)
                 .map(N::virtual_metrics)
                 .unwrap_or_default();
-            let mulai = m.row_top(index);
+            let start = m.row_top(index);
             // A sticky header covers the top edge of the viewport: a row does
             // not count as visible when the header itself is what hides it.
-            let atap = if m.sticky { m.header } else { 0.0 };
-            let berubah = tree
-                .node_mut_ref::<ScrollView>(wadah)
-                .is_some_and(|s| s.reveal(mulai - atap, m.extent + atap, REVEAL_PADDING));
-            if berubah {
-                tree.mark_needs_layout(wadah);
+            let ceiling = if m.sticky { m.header } else { 0.0 };
+            let changed = tree
+                .node_mut_ref::<ScrollView>(container)
+                .is_some_and(|s| s.reveal(start - ceiling, m.extent + ceiling, REVEAL_PADDING));
+            if changed {
+                tree.mark_needs_layout(container);
                 dirty |= Dirty::LAYOUT | Dirty::PAINT | Dirty::ANIMATION;
             }
         }
 
         // 3. Publish the scroll state into the state.
-        let Some(s) = tree.node_ref::<ScrollView>(wadah) else {
+        let Some(s) = tree.node_ref::<ScrollView>(container) else {
             continue;
         };
         let (offset, viewport) = (s.offset(), s.extent());
@@ -289,17 +289,17 @@ pub fn sync_virtual<N: Virtualized>(tree: &mut RenderTree) -> Dirty {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = sync(tree);
     for id in nodes(tree) {
-        let hasil = tree
+        let result = tree
             .node_mut_ref::<ListBody>(id)
             .map(|b| (b.advance(tick), b.is_animating()));
-        let Some((berubah, bergerak)) = hasil else {
+        let Some((changed, moving)) = result else {
             continue;
         };
-        if berubah {
+        if changed {
             tree.mark_needs_paint(id);
             dirty |= Dirty::PAINT;
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }

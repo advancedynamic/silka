@@ -102,14 +102,14 @@ impl ViewNode for TreeProps {
         let mut dirty = Dirty::NONE;
 
         if n.metrics != self.metrics {
-            let geser = n.metrics.count != self.metrics.count
+            let drag = n.metrics.count != self.metrics.count
                 || n.metrics.extent != self.metrics.extent
                 // The empty state fills the viewport, so a resized viewport
                 // really does change layout — for a populated tree the viewport
                 // height touches nothing inside this node.
                 || (self.has_empty && n.metrics.viewport != self.metrics.viewport);
             n.metrics = self.metrics;
-            if geser {
+            if drag {
                 dirty |= Dirty::LAYOUT | Dirty::PAINT;
             }
         }
@@ -612,18 +612,18 @@ impl TreeBuilder {
         if cached.is_current(expansion_version, self.data_version, collapsing) {
             return cached;
         }
-        let baru = Rc::new(flatten(
+        let new = Rc::new(flatten(
             self.source.as_ref(),
             &self.state.peek_expansion(),
             collapsing,
             self.data_version,
         ));
-        self.state.store_flat(baru.clone());
-        baru
+        self.state.store_flat(new.clone());
+        new
     }
 
     /// Build the tree content for the current scroll position and animation.
-    fn isi(&self) -> View {
+    fn contents(&self) -> View {
         let scroll = self.state.scroll();
         let selection = self.state.selection();
         let collapsing = self.state.collapsing();
@@ -652,10 +652,10 @@ impl TreeBuilder {
         let mut gap = self.state.gap();
         if let Some((key, opening)) = self.state.take_pending() {
             gap = flat.index_of(key).and_then(|p| {
-                let jumlah = flat.get(p).map_or(0, |r| r.descendants);
-                (jumlah > 0).then_some(TreeGap {
+                let count = flat.get(p).map_or(0, |r| r.descendants);
+                (count > 0).then_some(TreeGap {
                     first: p + 1,
-                    len: jumlah,
+                    len: count,
                     progress: if opening { 0.0 } else { 1.0 },
                     target: if opening { 1.0 } else { 0.0 },
                 })
@@ -670,11 +670,11 @@ impl TreeBuilder {
 
         let metrics = TreeMetrics { base, gap };
         let window = metrics.window(scroll.offset, self.overscan);
-        let bisa_pilih = self.mode.is_selectable();
+        let selectable = self.mode.is_selectable();
 
-        let baris = |i: usize| -> Option<View> {
+        let row_view = |i: usize| -> Option<View> {
             let row = flat.get(i)?;
-            let selected = bisa_pilih && selection.contains(i);
+            let selected = selectable && selection.contains(i);
             // The chevron sits on the highlight as much as the label does.
             let mut style = self.style;
             if selected && self.source_list {
@@ -700,7 +700,7 @@ impl TreeBuilder {
                     position: row.position,
                     siblings: row.siblings,
                     label: row.label.clone(),
-                    selected: bisa_pilih.then_some(selected),
+                    selected: selectable.then_some(selected),
                     activatable: self.on_activate.is_some(),
                     style,
                     spring: self.spring,
@@ -715,9 +715,9 @@ impl TreeBuilder {
         };
 
         let mut children: Vec<View> = Vec::with_capacity(window.len() + 2);
-        children.extend(window.before.indices().filter_map(&baris));
+        children.extend(window.before.indices().filter_map(&row_view));
         if !window.inside.is_empty() {
-            let dalam: Vec<View> = window.inside.indices().filter_map(&baris).collect();
+            let inner: Vec<View> = window.inside.indices().filter_map(&row_view).collect();
             children.push(
                 Builder::new(TreeGapProps {
                     first: window.inside.first,
@@ -725,22 +725,22 @@ impl TreeBuilder {
                     extent: base.extent,
                 })
                 .key(Key::text("tree:gap"))
-                .children(dalam)
+                .children(inner)
                 .into(),
             );
         }
-        children.extend(window.after.indices().filter_map(baris));
+        children.extend(window.after.indices().filter_map(row_view));
         if flat.is_empty() {
-            if let Some(kosong) = &self.empty {
+            if let Some(empty) = &self.empty {
                 children.push(
-                    pad(Insets::ZERO, kosong())
+                    pad(Insets::ZERO, empty())
                         .key(Key::text("tree:empty"))
                         .into(),
                 );
             }
         }
 
-        let isi = Builder::new(TreeProps {
+        let contents = Builder::new(TreeProps {
             metrics: base,
             offset: scroll.offset,
             window,
@@ -765,7 +765,7 @@ impl TreeBuilder {
         })
         .children(children);
 
-        let mut wadah = scroll_view_in(&self.theme, isi)
+        let mut container = scroll_view_in(&self.theme, contents)
             .background(self.container.background)
             .corners(self.container.corners)
             .border(self.container.border_width, self.container.border_color)
@@ -776,11 +776,11 @@ impl TreeBuilder {
             // Exactly **one** Tab stop: a selectable tree puts it on the content
             // (arrows = navigation), a display-only tree on the scroll
             // container (arrows = scrolling).
-            .focusable(!bisa_pilih);
+            .focusable(!selectable);
         if let Some(label) = &self.label {
-            wadah = wadah.label(label.clone());
+            container = container.label(label.clone());
         }
-        wadah.into()
+        container.into()
     }
 }
 
@@ -790,7 +790,7 @@ impl From<TreeBuilder> for View {
             .key
             .clone()
             .unwrap_or_else(|| Key::text(b.state.component_key()));
-        component(key, move |_cx| b.isi())
+        component(key, move |_cx| b.contents())
     }
 }
 

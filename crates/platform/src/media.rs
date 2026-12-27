@@ -644,7 +644,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn detik_selalu_dua_angka() {
+    fn seconds_always_have_two_digits() {
         // `3:7` is not a time.
         assert_eq!(format_time(Duration::from_secs(187)), "3:07");
         assert_eq!(format_time(Duration::from_secs(7)), "0:07");
@@ -652,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn jam_hanya_muncul_kalau_memang_ada() {
+    fn hours_appear_only_when_there_are_any() {
         // `0:03:07` reads as a bug.
         assert_eq!(format_time(Duration::from_secs(3_599)), "59:59");
         assert_eq!(format_time(Duration::from_secs(3_600)), "1:00:00");
@@ -660,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn posisi_tidak_pernah_melewati_akhir() {
+    fn the_position_never_passes_the_end() {
         let track = now_playing("x")
             .duration(Duration::from_secs(100))
             .position(Duration::from_secs(400));
@@ -669,7 +669,7 @@ mod tests {
     }
 
     #[test]
-    fn siaran_langsung_tidak_punya_pecahan() {
+    fn a_live_stream_has_no_fraction() {
         // Dividing by a duration nobody set is how a progress bar reaches NaN.
         assert_eq!(now_playing("live").fraction(), None);
         assert_eq!(now_playing("live").duration_text(), None);
@@ -677,7 +677,7 @@ mod tests {
     }
 
     #[test]
-    fn urutan_pemanggilan_posisi_dan_durasi_tidak_mengubah_hasil() {
+    fn position_and_duration_call_order_does_not_matter() {
         // `position` clamps against whatever duration is known at the time, so
         // `elapsed` clamps again — otherwise setting the duration last would
         // leave a position past the end.
@@ -688,7 +688,7 @@ mod tests {
     }
 
     #[test]
-    fn tombol_toggle_diselesaikan_sekali_di_sini() {
+    fn the_toggle_button_is_resolved_once_here() {
         assert_eq!(
             MediaKey::PlayPause.resolve(PlaybackState::Playing),
             MediaKey::Pause
@@ -709,7 +709,7 @@ mod tests {
     }
 
     #[test]
-    fn tombol_yang_tidak_ditawarkan_tidak_diteruskan() {
+    fn a_button_that_is_not_offered_is_not_forwarded() {
         // A Bluetooth remote has all six buttons whatever the application said.
         let podcast = MediaCapabilities::PLAY_PAUSE.union(MediaCapabilities::SEEK);
         assert!(podcast.allows(MediaKey::PlayPause));
@@ -721,7 +721,7 @@ mod tests {
     }
 
     #[test]
-    fn kemampuan_bawaan_hanya_play_pause() {
+    fn the_default_capability_is_only_play_pause() {
         // A dead button is worse than a missing one.
         assert_eq!(
             media_controls("com.example.player").capabilities_set(),
@@ -730,14 +730,14 @@ mod tests {
     }
 
     #[test]
-    fn nama_tampilan_jatuh_kembali_ke_identitas() {
+    fn the_display_name_falls_back_to_the_identity() {
         let c = media_controls("com.example.player");
         assert_eq!(c.name(), "com.example.player");
         assert_eq!(c.display_name("Player").name(), "Player");
     }
 
     #[test]
-    fn paused_tetap_pemilik_tombol_media() {
+    fn paused_still_owns_the_media_keys() {
         // What makes the play button resume rather than starting somebody
         // else's music.
         assert!(PlaybackState::Paused.is_active());
@@ -746,7 +746,7 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_event_loop_instalasi_menolak_dengan_alasan() {
+    fn without_an_event_loop_install_refuses_with_a_reason() {
         // No event loop in a unit test — and that is the one honest
         // `Unsupported` left: installing controls whose buttons could never
         // deliver a press would be worse than refusing.
@@ -757,8 +757,8 @@ mod tests {
         let controls = media_controls("com.example.player");
         match backend::install(&controls, None) {
             Err(MediaError::NoEventLoop) => {}
-            Err(lain) => panic!("harusnya NoEventLoop, dapat {lain:?}"),
-            Ok(_) => panic!("harusnya NoEventLoop, dapat Ok"),
+            Err(other) => panic!("expected NoEventLoop, got {other:?}"),
+            Ok(_) => panic!("expected NoEventLoop, got Ok"),
         }
     }
 }

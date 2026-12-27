@@ -59,12 +59,12 @@ impl SelectOptionStyle {
     /// Content insets, with room already reserved for the marker at the end of
     /// the row (§9.8).
     pub fn insets(&self, rtl: bool) -> Insets {
-        let ruang = self.marker_size * 2.0;
+        let space = self.marker_size * 2.0;
         let mut i = self.padding;
         if rtl {
-            i.left += ruang;
+            i.left += space;
         } else {
-            i.right += ruang;
+            i.right += space;
         }
         i
     }
@@ -142,9 +142,9 @@ impl SelectOption {
 
     /// Advance the spring by one frame; true when the color moved.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let sebelum = self.bg.position();
+        let before = self.bg.position();
         tick.advance(&mut self.bg);
-        self.bg.position() != sebelum
+        self.bg.position() != before
     }
 
     /// Finish the motion immediately.
@@ -157,7 +157,7 @@ impl SelectOption {
             .set_target(self.style.background_for(self.highlighted, self.selected));
     }
 
-    fn kirim(&mut self, intent: SelectIntent) {
+    fn send(&mut self, intent: SelectIntent) {
         if let Some(h) = self.on_intent.clone() {
             h.emit(intent);
         }
@@ -187,24 +187,24 @@ impl RenderNode for SelectOption {
             return constraints.constrain(Size::new(constraints.min_width, self.style.min_height));
         }
         let child = ctx.child(0);
-        let isi = ctx.layout_child(child, constraints.deflate(insets).loosen());
+        let content = ctx.layout_child(child, constraints.deflate(insets).loosen());
         // A row fills the panel's width (the list hands down a tight width);
         // with no bound, it falls back to the width of its own content.
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
-            isi.width + insets.horizontal()
+            content.width + insets.horizontal()
         };
         let size = constraints.constrain(Size::new(
-            lebar,
-            (isi.height + insets.vertical()).max(self.style.min_height),
+            width,
+            (content.height + insets.vertical()).max(self.style.min_height),
         ));
         let x = if self.rtl {
-            (size.width - insets.right - isi.width).max(insets.left)
+            (size.width - insets.right - content.width).max(insets.left)
         } else {
             insets.left
         };
-        let y = ((size.height - isi.height) / 2.0).max(0.0);
+        let y = ((size.height - content.height) / 2.0).max(0.0);
         ctx.place_child(child, Point::new(x, y));
         size
     }
@@ -220,12 +220,12 @@ impl RenderNode for SelectOption {
         // The "selected" marker: a dot shaped by the same corner preset, so the
         // Cupertino squircle and the Tailwind arc stay in step (§2.7).
         if self.selected && self.style.marker.a > 0.0 {
-            let kotak = self.marker_rect(bounds);
+            let area_box = self.marker_rect(bounds);
             ctx.quad(
-                Quad::new(kotak)
+                Quad::new(area_box)
                     .background(self.style.marker)
                     .corners(Corners::uniform(
-                        kotak.size.width / 2.0,
+                        area_box.size.width / 2.0,
                         self.style.corners.style,
                     )),
             );
@@ -253,7 +253,7 @@ impl RenderNode for SelectOption {
 
     fn event(&mut self, ctx: &mut EventCtx<'_>, event: &Event) {
         let Event::Pointer(p) = event else { return };
-        let sebelum = (self.hovered, self.pressed, self.highlighted);
+        let before = (self.hovered, self.pressed, self.highlighted);
         match p.phase {
             PointerPhase::Enter | PointerPhase::Move => {
                 self.hovered = true;
@@ -263,7 +263,7 @@ impl RenderNode for SelectOption {
                     // would report the very same thing all over again.
                     self.highlighted = true;
                     self.retarget();
-                    self.kirim(SelectIntent::Highlight(self.index));
+                    self.send(SelectIntent::Highlight(self.index));
                 }
             }
             PointerPhase::Leave => self.hovered = false,
@@ -273,19 +273,19 @@ impl RenderNode for SelectOption {
                 ctx.handled();
             }
             PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                let di_dalam = self.style.corners.contains(ctx.size(), ctx.local());
-                let aktif = self.pressed && di_dalam;
+                let inside = self.style.corners.contains(ctx.size(), ctx.local());
+                let active = self.pressed && inside;
                 self.pressed = false;
                 ctx.release_pointer();
                 ctx.handled();
-                if aktif {
-                    self.kirim(SelectIntent::Commit(self.index));
+                if active {
+                    self.send(SelectIntent::Commit(self.index));
                 }
             }
             PointerPhase::Cancel if self.pressed => self.pressed = false,
             _ => {}
         }
-        if (self.hovered, self.pressed, self.highlighted) != sebelum {
+        if (self.hovered, self.pressed, self.highlighted) != before {
             ctx.request_paint();
             ctx.request_animation();
         }
@@ -344,13 +344,13 @@ impl ViewNode for SelectOptionProps {
         {
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
-        let berubah = n.style != self.style
+        let changed = n.style != self.style
             || n.selected != self.selected
             || n.highlighted != self.highlighted;
         n.style = self.style;
         n.selected = self.selected;
         n.highlighted = self.highlighted;
-        if berubah {
+        if changed {
             n.retarget();
             dirty |= Dirty::PAINT | Dirty::ANIMATION;
         }

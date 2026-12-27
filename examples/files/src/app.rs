@@ -733,7 +733,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menu_konteks_mati_saat_tidak_ada_baris_terpilih() {
+    fn the_context_menu_is_disabled_when_no_row_is_selected() {
         // Disabled, not hidden: a menu whose items move about is a menu nobody
         // learns.
         let off = menu_entries(false);
@@ -745,7 +745,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_konteks_menawarkan_trash_bukan_hapus() {
+    fn the_context_menu_offers_trash_not_delete() {
         let ids: Vec<String> = menu_entries(true)
             .iter()
             .filter_map(|e| e.item().map(|i| i.id().to_string()))

@@ -118,25 +118,25 @@ impl Shortcut {
                 out
             }
             ShortcutStyle::Words => {
-                let mut bagian: Vec<&str> = Vec::new();
+                let mut part: Vec<&str> = Vec::new();
                 if m.contains(Modifiers::CONTROL) {
-                    bagian.push("Ctrl");
+                    part.push("Ctrl");
                 }
                 if m.contains(Modifiers::ALT) {
-                    bagian.push("Alt");
+                    part.push("Alt");
                 }
                 if m.contains(Modifiers::SHIFT) {
-                    bagian.push("Shift");
+                    part.push("Shift");
                 }
                 if m.contains(Modifiers::META) {
-                    bagian.push("Meta");
+                    part.push("Meta");
                 }
-                let kunci = key_text(&self.key, style);
-                if kunci.is_empty() {
-                    return bagian.join("+");
+                let key = key_text(&self.key, style);
+                if key.is_empty() {
+                    return part.join("+");
                 }
-                bagian.push(&kunci);
-                bagian.join("+")
+                part.push(&key);
+                part.join("+")
             }
         }
     }
@@ -149,31 +149,31 @@ impl Shortcut {
 
 /// How one key is spelled in a shortcut.
 fn key_text(key: &KeyCode, style: ShortcutStyle) -> String {
-    let simbol = style == ShortcutStyle::Symbols;
+    let symbol = style == ShortcutStyle::Symbols;
     match key {
         // Uppercase, always: `⌘s` is not how any menu on any OS writes it.
         KeyCode::Character(c) => c.to_uppercase().collect(),
         KeyCode::Named(n) => match n {
-            NamedKey::Enter if simbol => "↩".into(),
+            NamedKey::Enter if symbol => "↩".into(),
             NamedKey::Enter => "Enter".into(),
-            NamedKey::Space if simbol => "␣".into(),
+            NamedKey::Space if symbol => "␣".into(),
             NamedKey::Space => "Space".into(),
-            NamedKey::Tab if simbol => "⇥".into(),
+            NamedKey::Tab if symbol => "⇥".into(),
             NamedKey::Tab => "Tab".into(),
-            NamedKey::Escape if simbol => "⎋".into(),
+            NamedKey::Escape if symbol => "⎋".into(),
             NamedKey::Escape => "Esc".into(),
-            NamedKey::Backspace if simbol => "⌫".into(),
+            NamedKey::Backspace if symbol => "⌫".into(),
             NamedKey::Backspace => "Backspace".into(),
-            NamedKey::Delete if simbol => "⌦".into(),
+            NamedKey::Delete if symbol => "⌦".into(),
             NamedKey::Delete => "Del".into(),
             NamedKey::Insert => "Ins".into(),
-            NamedKey::Home if simbol => "↖".into(),
+            NamedKey::Home if symbol => "↖".into(),
             NamedKey::Home => "Home".into(),
-            NamedKey::End if simbol => "↘".into(),
+            NamedKey::End if symbol => "↘".into(),
             NamedKey::End => "End".into(),
-            NamedKey::PageUp if simbol => "⇞".into(),
+            NamedKey::PageUp if symbol => "⇞".into(),
             NamedKey::PageUp => "PgUp".into(),
-            NamedKey::PageDown if simbol => "⇟".into(),
+            NamedKey::PageDown if symbol => "⇟".into(),
             NamedKey::PageDown => "PgDn".into(),
             NamedKey::ArrowLeft => "←".into(),
             NamedKey::ArrowRight => "→".into(),
@@ -266,7 +266,7 @@ pub struct MenuItem {
 /// ```
 /// use silka_widgets::menu::item;
 ///
-/// let _ = item("edit.copy", "Salin").shortcut(silka_widgets::menu::cmd(
+/// let _ = item("edit.copy", "Copy").shortcut(silka_widgets::menu::cmd(
 ///     silka_core::input::KeyCode::Character('c'),
 /// ));
 /// ```
@@ -426,7 +426,7 @@ impl MenuModel {
 
     /// How deep the deepest submenu chain goes (the root counts as 1).
     pub fn depth(&self) -> usize {
-        fn dalam(entries: &[MenuEntry]) -> usize {
+        fn inner(entries: &[MenuEntry]) -> usize {
             1 + entries
                 .iter()
                 .filter_map(MenuEntry::item)
@@ -434,13 +434,13 @@ impl MenuModel {
                     if i.submenu.is_empty() {
                         0
                     } else {
-                        dalam(&i.submenu)
+                        inner(&i.submenu)
                     }
                 })
                 .max()
                 .unwrap_or(0)
         }
-        dalam(&self.0)
+        inner(&self.0)
     }
 }
 
@@ -483,32 +483,32 @@ pub fn step(entries: &[MenuEntry], from: Option<usize>, delta: i32) -> Option<us
     if n == 0 || delta == 0 {
         return from.filter(|i| entries.get(*i).is_some_and(MenuEntry::is_selectable));
     }
-    let maju = delta > 0;
-    let mut posisi = match from {
+    let forward = delta > 0;
+    let mut position = match from {
         Some(i) => i as i64,
         // With nothing highlighted, ↓ starts at the top and ↑ at the bottom.
         None => {
-            return if maju {
+            return if forward {
                 first_selectable(entries)
             } else {
                 last_selectable(entries)
             }
         }
     };
-    let mut sisa = delta.unsigned_abs();
+    let mut remaining = delta.unsigned_abs();
     // At most one full lap per step: a level with a single selectable item
     // must settle on it instead of spinning.
     for _ in 0..(n as u32 * delta.unsigned_abs().max(1) + n as u32) {
-        posisi += if maju { 1 } else { -1 };
-        if posisi < 0 {
-            posisi = n as i64 - 1;
-        } else if posisi >= n as i64 {
-            posisi = 0;
+        position += if forward { 1 } else { -1 };
+        if position < 0 {
+            position = n as i64 - 1;
+        } else if position >= n as i64 {
+            position = 0;
         }
-        if entries[posisi as usize].is_selectable() {
-            sisa -= 1;
-            if sisa == 0 {
-                return Some(posisi as usize);
+        if entries[position as usize].is_selectable() {
+            remaining -= 1;
+            if remaining == 0 {
+                return Some(position as usize);
             }
         }
     }
@@ -525,19 +525,19 @@ pub fn typeahead(entries: &[MenuEntry], prefix: &str, from: Option<usize>) -> Op
     if prefix.is_empty() || entries.is_empty() {
         return None;
     }
-    let awalan = prefix.to_lowercase();
+    let prefix_text = prefix.to_lowercase();
     let n = entries.len();
     // A single letter moves on to the *next* match; a longer prefix is a
     // refinement of what is already highlighted and may match it again.
-    let mulai = if awalan.chars().count() == 1 {
+    let start = if prefix_text.chars().count() == 1 {
         from.map(|i| i + 1).unwrap_or(0)
     } else {
         from.unwrap_or(0)
     };
     (0..n)
-        .map(|k| (mulai + k) % n)
+        .map(|k| (start + k) % n)
         .find(|i| match &entries[*i] {
-            MenuEntry::Item(it) => it.enabled && it.label.to_lowercase().starts_with(&awalan),
+            MenuEntry::Item(it) => it.enabled && it.label.to_lowercase().starts_with(&prefix_text),
             MenuEntry::Separator => false,
         })
 }

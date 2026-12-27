@@ -293,15 +293,15 @@ impl Spring {
         let w = self.omega;
         // The energy threshold (in velocity units) that guarantees both
         // tolerance conditions are met at once.
-        let batas = (w * tolerance.distance).min(tolerance.velocity);
-        let energi = |x: f32, v: f32| ((w * x) * (w * x) + v * v).sqrt();
-        if energi(x0, v0) <= batas {
+        let limit = (w * tolerance.distance).min(tolerance.velocity);
+        let energy = |x: f32, v: f32| ((w * x) * (w * x) + v * v).sqrt();
+        if energy(x0, v0) <= limit {
             return 0.0;
         }
         let mut hi = (1.0 / (self.zeta * w)).max(MIN_DURATION);
         for _ in 0..64 {
             let (x, v) = self.solve(x0, v0, hi);
-            if energi(x, v) <= batas {
+            if energy(x, v) <= limit {
                 break;
             }
             hi *= 2.0;
@@ -310,7 +310,7 @@ impl Spring {
         for _ in 0..48 {
             let mid = 0.5 * (lo + hi);
             let (x, v) = self.solve(x0, v0, mid);
-            if energi(x, v) <= batas {
+            if energy(x, v) <= limit {
                 hi = mid;
             } else {
                 lo = mid;

@@ -5,17 +5,18 @@ readme = "README.md"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 silka-paint.workspace = true
-# Stack text lengkap: fontdb + rustybuzz + swash + line breaking (§3.3).
-# Kontrak: cosmic-text tidak pernah bocor ke API publik crate ini.
+# The complete text stack: fontdb + rustybuzz + swash + line breaking (§3.3).
+# The contract: cosmic-text never leaks into this crate's public API.
 cosmic-text.workspace = true
-# Dipakai untuk memuat font bundel ke database milik cosmic-text; versi
-# dikunci sama dengan yang dipakai cosmic-text agar tipe `fontdb::ID` sama.
+# Used to load the bundled fonts into cosmic-text's database; pinned to the
+# version cosmic-text uses so the `fontdb::ID` types are the same.
 fontdb.workspace = true
-# Grapheme cluster + batas kata (UAX #29): dasar gerakan caret dan seleksi
-# kata di `crate::edit`. Menulis tabelnya sendiri = jebakan yang sama dengan
-# menulis shaper sendiri.
+# Grapheme clusters + word boundaries (UAX #29): the basis of caret movement and
+# word selection in `crate::edit`. Writing these tables by hand is the same trap
+# as writing a shaper by hand.
 unicode-segmentation.workspace = true

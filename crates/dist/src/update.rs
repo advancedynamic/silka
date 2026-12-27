@@ -906,13 +906,13 @@ mod tests {
     }
 
     fn feed_of(releases: &str) -> Feed {
-        Feed::parse(&feed_document(releases)).expect("feed contoh harus terbaca")
+        Feed::parse(&feed_document(releases)).expect("the sample feed must be readable")
     }
 
     fn install_at(version: &str) -> Install {
         Install::new(
             "dev.silka.dashboard",
-            Version::parse(version).expect("versi contoh"),
+            Version::parse(version).expect("sample version"),
         )
         .platform(Platform::MacosArm64)
     }
@@ -920,7 +920,7 @@ mod tests {
     // -- choose ------------------------------------------------------------
 
     #[test]
-    fn menawarkan_rilis_terbaru_yang_berlaku() {
+    fn offers_the_newest_applicable_release() {
         let feed = feed_of(&format!(
             "{},{}",
             mac_release("1.4.0", ""),
@@ -934,16 +934,16 @@ mod tests {
     }
 
     #[test]
-    fn tidak_ada_yang_lebih_baru() {
+    fn there_is_nothing_newer() {
         let feed = feed_of(&mac_release("1.4.0", ""));
         assert_eq!(choose(&feed, &install_at("1.4.0")).unwrap(), None);
         assert_eq!(choose(&feed, &install_at("2.0.0")).unwrap(), None);
     }
 
     #[test]
-    fn feed_aplikasi_lain_ditolak_bukan_diam() {
+    fn a_feed_for_another_application_is_rejected_not_ignored() {
         let feed = feed_of(&mac_release("1.4.0", ""));
-        let install = Install::new("dev.silka.lain", Version::new(1, 0, 0));
+        let install = Install::new("dev.silka.other", Version::new(1, 0, 0));
         assert!(matches!(
             choose(&feed, &install),
             Err(ChooseError::WrongApp { .. })
@@ -951,7 +951,7 @@ mod tests {
     }
 
     #[test]
-    fn kanal_yang_tidak_cocok_ditolak() {
+    fn a_mismatched_channel_is_rejected() {
         let feed = feed_of(&mac_release("1.4.0", ""));
         let install = install_at("1.3.0").channel("beta");
         let error = choose(&feed, &install).unwrap_err();
@@ -960,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn pra_rilis_hanya_untuk_yang_ikut_serta() {
+    fn pre_releases_are_only_for_those_who_opted_in() {
         let feed = feed_of(&mac_release("1.5.0-rc.1", ""));
         assert_eq!(choose(&feed, &install_at("1.4.0")).unwrap(), None);
 
@@ -969,7 +969,7 @@ mod tests {
     }
 
     #[test]
-    fn lantai_os_menahan_rilis() {
+    fn the_os_floor_holds_a_release_back() {
         let feed = feed_of(&mac_release(
             "1.5.0",
             r#", "minimum_os": {"macos": "13.0"}"#,
@@ -986,14 +986,14 @@ mod tests {
     }
 
     #[test]
-    fn platform_tanpa_artefak_tidak_ditawari() {
+    fn a_platform_without_an_artifact_gets_no_offer() {
         let feed = feed_of(&mac_release("1.5.0", ""));
         let windows = install_at("1.4.0").platform(Platform::WindowsX64);
         assert_eq!(choose(&feed, &windows).unwrap(), None);
     }
 
     #[test]
-    fn rollout_bertahap_menyaring_lewat_bucket() {
+    fn a_staged_rollout_filters_by_bucket() {
         let feed = feed_of(&mac_release("1.5.0", r#", "rollout": 25"#));
 
         let inside = install_at("1.4.0").bucket(10);
@@ -1012,19 +1012,21 @@ mod tests {
     }
 
     #[test]
-    fn versi_yang_dilewati_tidak_ditawarkan_lagi() {
+    fn a_skipped_version_is_not_offered_again() {
         let feed = feed_of(&mac_release("1.5.0", ""));
         let install = install_at("1.4.0").skip(Version::new(1, 5, 0));
         assert_eq!(choose(&feed, &install).unwrap(), None);
     }
 
     #[test]
-    fn wajib_menembus_lewatan_dan_rollout_tapi_bukan_lantai_os() {
+    fn mandatory_overrides_skips_and_rollout_but_not_the_os_floor() {
         let mandatory = r#", "mandatory": true, "rollout": 1"#;
         let feed = feed_of(&mac_release("1.5.0", mandatory));
 
         let install = install_at("1.4.0").skip(Version::new(1, 5, 0)).bucket(99);
-        let offer = choose(&feed, &install).unwrap().expect("wajib harus lewat");
+        let offer = choose(&feed, &install)
+            .unwrap()
+            .expect("mandatory must get through");
         assert!(offer.is_mandatory());
 
         let blocked = feed_of(&mac_release(
@@ -1035,12 +1037,12 @@ mod tests {
         assert_eq!(
             choose(&blocked, &old_mac).unwrap(),
             None,
-            "wajib tidak boleh menembus lantai OS: instalasinya akan gagal jalan"
+            "mandatory must not override the OS floor: the installation would fail to run"
         );
     }
 
     #[test]
-    fn rilis_lebih_lama_yang_penuh_ditawarkan_saat_yang_terbaru_masih_tertahan() {
+    fn an_older_full_release_is_offered_while_the_newest_is_held_back() {
         // 1.5.0 is held back by its rollout; 1.4.1 is wide open. Offering 1.4.1
         // is the point: it may be the security fix, and waiting for 1.5.0 to
         // open would hold this install on a build with a known bug.
@@ -1058,7 +1060,7 @@ mod tests {
     }
 
     #[test]
-    fn tidak_pernah_mundur_di_bawah_versi_yang_terpasang() {
+    fn never_goes_back_below_the_installed_version() {
         // The rule that does hold absolutely: nothing below the running version
         // is ever offered, whatever its rollout says.
         let feed = feed_of(&format!(
@@ -1073,7 +1075,7 @@ mod tests {
     // -- deltas ------------------------------------------------------------
 
     #[test]
-    fn delta_mati_secara_bawaan() {
+    fn deltas_are_off_by_default() {
         let feed = feed_of(&mac_release("1.5.0", ""));
         let offer = choose(&feed, &install_at("1.3.0")).unwrap().unwrap();
         assert!(!offer.is_delta());
@@ -1081,7 +1083,7 @@ mod tests {
     }
 
     #[test]
-    fn delta_dipakai_saat_dinyalakan_dan_cocok() {
+    fn delta_is_used_when_enabled_and_matching() {
         let feed = feed_of(&mac_release("1.5.0", ""));
 
         let matching = install_at("1.3.0").deltas(true);
@@ -1102,7 +1104,7 @@ mod tests {
     // -- applicability / explain -------------------------------------------
 
     #[test]
-    fn applicability_menyebut_alasannya() {
+    fn applicability_names_its_reason() {
         let feed = feed_of(&mac_release("1.5.0", r#", "rollout": 5"#));
         let release = &feed.releases()[0];
 
@@ -1130,7 +1132,7 @@ mod tests {
     }
 
     #[test]
-    fn applicability_os_terlalu_tua_membawa_dua_angkanya() {
+    fn applicability_os_too_old_carries_both_versions() {
         let feed = feed_of(&mac_release(
             "1.5.0",
             r#", "minimum_os": {"macos": "13.0"}"#,
@@ -1141,12 +1143,12 @@ mod tests {
                 assert_eq!(needs, Version::new(13, 0, 0));
                 assert_eq!(running, Version::parse("12.6").unwrap());
             }
-            other => panic!("harus OsTooOld, dapat {other:?}"),
+            other => panic!("must be OsTooOld, got {other:?}"),
         }
     }
 
     #[test]
-    fn explain_meliput_setiap_rilis() {
+    fn explain_covers_every_release() {
         let feed = feed_of(&format!(
             "{},{}",
             mac_release("1.4.0", ""),
@@ -1161,7 +1163,7 @@ mod tests {
     }
 
     #[test]
-    fn os_diambil_dari_platform_bukan_dari_pemanggil() {
+    fn os_comes_from_the_platform_not_the_caller() {
         // A Windows floor must never be compared against a Mac's version.
         let feed = feed_of(&mac_release(
             "1.5.0",
@@ -1175,16 +1177,16 @@ mod tests {
     // -- buckets -----------------------------------------------------------
 
     #[test]
-    fn bucket_stabil_dan_dalam_jangkauan() {
+    fn bucket_is_stable_and_in_range() {
         for id in ["a", "install-uuid", "", "🙂"] {
             let bucket = bucket_for(id);
             assert!(bucket < 100);
-            assert_eq!(bucket, bucket_for(id), "bucket harus stabil");
+            assert_eq!(bucket, bucket_for(id), "the bucket must be stable");
         }
     }
 
     #[test]
-    fn bucket_tersebar_merata() {
+    fn buckets_are_evenly_spread() {
         // 1000 identifiers should not pile into a corner. A uniform draw puts
         // ~100 in each decile; the bound here is loose enough to never flake and
         // tight enough to catch a mapping that collapses.
@@ -1195,24 +1197,24 @@ mod tests {
         for count in deciles {
             assert!(
                 (40..=180).contains(&count),
-                "sebaran bucket timpang: {deciles:?}"
+                "the bucket distribution is lopsided: {deciles:?}"
             );
         }
     }
 
     #[test]
-    fn identifier_mengisi_bucket() {
+    fn identifier_fills_the_bucket() {
         let install = install_at("1.0.0").identifier("install-uuid");
         assert_eq!(install.bucket_index(), bucket_for("install-uuid"));
     }
 
     #[test]
-    fn bucket_di_atas_99_dijepit() {
+    fn bucket_above_99_is_clamped() {
         assert_eq!(install_at("1.0.0").bucket(200).bucket_index(), 99);
     }
 
     #[test]
-    fn menaikkan_rollout_tidak_pernah_mencabut_tawaran() {
+    fn raising_the_rollout_never_withdraws_an_offer() {
         // The property that makes a hash bucket the right tool: everyone offered
         // at 10% is still offered at 25%.
         let ten = feed_of(&mac_release("1.5.0", r#", "rollout": 10"#));
@@ -1222,7 +1224,7 @@ mod tests {
             if choose(&ten, &install).unwrap().is_some() {
                 assert!(
                     choose(&twenty_five, &install).unwrap().is_some(),
-                    "install-{index} kehilangan tawaran saat rollout dinaikkan"
+                    "install-{index} loses its offer when the rollout is raised"
                 );
             }
         }
@@ -1231,7 +1233,7 @@ mod tests {
     // -- accessors ---------------------------------------------------------
 
     #[test]
-    fn install_mengembalikan_apa_yang_disetel() {
+    fn install_returns_what_was_set() {
         let install = Install::new("app", Version::new(1, 0, 0))
             .channel("beta")
             .platform(Platform::LinuxX64)
@@ -1248,7 +1250,7 @@ mod tests {
         assert_eq!(install.os(), Some(&Version::new(6, 1, 0)));
         assert!(install.takes_pre_release());
         assert!(install.takes_deltas());
-        assert_eq!(install.skipped().len(), 1, "lewatan ganda tidak menumpuk");
+        assert_eq!(install.skipped().len(), 1, "duplicate skips do not pile up");
     }
 
     // -- download / verify -------------------------------------------------
@@ -1282,8 +1284,8 @@ mod tests {
     }
 
     #[test]
-    fn unduhan_yang_benar_lolos() {
-        let payload = b"halo dunia yang cukup panjang untuk dua potongan";
+    fn a_correct_download_passes() {
+        let payload = b"hello earth that is long enough for two chunks";
         let mut download = Download::expecting(payload.len() as u64, sha256(payload));
         download.write(&payload[..10]).unwrap();
         assert_eq!(download.received(), 10);
@@ -1293,8 +1295,8 @@ mod tests {
     }
 
     #[test]
-    fn unduhan_pendek_ditolak() {
-        let payload = b"halo dunia";
+    fn short_download_is_rejected() {
+        let payload = b"good earth";
         let mut download = Download::expecting(payload.len() as u64, sha256(payload));
         download.write(&payload[..4]).unwrap();
         assert_eq!(
@@ -1307,19 +1309,15 @@ mod tests {
     }
 
     #[test]
-    fn unduhan_kepanjangan_dihentikan_di_byte_pertama_yang_kelebihan() {
+    fn an_overlong_download_stops_at_the_first_excess_byte() {
         let mut download = Download::expecting(4, sha256(b"abcd"));
         let error = download.write(b"abcdefgh").unwrap_err();
         assert!(matches!(error, VerifyError::TooLong { expected: 4, .. }));
-        assert_eq!(
-            download.received(),
-            0,
-            "potongan yang ditolak tidak dihitung"
-        );
+        assert_eq!(download.received(), 0, "a rejected chunk is not counted");
     }
 
     #[test]
-    fn digest_yang_tidak_cocok_ditolak() {
+    fn a_mismatched_digest_is_rejected() {
         let mut download = Download::expecting(4, sha256(b"abcd"));
         download.write(b"abce").unwrap();
         assert!(matches!(
@@ -1329,8 +1327,8 @@ mod tests {
     }
 
     #[test]
-    fn tanda_tangan_diperiksa_saat_ada_verifier() {
-        let payload = b"muatan";
+    fn signature_is_checked_when_a_verifier_is_present() {
+        let payload = b"payload";
         let digest = sha256(payload);
         let reversed_digest: Vec<u8> = digest.as_bytes().iter().rev().copied().collect();
         let signature = encode_base64_for_test(&reversed_digest);
@@ -1349,22 +1347,22 @@ mod tests {
     }
 
     #[test]
-    fn tanda_tangan_yang_hilang_adalah_penolakan_bukan_kelolosan() {
-        let payload = b"muatan";
+    fn a_missing_signature_is_a_rejection_not_a_pass() {
+        let payload = b"payload";
         let mut download = Download::expecting(payload.len() as u64, sha256(payload));
         download.write(payload).unwrap();
         assert_eq!(
             download.finish(Some(reversed())),
             Err(VerifyError::MissingSignature),
-            "artefak tanpa tanda tangan tidak boleh lolos hanya karena bidangnya kosong"
+            "an unsigned artifact must not pass just because its field is empty"
         );
     }
 
     #[test]
-    fn tanda_tangan_rusak_ditolak() {
-        let payload = b"muatan";
+    fn a_corrupt_signature_is_rejected() {
+        let payload = b"payload";
         let mut download =
-            Download::expecting(payload.len() as u64, sha256(payload)).signed("bukan base64!");
+            Download::expecting(payload.len() as u64, sha256(payload)).signed("not base64!");
         download.write(payload).unwrap();
         assert_eq!(
             download.finish(Some(reversed())),
@@ -1373,15 +1371,15 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_verifier_hanya_integritas_yang_dijamin() {
-        let payload = b"muatan";
+    fn without_a_verifier_only_integrity_is_guaranteed() {
+        let payload = b"payload";
         let mut download = Download::expecting(payload.len() as u64, sha256(payload));
         download.write(payload).unwrap();
         assert!(download.finish(None).is_ok());
     }
 
     #[test]
-    fn verify_sekali_jalan_sama_dengan_streaming() {
+    fn one_shot_verify_matches_streaming() {
         let feed = feed_of(&mac_release("1.5.0", ""));
         let offer = choose(&feed, &install_at("1.4.0")).unwrap().unwrap();
         // The sample feed says 100 bytes with the digest of "abc"; only the
@@ -1396,7 +1394,7 @@ mod tests {
     }
 
     #[test]
-    fn galat_verifikasi_punya_pesan() {
+    fn verification_errors_have_messages() {
         assert!(VerifyError::BadSignature.to_string().contains("verify"));
         assert!(VerifyError::MissingSignature
             .to_string()
@@ -1404,7 +1402,7 @@ mod tests {
     }
 
     #[test]
-    fn offer_meneruskan_bidang_delta_secara_utuh() {
+    fn offer_passes_delta_fields_through_intact() {
         let feed = feed_of(&mac_release("1.5.0", ""));
         let offer = choose(&feed, &install_at("1.4.0")).unwrap().unwrap();
         assert_eq!(offer.artifact().format(), "dmg");
@@ -1443,7 +1441,7 @@ mod tests {
     }
 
     #[test]
-    fn base64_vektor_rfc4648() {
+    fn base64_rfc4648_vectors() {
         for (plain, encoded) in [
             ("", ""),
             ("f", "Zg=="),
@@ -1456,22 +1454,22 @@ mod tests {
             assert_eq!(
                 decode_base64(encoded).as_deref(),
                 Some(plain.as_bytes()),
-                "vektor {encoded:?}"
+                "vector {encoded:?}"
             );
         }
     }
 
     #[test]
-    fn base64_bolak_balik_untuk_setiap_panjang() {
+    fn base64_round_trips_for_every_length() {
         for length in 0..40usize {
             let bytes: Vec<u8> = (0..length).map(|index| (index * 7 + 3) as u8).collect();
             let encoded = encode_base64_for_test(&bytes);
-            assert_eq!(decode_base64(&encoded), Some(bytes), "panjang {length}");
+            assert_eq!(decode_base64(&encoded), Some(bytes), "length {length}");
         }
     }
 
     #[test]
-    fn base64_melewati_spasi_yang_dibawa_yaml() {
+    fn base64_skips_the_whitespace_yaml_brings_in() {
         assert_eq!(
             decode_base64("Zm9v\n  YmFy\n").as_deref(),
             Some(&b"foobar"[..])
@@ -1479,7 +1477,7 @@ mod tests {
     }
 
     #[test]
-    fn base64_yang_ditolak() {
+    fn rejected_base64() {
         for text in [
             "Zg=",       // padding that does not land on a four-symbol boundary
             "Zg===",     // three pads is never valid
@@ -1490,13 +1488,13 @@ mod tests {
         ] {
             assert!(
                 decode_base64(text).is_none(),
-                "{text:?} seharusnya ditolak, bukan diterima"
+                "{text:?} should have been rejected, not accepted"
             );
         }
     }
 
     #[test]
-    fn base64_tanpa_padding_tetap_diterima() {
+    fn base64_without_padding_is_still_accepted() {
         // Some signing tools emit unpadded base64. Accepting it costs nothing;
         // the leftover-bit check below is what actually keeps it honest.
         assert_eq!(decode_base64("Zm9vYg").as_deref(), Some(&b"foob"[..]));
@@ -1504,7 +1502,7 @@ mod tests {
     }
 
     #[test]
-    fn base64_bit_sisa_yang_tidak_nol_ditolak() {
+    fn base64_nonzero_trailing_bits_are_rejected() {
         // "Zh==" would decode to one byte plus four non-zero bits.
         assert_eq!(decode_base64("Zh=="), None);
     }

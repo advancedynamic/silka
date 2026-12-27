@@ -126,12 +126,12 @@ impl Selection {
     /// and their count is always bounded by the viewport even when the
     /// selection covers a hundred thousand rows.
     pub fn ranges_within(&self, first: usize, len: usize) -> impl Iterator<Item = (usize, usize)> {
-        let akhir = first.saturating_add(len);
+        let end = first.saturating_add(len);
         self.ranges
             .clone()
             .into_iter()
-            .filter(move |(a, b)| *a < akhir && *b >= first)
-            .map(move |(a, b)| (a.max(first), b.min(akhir.saturating_sub(1))))
+            .filter(move |(a, b)| *a < end && *b >= first)
+            .map(move |(a, b)| (a.max(first), b.min(end.saturating_sub(1))))
     }
 
     /// Drop the entire selection (the anchor and active row go with it).
@@ -185,8 +185,8 @@ impl Selection {
             self.ranges.insert(pos, (a, index - 1));
         }
         if index < b {
-            let sisip = if index > a { pos + 1 } else { pos };
-            self.ranges.insert(sisip, (index + 1, b));
+            let insert = if index > a { pos + 1 } else { pos };
+            self.ranges.insert(insert, (index + 1, b));
         }
     }
 
@@ -231,14 +231,14 @@ impl Selection {
     /// | ⇧-click | the range from the anchor to that row, **replacing** |
     /// | ⇧⌘-click | the range from the anchor, **added** to what is there |
     pub fn apply_click(&mut self, index: usize, modifiers: Modifiers, mode: SelectionMode) -> bool {
-        let sebelum = self.clone();
+        let before = self.clone();
         match mode {
             SelectionMode::None => return false,
             SelectionMode::Single => self.select_only(index),
             SelectionMode::Multiple => {
                 let shift = modifiers.contains(Modifiers::SHIFT);
-                let perintah = modifiers.contains(Modifiers::COMMAND);
-                match (shift, perintah, self.anchor) {
+                let command = modifiers.contains(Modifiers::COMMAND);
+                match (shift, command, self.anchor) {
                     (true, true, Some(a)) => {
                         self.add_range(a, index);
                         self.lead = Some(index);
@@ -253,7 +253,7 @@ impl Selection {
                 }
             }
         }
-        *self != sebelum
+        *self != before
     }
 
     /// Apply a keyboard move to row `target`.
@@ -262,7 +262,7 @@ impl Selection {
     /// what makes repeated ⇧↓ grow in one direction and shrink again when it
     /// reverses, instead of piling up a new range with every keystroke.
     pub fn apply_move(&mut self, target: usize, extend: bool, mode: SelectionMode) -> bool {
-        let sebelum = self.clone();
+        let before = self.clone();
         match mode {
             SelectionMode::None => return false,
             SelectionMode::Single => self.select_only(target),
@@ -275,7 +275,7 @@ impl Selection {
                 _ => self.select_only(target),
             },
         }
-        *self != sebelum
+        *self != before
     }
 }
 
@@ -283,38 +283,38 @@ impl Selection {
 mod tests {
     use super::*;
 
-    fn seleksi(rentang: &[(usize, usize)]) -> Selection {
+    fn selection(span: &[(usize, usize)]) -> Selection {
         let mut s = Selection::default();
-        for (a, b) in rentang {
+        for (a, b) in span {
             s.add_range(*a, *b);
         }
         s
     }
 
     #[test]
-    fn rentang_yang_bersentuhan_dilebur_jadi_satu() {
-        let s = seleksi(&[(0, 3), (4, 6)]);
+    fn touching_ranges_are_merged_into_one() {
+        let s = selection(&[(0, 3), (4, 6)]);
         assert_eq!(s.ranges(), &[(0, 6)]);
         assert_eq!(s.range_count(), 1);
         assert_eq!(s.len(), 7);
     }
 
     #[test]
-    fn rentang_yang_berjauhan_tetap_terpisah_dan_terurut() {
-        let s = seleksi(&[(10, 12), (0, 2), (20, 20)]);
+    fn distant_ranges_stay_separate_and_ordered() {
+        let s = selection(&[(10, 12), (0, 2), (20, 20)]);
         assert_eq!(s.ranges(), &[(0, 2), (10, 12), (20, 20)]);
         assert_eq!(s.len(), 7);
     }
 
     #[test]
-    fn rentang_yang_bertumpang_tindih_dilebur() {
-        let s = seleksi(&[(0, 10), (5, 20), (30, 40), (15, 35)]);
+    fn overlapping_ranges_are_merged() {
+        let s = selection(&[(0, 10), (5, 20), (30, 40), (15, 35)]);
         assert_eq!(s.ranges(), &[(0, 40)]);
     }
 
     #[test]
-    fn contains_benar_di_tepi_maupun_di_luar() {
-        let s = seleksi(&[(5, 9), (20, 20)]);
+    fn contains_is_right_at_the_edges_and_outside() {
+        let s = selection(&[(5, 9), (20, 20)]);
         assert!(!s.contains(4));
         assert!(s.contains(5));
         assert!(s.contains(9));
@@ -324,8 +324,8 @@ mod tests {
     }
 
     #[test]
-    fn membuang_baris_tengah_memecah_rentang() {
-        let mut s = seleksi(&[(0, 10)]);
+    fn removing_a_middle_row_splits_the_range() {
+        let mut s = selection(&[(0, 10)]);
         s.remove(5);
         assert_eq!(s.ranges(), &[(0, 4), (6, 10)]);
         // Left edge: the range shrinks, it does not split.
@@ -335,20 +335,20 @@ mod tests {
         s.remove(10);
         assert_eq!(s.ranges(), &[(1, 4), (6, 9)]);
         // A one-row range disappears entirely.
-        let mut satu = seleksi(&[(3, 3)]);
-        satu.remove(3);
-        assert!(satu.is_empty());
+        let mut one = selection(&[(3, 3)]);
+        one.remove(3);
+        assert!(one.is_empty());
     }
 
     #[test]
-    fn seleksi_seratus_ribu_baris_tetap_satu_rentang() {
+    fn selecting_a_hundred_thousand_rows_is_still_one_range() {
         let mut s = Selection::default();
         s.select_all(100_000);
         assert_eq!(s.len(), 100_000);
         assert_eq!(
             s.range_count(),
             1,
-            "⌘A tidak boleh melahirkan seratus ribu entri"
+            "⌘A must not create a hundred thousand entries"
         );
         assert!(s.contains(0));
         assert!(s.contains(99_999));
@@ -356,20 +356,20 @@ mod tests {
     }
 
     #[test]
-    fn hanya_rentang_di_dalam_jendela_yang_perlu_digambar() {
+    fn only_ranges_inside_the_window_need_drawing() {
         let mut s = Selection::default();
         s.select_all(100_000);
-        let terlihat: Vec<_> = s.ranges_within(50_000, 10).collect();
-        assert_eq!(terlihat, vec![(50_000, 50_009)]);
+        let visible: Vec<_> = s.ranges_within(50_000, 10).collect();
+        assert_eq!(visible, vec![(50_000, 50_009)]);
 
-        let s = seleksi(&[(0, 5), (100, 200), (900, 901)]);
-        let terlihat: Vec<_> = s.ranges_within(90, 30).collect();
-        assert_eq!(terlihat, vec![(100, 119)]);
+        let s = selection(&[(0, 5), (100, 200), (900, 901)]);
+        let visible: Vec<_> = s.ranges_within(90, 30).collect();
+        assert_eq!(visible, vec![(100, 119)]);
     }
 
     #[test]
-    fn klik_biasa_menyisakan_satu_baris() {
-        let mut s = seleksi(&[(0, 10)]);
+    fn plain_click_leaves_one_row() {
+        let mut s = selection(&[(0, 10)]);
         assert!(s.apply_click(3, Modifiers::NONE, SelectionMode::Multiple));
         assert_eq!(s.ranges(), &[(3, 3)]);
         assert_eq!(s.anchor(), Some(3));
@@ -379,12 +379,12 @@ mod tests {
     }
 
     #[test]
-    fn shift_klik_merentang_dari_jangkar_dan_menggantikan() {
+    fn shift_click_spans_from_the_anchor_and_replaces() {
         let mut s = Selection::default();
         s.apply_click(5, Modifiers::NONE, SelectionMode::Multiple);
         s.apply_click(9, Modifiers::SHIFT, SelectionMode::Multiple);
         assert_eq!(s.ranges(), &[(5, 9)]);
-        assert_eq!(s.anchor(), Some(5), "jangkar tidak ikut pindah");
+        assert_eq!(s.anchor(), Some(5), "the anchor does not move along");
 
         // Reversing direction shrinks it again instead of piling up.
         s.apply_click(2, Modifiers::SHIFT, SelectionMode::Multiple);
@@ -392,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn perintah_klik_membalik_satu_baris_tanpa_menyentuh_sisanya() {
+    fn command_click_flips_one_row_without_touching_the_rest() {
         let mut s = Selection::default();
         s.apply_click(1, Modifiers::NONE, SelectionMode::Multiple);
         s.apply_click(5, Modifiers::COMMAND, SelectionMode::Multiple);
@@ -404,7 +404,7 @@ mod tests {
     }
 
     #[test]
-    fn shift_perintah_klik_menambahkan_rentang_tanpa_menghapus() {
+    fn shift_command_click_adds_a_range_without_clearing() {
         let mut s = Selection::default();
         s.apply_click(0, Modifiers::NONE, SelectionMode::Multiple);
         s.apply_click(10, Modifiers::COMMAND, SelectionMode::Multiple);
@@ -417,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn mode_tunggal_mengabaikan_modifier() {
+    fn single_mode_ignores_modifiers() {
         let mut s = Selection::default();
         s.apply_click(2, Modifiers::NONE, SelectionMode::Single);
         s.apply_click(8, Modifiers::SHIFT, SelectionMode::Single);
@@ -427,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn mode_tanpa_seleksi_tidak_pernah_berubah() {
+    fn a_mode_without_selection_never_changes() {
         let mut s = Selection::default();
         assert!(!s.apply_click(2, Modifiers::NONE, SelectionMode::None));
         assert!(s.is_empty());
@@ -435,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn shift_panah_tumbuh_dan_menyusut_dari_jangkar_yang_sama() {
+    fn shift_arrow_grows_and_shrinks_from_the_same_anchor() {
         let mut s = Selection::default();
         s.apply_move(4, false, SelectionMode::Multiple);
         s.apply_move(5, true, SelectionMode::Multiple);
@@ -443,12 +443,16 @@ mod tests {
         assert_eq!(s.ranges(), &[(4, 6)]);
         assert_eq!(s.lead(), Some(6));
         s.apply_move(5, true, SelectionMode::Multiple);
-        assert_eq!(s.ranges(), &[(4, 5)], "berbalik = menyusut, bukan menumpuk");
+        assert_eq!(
+            s.ranges(),
+            &[(4, 5)],
+            "reversing = shrinking, not piling up"
+        );
         assert_eq!(s.anchor(), Some(4));
     }
 
     #[test]
-    fn panah_tanpa_shift_selalu_menyisakan_satu_baris() {
+    fn an_arrow_without_shift_always_leaves_one_row() {
         let mut s = Selection::default();
         s.select_all(50);
         s.apply_move(7, false, SelectionMode::Multiple);
@@ -457,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn melepas_seluruh_seleksi_juga_melepas_jangkar() {
+    fn clearing_the_selection_also_clears_the_anchor() {
         let mut s = Selection::single(3);
         s.clear();
         assert!(s.is_empty());

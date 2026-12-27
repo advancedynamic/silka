@@ -170,8 +170,8 @@ impl VelocityTracker {
     /// A sample that goes backwards in time (a clock jump, a late event)
     /// starts a fresh history instead of producing a bogus negative velocity.
     pub fn add(&mut self, time: Duration, position: Point) {
-        if let Some(terakhir) = self.samples.back() {
-            if time < terakhir.time {
+        if let Some(last) = self.samples.back() {
+            if time < last.time {
                 self.samples.clear();
             }
         }
@@ -179,8 +179,8 @@ impl VelocityTracker {
         while self.samples.len() > MAX_SAMPLES {
             self.samples.pop_front();
         }
-        let batas = time.saturating_sub(HORIZON);
-        while self.samples.len() > 2 && self.samples.front().is_some_and(|s| s.time < batas) {
+        let limit = time.saturating_sub(HORIZON);
+        while self.samples.len() > 2 && self.samples.front().is_some_and(|s| s.time < limit) {
             self.samples.pop_front();
         }
     }
@@ -189,20 +189,20 @@ impl VelocityTracker {
     ///
     /// [`Velocity::ZERO`] when there are not enough samples — never a guess.
     pub fn velocity(&self) -> Velocity {
-        let sampel: Vec<&Sample> = self.samples.iter().collect();
-        if sampel.len() < 2 {
+        let sample: Vec<&Sample> = self.samples.iter().collect();
+        if sample.len() < 2 {
             return Velocity::ZERO;
         }
-        let akhir = sampel[sampel.len() - 1];
+        let end = sample[sample.len() - 1];
         // Time relative to the last sample (≤ 0), in seconds. That way the
         // velocity we want is the linear coefficient at t = 0.
-        let t: Vec<f32> = sampel
+        let t: Vec<f32> = sample
             .iter()
-            .map(|s| -(akhir.time.saturating_sub(s.time).as_secs_f32()))
+            .map(|s| -(end.time.saturating_sub(s.time).as_secs_f32()))
             .collect();
-        let x: Vec<f32> = sampel.iter().map(|s| s.position.x).collect();
-        let y: Vec<f32> = sampel.iter().map(|s| s.position.y).collect();
-        Velocity::new(turunan_di_nol(&t, &x), turunan_di_nol(&t, &y))
+        let x: Vec<f32> = sample.iter().map(|s| s.position.x).collect();
+        let y: Vec<f32> = sample.iter().map(|s| s.position.y).collect();
+        Velocity::new(derivative_at_zero(&t, &x), derivative_at_zero(&t, &y))
     }
 
     /// The velocity with its magnitude already capped.
@@ -216,14 +216,14 @@ impl VelocityTracker {
 ///
 /// Falls back to a linear fit when there are fewer than three samples or when
 /// the normal equations are singular (all samples at the same instant).
-fn turunan_di_nol(t: &[f32], p: &[f32]) -> f32 {
+fn derivative_at_zero(t: &[f32], p: &[f32]) -> f32 {
     debug_assert_eq!(t.len(), p.len());
     if t.len() >= 3 {
-        if let Some(c) = kuadrat_terkecil::<3>(t, p) {
+        if let Some(c) = least_squares::<3>(t, p) {
             return c[1];
         }
     }
-    match kuadrat_terkecil::<2>(t, p) {
+    match least_squares::<2>(t, p) {
         Some(c) => c[1],
         None => 0.0,
     }
@@ -233,7 +233,7 @@ fn turunan_di_nol(t: &[f32], p: &[f32]) -> f32 {
 ///
 /// `N` is small (2 or 3), so Gaussian elimination with partial pivoting on an
 /// `N×N` matrix is more than enough — and allocation-free.
-fn kuadrat_terkecil<const N: usize>(t: &[f32], p: &[f32]) -> Option<[f32; N]> {
+fn least_squares<const N: usize>(t: &[f32], p: &[f32]) -> Option<[f32; N]> {
     if t.len() < N {
         return None;
     }
@@ -242,17 +242,17 @@ fn kuadrat_terkecil<const N: usize>(t: &[f32], p: &[f32]) -> Option<[f32; N]> {
     let mut b = [0.0f64; N];
     for (ti, pi) in t.iter().zip(p.iter()) {
         let ti = *ti as f64;
-        let mut pangkat = [0.0f64; N];
+        let mut power = [0.0f64; N];
         let mut v = 1.0f64;
-        for slot in pangkat.iter_mut() {
+        for slot in power.iter_mut() {
             *slot = v;
             v *= ti;
         }
         for j in 0..N {
             for k in 0..N {
-                a[j][k] += pangkat[j] * pangkat[k];
+                a[j][k] += power[j] * power[k];
             }
-            b[j] += pangkat[j] * *pi as f64;
+            b[j] += power[j] * *pi as f64;
         }
     }
 
@@ -274,9 +274,9 @@ fn kuadrat_terkecil<const N: usize>(t: &[f32], p: &[f32]) -> Option<[f32; N]> {
             if f == 0.0 {
                 continue;
             }
-            let baris = a[i];
-            for (c, nilai) in a[r].iter_mut().enumerate().skip(i) {
-                *nilai -= f * baris[c];
+            let row = a[i];
+            for (c, value) in a[r].iter_mut().enumerate().skip(i) {
+                *value -= f * row[c];
             }
             b[r] -= f * b[i];
         }
@@ -310,21 +310,21 @@ mod tests {
     }
 
     #[test]
-    fn tanpa_sampel_kecepatannya_nol() {
+    fn without_samples_the_velocity_is_zero() {
         let t = VelocityTracker::new();
         assert_eq!(t.velocity(), Velocity::ZERO);
         assert!(t.is_empty());
     }
 
     #[test]
-    fn satu_sampel_belum_cukup() {
+    fn one_sample_is_not_enough() {
         let mut t = VelocityTracker::new();
         t.add(ms(0), Point::new(0.0, 0.0));
         assert_eq!(t.velocity(), Velocity::ZERO);
     }
 
     #[test]
-    fn dua_sampel_memberi_beda_hingga() {
+    fn two_samples_give_a_finite_difference() {
         let mut t = VelocityTracker::new();
         t.add(ms(0), Point::new(0.0, 0.0));
         t.add(ms(10), Point::new(5.0, -2.0));
@@ -334,14 +334,11 @@ mod tests {
     }
 
     #[test]
-    fn gerak_lurus_beraturan_terbaca_persis() {
+    fn uniform_linear_motion_is_read_exactly() {
         let mut t = VelocityTracker::new();
         for i in 0..8 {
-            let waktu = i * 8;
-            t.add(
-                ms(waktu),
-                Point::new(-0.25 * waktu as f32, 1.2 * waktu as f32),
-            );
+            let time = i * 8;
+            t.add(ms(time), Point::new(-0.25 * time as f32, 1.2 * time as f32));
         }
         let v = t.velocity();
         assert!((v.x + 250.0).abs() < 1.0, "{v:?}");
@@ -349,24 +346,24 @@ mod tests {
     }
 
     #[test]
-    fn perlambatan_terbaca_bukan_rata_rata() {
+    fn deceleration_is_read_rather_than_averaged() {
         // p(t) = v₀t + ½at² with v₀ = 1000, a = −4000 → at t = 60 ms the true
         // velocity is 760, whereas the average over the motion is 880.
         let mut t = VelocityTracker::new();
         for i in 0..=6 {
-            let detik = i as f32 * 0.01;
-            let p = 1000.0 * detik - 2000.0 * detik * detik;
+            let seconds = i as f32 * 0.01;
+            let p = 1000.0 * seconds - 2000.0 * seconds * seconds;
             t.add(ms(i * 10), Point::new(0.0, p));
         }
         let v = t.velocity();
         assert!(
             (v.y - 760.0).abs() < 5.0,
-            "fit kuadratik harus menangkap perlambatan, dapat {v:?}"
+            "the quadratic fit must catch the deceleration, got {v:?}"
         );
     }
 
     #[test]
-    fn sampel_di_luar_horizon_dibuang() {
+    fn samples_outside_the_horizon_are_dropped() {
         let mut t = VelocityTracker::new();
         // An old, fast movement…
         for i in 0..5 {
@@ -374,16 +371,16 @@ mod tests {
         }
         // …then a long pause and a slow one.
         for i in 0..5 {
-            let waktu = 500 + i * 10;
-            t.add(ms(waktu), Point::new(0.0, 100.0 + i as f32));
+            let time = 500 + i * 10;
+            t.add(ms(time), Point::new(0.0, 100.0 + i as f32));
         }
-        assert!(t.len() <= 5, "sampel lama harus terbuang: {}", t.len());
+        assert!(t.len() <= 5, "old samples must be dropped: {}", t.len());
         let v = t.velocity();
-        assert!(v.y.abs() < 200.0, "kecepatan lama tidak boleh bocor: {v:?}");
+        assert!(v.y.abs() < 200.0, "the old velocity must not leak: {v:?}");
     }
 
     #[test]
-    fn diam_di_tempat_berarti_nol() {
+    fn standing_still_means_zero() {
         let mut t = VelocityTracker::new();
         for i in 0..6 {
             t.add(ms(i * 10), Point::new(40.0, 12.0));
@@ -392,7 +389,7 @@ mod tests {
     }
 
     #[test]
-    fn waktu_mundur_memulai_riwayat_baru() {
+    fn time_going_backwards_starts_a_new_history() {
         let mut t = VelocityTracker::new();
         for i in 0..5 {
             t.add(ms(100 + i * 10), Point::new(0.0, 10.0 * i as f32));
@@ -403,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn reset_membuang_gesture_sebelumnya() {
+    fn reset_discards_the_previous_gesture() {
         let mut t = VelocityTracker::new();
         for i in 0..5 {
             t.add(ms(i * 10), Point::new(0.0, 20.0 * i as f32));
@@ -414,7 +411,7 @@ mod tests {
     }
 
     #[test]
-    fn jumlah_sampel_dibatasi() {
+    fn sample_count_is_bounded() {
         let mut t = VelocityTracker::new();
         for i in 0..(MAX_SAMPLES as u64 * 3) {
             // Tightly spaced in time so it is not the horizon doing the
@@ -425,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn clamp_menjaga_arah() {
+    fn clamp_keeps_direction() {
         let v = Velocity::new(300.0, 400.0); // magnitude 500
         let c = v.clamp_magnitude(100.0);
         assert!((c.magnitude() - 100.0).abs() < 1e-3);
@@ -439,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn ambang_fling() {
+    fn fling_threshold() {
         assert!(Velocity::new(0.0, 900.0).is_fling(300.0));
         assert!(!Velocity::new(0.0, 100.0).is_fling(300.0));
     }

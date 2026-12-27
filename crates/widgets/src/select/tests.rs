@@ -25,45 +25,45 @@ use crate::overlay::{self, overlay_layer};
 use crate::Fonts;
 use crate::MIN_HIT_TARGET;
 
-const RUANG: Size = Size::new(640.0, 480.0);
-const OPSI: [&str; 4] = ["Rupiah", "Dolar AS", "Euro", "Yen"];
+const SPACE: Size = Size::new(640.0, 480.0);
+const OPTIONS: [&str; 4] = ["Rupiah", "Dollar (US)", "Euro", "Yen"];
 
-fn tema() -> Theme {
+fn theme() -> Theme {
     Theme::cupertino(Appearance::Dark)
 }
 
-fn pohon(view: impl Into<View>) -> RenderTree {
+fn sample_tree(view: impl Into<View>) -> RenderTree {
     let mut tree = RenderTree::new();
     reconcile(&mut tree, view);
-    tree.layout(BoxConstraints::tight(RUANG));
+    tree.layout(BoxConstraints::tight(SPACE));
     tree
 }
 
 /// The first node of type `T` in the tree.
-fn cari<T: silka_core::tree::RenderNode>(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
+fn find<T: silka_core::tree::RenderNode>(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
     if tree.node_ref::<T>(id).is_some() {
         return Some(id);
     }
     tree.children(id)
         .iter()
-        .find_map(|anak| cari::<T>(tree, *anak))
+        .find_map(|child| find::<T>(tree, *child))
 }
 
-fn pemicu(tree: &RenderTree) -> NodeId {
-    cari::<SelectTrigger>(tree, tree.root()).expect("pemicu select ada di pohon")
+fn trigger_rect(tree: &RenderTree) -> NodeId {
+    find::<SelectTrigger>(tree, tree.root()).expect("the select trigger is in the tree")
 }
 
-fn baris(tree: &RenderTree) -> Vec<NodeId> {
+fn row(tree: &RenderTree) -> Vec<NodeId> {
     let mut out = Vec::new();
-    fn telusuri(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn traverse(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if tree.node_ref::<SelectOption>(id).is_some() {
             out.push(id);
         }
-        for anak in tree.children(id) {
-            telusuri(tree, *anak, out);
+        for child in tree.children(id) {
+            traverse(tree, *child, out);
         }
     }
-    telusuri(tree, tree.root(), &mut out);
+    traverse(tree, tree.root(), &mut out);
     out
 }
 
@@ -73,19 +73,17 @@ fn baris(tree: &RenderTree) -> Vec<NodeId> {
 /// and a control handed tight constraints is obliged to fill them (Flutter-style
 /// box constraints). It is the column in between that returns the control to its
 /// natural size — exactly what happens on a real page.
-fn sendiri(view: impl Into<View>) -> View {
+fn own(view: impl Into<View>) -> View {
     column([view.into()]).into()
 }
 
 /// The full page: the trigger inside the content, the popup in the overlay layer.
-fn halaman(s: &Select) -> View {
-    overlay_layer(sendiri(s.trigger()))
-        .overlay(s.popup())
-        .into()
+fn page_view(s: &Select) -> View {
+    overlay_layer(own(s.trigger())).overlay(s.popup()).into()
 }
 
-fn select_uji(fonts: &Fonts, t: &Theme, state: SelectState) -> Select {
-    select_in(fonts, t, OPSI).label("Mata uang").state(state)
+fn test_select(fonts: &Fonts, t: &Theme, state: SelectState) -> Select {
+    select_in(fonts, t, OPTIONS).label("Currency").state(state)
 }
 
 fn scene(tree: &mut RenderTree, t: &Theme) -> Scene {
@@ -94,19 +92,19 @@ fn scene(tree: &mut RenderTree, t: &Theme) -> Scene {
     s
 }
 
-fn klik(router: &mut InputRouter, tree: &mut RenderTree, titik: Point) {
+fn click(router: &mut InputRouter, tree: &mut RenderTree, point: Point) {
     for e in [
-        PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-        PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+        PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+        PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
             .button(PointerButton::Primary),
-        PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+        PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
             .button(PointerButton::Primary),
     ] {
         router.dispatch(tree, &Event::Pointer(e));
     }
 }
 
-fn tekan(router: &mut InputRouter, tree: &mut RenderTree, code: KeyCode) {
+fn press(router: &mut InputRouter, tree: &mut RenderTree, code: KeyCode) {
     router.dispatch(
         tree,
         &Event::Key(KeyEvent::pressed(code, Duration::from_millis(10))),
@@ -118,19 +116,19 @@ fn tekan(router: &mut InputRouter, tree: &mut RenderTree, code: KeyCode) {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn membuka_menyorot_yang_terpilih() {
+fn opening_highlights_the_selected_one() {
     let mut s = SelectState::with_selected(2);
     assert!(s.apply(SelectIntent::Open(Rect::new(10.0, 20.0, 100.0, 44.0)), 4, 4));
     assert!(s.open);
     assert_eq!(
         s.highlight, 2,
-        "popup terbuka dengan sorotan di pilihan aktif"
+        "the popup opens with the highlight on the active choice"
     );
     assert_eq!(s.anchor, Anchor::Rect(Rect::new(10.0, 20.0, 100.0, 44.0)));
 }
 
 #[test]
-fn sorotan_dijepit_ke_rentang_yang_sah() {
+fn highlight_is_clamped_to_the_valid_range() {
     let mut s = SelectState::new();
     s.apply(SelectIntent::Highlight(99), 4, 4);
     assert_eq!(s.highlight, 3);
@@ -138,33 +136,33 @@ fn sorotan_dijepit_ke_rentang_yang_sah() {
     assert_eq!(s.highlight, 0);
 
     // An empty list must not produce any index at all.
-    let mut kosong = SelectState::new();
-    kosong.apply(SelectIntent::Highlight(5), 0, 4);
-    assert_eq!(kosong.highlight, 0);
-    assert_eq!(kosong.selected, None);
+    let mut empty = SelectState::new();
+    empty.apply(SelectIntent::Highlight(5), 0, 4);
+    assert_eq!(empty.highlight, 0);
+    assert_eq!(empty.selected, None);
 }
 
 #[test]
-fn memilih_menutup_dan_menyimpan_pilihan() {
+fn choosing_closes_and_stores_the_choice() {
     let mut s = SelectState::new();
     s.apply(SelectIntent::Open(Rect::default()), 4, 4);
     assert!(s.apply(SelectIntent::Commit(3), 4, 4));
     assert_eq!(s.selected, Some(3));
-    assert!(!s.open, "memilih selalu menutup popup");
+    assert!(!s.open, "choosing always closes the popup");
     // An out-of-range commit is clamped, not turned into a phantom index.
     s.apply(SelectIntent::Commit(9), 4, 4);
     assert_eq!(s.selected, Some(3));
 }
 
 #[test]
-fn niat_yang_tidak_mengubah_apa_pun_melapor_tidak_berubah() {
+fn intent_that_changes_nothing_reports_unchanged() {
     let mut s = SelectState::with_selected(1);
-    assert!(!s.apply(SelectIntent::Close, 4, 4), "sudah tertutup");
-    assert!(!s.apply(SelectIntent::Highlight(1), 4, 4), "sudah di sana");
+    assert!(!s.apply(SelectIntent::Close, 4, 4), "already closed");
+    assert!(!s.apply(SelectIntent::Highlight(1), 4, 4), "already there");
 }
 
 #[test]
-fn jendela_gulir_mengikuti_sorotan_seminimal_mungkin() {
+fn scroll_window_follows_the_highlight_as_little_as_possible() {
     // 10 options, 4 visible rows.
     let mut s = SelectState::new();
     s.apply(SelectIntent::Open(Rect::default()), 10, 4);
@@ -173,7 +171,7 @@ fn jendela_gulir_mengikuti_sorotan_seminimal_mungkin() {
     // Down to the last visible row: the window has not moved yet.
     for i in 1..=3 {
         s.apply(SelectIntent::Highlight(i), 10, 4);
-        assert_eq!(s.first_visible, 0, "sorotan {i} masih terlihat");
+        assert_eq!(s.first_visible, 0, "highlight {i} is still visible");
     }
     // Going past it shifts the window by **one** row, never a jump.
     s.apply(SelectIntent::Highlight(4), 10, 4);
@@ -181,7 +179,7 @@ fn jendela_gulir_mengikuti_sorotan_seminimal_mungkin() {
     s.apply(SelectIntent::Highlight(9), 10, 4);
     assert_eq!(
         s.first_visible, 6,
-        "baris terakhir menempel di dasar jendela"
+        "the last row sticks to the bottom of the window"
     );
     // Back up to the top.
     s.apply(SelectIntent::Highlight(0), 10, 4);
@@ -192,16 +190,16 @@ fn jendela_gulir_mengikuti_sorotan_seminimal_mungkin() {
 }
 
 #[test]
-fn typeahead_mencari_tanpa_peduli_besar_kecil() {
-    let opsi: Vec<String> = OPSI.iter().map(|s| s.to_string()).collect();
-    assert_eq!(cari_awalan(&opsi, "do"), Some(1));
-    assert_eq!(cari_awalan(&opsi, "y"), Some(3));
-    assert_eq!(cari_awalan(&opsi, "z"), None);
-    assert_eq!(cari_awalan(&opsi, ""), None);
+fn typeahead_searches_case_insensitively() {
+    let options: Vec<String> = OPTIONS.iter().map(|s| s.to_string()).collect();
+    assert_eq!(find_prefix(&options, "do"), Some(1));
+    assert_eq!(find_prefix(&options, "y"), Some(3));
+    assert_eq!(find_prefix(&options, "z"), None);
+    assert_eq!(find_prefix(&options, ""), None);
 }
 
 #[test]
-fn segitiga_membalik_arah_saat_terbuka() {
+fn triangle_flips_direction_when_open() {
     // Closed: the topmost bar is the widest (pointing down).
     assert!(bar_width(8.0, 0, 0.0) > bar_width(8.0, 4, 0.0));
     // Open: the other way round.
@@ -211,7 +209,7 @@ fn segitiga_membalik_arah_saat_terbuka() {
     for i in 0..5 {
         for p in [0.0, 0.25, 0.5, 1.0] {
             let w = bar_width(8.0, i, p);
-            assert!((0.0..=8.0).contains(&w), "bilah {i} @ {p} = {w}");
+            assert!((0.0..=8.0).contains(&w), "strip {i} @ {p} = {w}");
         }
     }
 }
@@ -221,80 +219,80 @@ fn segitiga_membalik_arah_saat_terbuka() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn hit_target_pemicu_44pt_dan_baris_dari_token_menu_row() {
+fn trigger_hit_target_is_44pt_and_rows_use_the_menu_row_token() {
     use silka_theme::ControlToken;
 
     let f = Fonts::bundled_only();
-    let t = tema();
-    let s = select_uji(&f, &t, SelectState::with_selected(0)).open(true);
-    let mut tree = pohon(halaman(&s));
+    let t = theme();
+    let s = test_select(&f, &t, SelectState::with_selected(0)).open(true);
+    let mut tree = sample_tree(page_view(&s));
     overlay::settle(&mut tree);
-    tree.layout(BoxConstraints::tight(RUANG));
+    tree.layout(BoxConstraints::tight(SPACE));
 
     // The trigger is a control: the medium control token, clamped up by the
     // HIG floor. It must still answer 44pt under every density.
-    let ukuran = tree.size(pemicu(&tree));
+    let size = tree.size(trigger_rect(&tree));
     assert!(
-        ukuran.height >= t.hit_target_of(ControlToken::Md),
-        "pemicu cuma {ukuran:?} (HIG minta {MIN_HIT_TARGET}pt)"
+        size.height >= t.hit_target_of(ControlToken::Md),
+        "the trigger is only {size:?} (HIG asks for {MIN_HIT_TARGET}pt)"
     );
-    assert!(ukuran.width > 0.0);
+    assert!(size.width > 0.0);
 
     // Popup rows are content, not controls: the menu-row token, no 44pt floor.
     // A 12-option popup at 44pt a row is a second window, not a menu.
-    let diharapkan = t.control_of(ControlToken::MenuRow);
-    let baris = baris(&tree);
-    assert_eq!(baris.len(), OPSI.len());
-    for id in baris {
+    let wanted = t.control_of(ControlToken::MenuRow);
+    let row = row(&tree);
+    assert_eq!(row.len(), OPTIONS.len());
+    for id in row {
         assert_eq!(
             tree.size(id).height,
-            diharapkan,
-            "baris {id:?} harus tinggi MenuRow ({diharapkan}pt), bukan 44pt"
+            wanted,
+            "row {id:?} must be MenuRow tall ({wanted}pt), not 44pt"
         );
     }
 }
 
 #[test]
-fn lebar_diukur_dari_pilihan_terpanjang() {
+fn width_is_measured_from_the_longest_choice() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let pendek = select_in(&f, &t, ["A", "B"]);
-    let panjang = select_in(&f, &t, ["A", "Sebuah pilihan yang sangat panjang sekali"]);
+    let t = theme();
+    let short = select_in(&f, &t, ["A", "B"]);
+    let length = select_in(&f, &t, ["A", "A choice that is really very long indeed"]);
     assert!(
-        panjang.width_value() > pendek.width_value(),
-        "lebar harus mengikuti pilihan terpanjang: {} vs {}",
-        panjang.width_value(),
-        pendek.width_value()
+        length.width_value() > short.width_value(),
+        "the width must follow the longest choice: {} vs {}",
+        length.width_value(),
+        short.width_value()
     );
 
     // An explicit width wins, and the trigger really is that wide.
-    let dipaksa = select_in(&f, &t, OPSI).width(320.0);
-    assert_eq!(dipaksa.width_value(), 320.0);
-    let tree = pohon(sendiri(dipaksa.trigger()));
-    assert_eq!(tree.size(pemicu(&tree)).width, 320.0);
+    let forced = select_in(&f, &t, OPTIONS).width(320.0);
+    assert_eq!(forced.width_value(), 320.0);
+    let tree = sample_tree(own(forced.trigger()));
+    assert_eq!(tree.size(trigger_rect(&tree)).width, 320.0);
 }
 
 #[test]
-fn panel_selebar_pemicu_di_kedua_preset() {
+fn panel_is_as_wide_as_the_trigger_in_both_presets() {
     let f = Fonts::bundled_only();
     for preset in Preset::ALL {
         for appearance in [Appearance::Light, Appearance::Dark] {
             let t = Theme::new(preset, appearance);
-            let s = select_uji(&f, &t, SelectState::with_selected(0)).open(true);
-            let mut tree = pohon(halaman(&s));
+            let s = test_select(&f, &t, SelectState::with_selected(0)).open(true);
+            let mut tree = sample_tree(page_view(&s));
             overlay::settle(&mut tree);
-            tree.layout(BoxConstraints::tight(RUANG));
+            tree.layout(BoxConstraints::tight(SPACE));
 
-            let lebar_pemicu = tree.size(pemicu(&tree)).width;
+            let trigger_width = tree.size(trigger_rect(&tree)).width;
             let panel = tree
                 .node_ref::<crate::overlay::OverlayEntry>(
-                    cari::<crate::overlay::OverlayEntry>(&tree, tree.root()).expect("overlay"),
+                    find::<crate::overlay::OverlayEntry>(&tree, tree.root()).expect("overlay"),
                 )
                 .expect("overlay")
                 .panel_rect();
             assert_eq!(
-                panel.size.width, lebar_pemicu,
-                "{preset:?}/{appearance:?}: panel harus selebar pemicunya"
+                panel.size.width, trigger_width,
+                "{preset:?}/{appearance:?}: the panel must be as wide as its trigger"
             );
             assert!(panel.size.height > 0.0);
         }
@@ -302,19 +300,19 @@ fn panel_selebar_pemicu_di_kedua_preset() {
 }
 
 #[test]
-fn seluruh_warna_datang_dari_token_di_kedua_preset() {
+fn all_colors_come_from_tokens_in_both_presets() {
     let f = Fonts::bundled_only();
     for preset in Preset::ALL {
         for appearance in [Appearance::Light, Appearance::Dark] {
             let t = Theme::new(preset, appearance);
-            let s = select_uji(&f, &t, SelectState::with_selected(1)).open(true);
-            let mut tree = pohon(halaman(&s));
+            let s = test_select(&f, &t, SelectState::with_selected(1)).open(true);
+            let mut tree = sample_tree(page_view(&s));
             overlay::settle(&mut tree);
             crate::motion::settle(&mut tree);
-            tree.layout(BoxConstraints::tight(RUANG));
+            tree.layout(BoxConstraints::tight(SPACE));
             let sc = scene(&mut tree, &t);
 
-            let sah = |c: Color| {
+            let is_valid = |c: Color| {
                 c.a == 0.0
                     || c == t.color.surface
                     || c == t.color.surface_hover
@@ -333,13 +331,13 @@ fn seluruh_warna_datang_dari_token_di_kedua_preset() {
                 match cmd {
                     Command::Quad(q) => {
                         assert!(
-                            sah(q.background),
-                            "{preset:?}/{appearance:?}: latar lepas token {:?}",
+                            is_valid(q.background),
+                            "{preset:?}/{appearance:?}: the background does not come from a token {:?}",
                             q.background
                         );
                         assert!(
-                            q.border_width == 0.0 || sah(q.border_color),
-                            "{preset:?}/{appearance:?}: border lepas token {:?}",
+                            q.border_width == 0.0 || is_valid(q.border_color),
+                            "{preset:?}/{appearance:?}: the border does not come from a token {:?}",
                             q.border_color
                         );
                         // The corner style always belongs to the preset
@@ -347,8 +345,8 @@ fn seluruh_warna_datang_dari_token_di_kedua_preset() {
                         assert_eq!(q.corners.style, t.radius.style);
                     }
                     Command::GlyphRun(r) => assert!(
-                        sah(r.color),
-                        "{preset:?}/{appearance:?}: teks lepas token {:?}",
+                        is_valid(r.color),
+                        "{preset:?}/{appearance:?}: the text does not come from a token {:?}",
                         r.color
                     ),
                     _ => {}
@@ -363,72 +361,76 @@ fn seluruh_warna_datang_dari_token_di_kedua_preset() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn pemicu_dibacakan_sebagai_tombol_bernilai_dengan_aksi_buka() {
+fn trigger_is_announced_as_a_button_with_a_value_and_an_open_action() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let tertutup = pohon(halaman(&select_uji(&f, &t, SelectState::with_selected(1))));
-    let a11y = tertutup.access_tree(None);
+    let t = theme();
+    let shut = sample_tree(page_view(&test_select(
+        &f,
+        &t,
+        SelectState::with_selected(1),
+    )));
+    let a11y = shut.access_tree(None);
     let e = a11y
-        .find_label("Mata uang")
+        .find_label("Currency")
         .unwrap_or_else(|| panic!("{}", a11y.dump()));
     assert_eq!(e.node.role, AccessRole::Button);
-    assert_eq!(e.node.value.as_deref(), Some("Dolar AS"));
+    assert_eq!(e.node.value.as_deref(), Some("Dollar (US)"));
     assert!(e.node.actions.contains(AccessActions::CLICK));
     assert!(e.node.actions.contains(AccessActions::FOCUS));
     assert!(
         e.node.actions.contains(AccessActions::EXPAND),
-        "select tertutup mengumumkan bisa dibuka:\n{}",
+        "a closed select announces that it can be opened:\n{}",
         a11y.dump()
     );
 
     // The control's name is announced once, not twice (label + inner text).
-    let jumlah = a11y
+    let count = a11y
         .entries()
         .iter()
-        .filter(|x| x.node.label.as_deref() == Some("Mata uang"))
+        .filter(|x| x.node.label.as_deref() == Some("Currency"))
         .count();
-    assert_eq!(jumlah, 1, "{}", a11y.dump());
+    assert_eq!(count, 1, "{}", a11y.dump());
 
     // A closed popup does not exist at all for assistive technology.
     assert!(a11y.find_role(AccessRole::MenuItem).is_none());
 }
 
 #[test]
-fn popup_terbuka_menjadi_menu_dengan_item_bertanda() {
+fn open_popup_becomes_a_menu_with_marked_items() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let s = select_uji(&f, &t, SelectState::with_selected(2)).open(true);
-    let mut tree = pohon(halaman(&s));
+    let t = theme();
+    let s = test_select(&f, &t, SelectState::with_selected(2)).open(true);
+    let mut tree = sample_tree(page_view(&s));
     overlay::settle(&mut tree);
-    tree.layout(BoxConstraints::tight(RUANG));
+    tree.layout(BoxConstraints::tight(SPACE));
 
     let a11y = tree.access_tree(None);
-    let pemicu = a11y.find_label("Mata uang").expect("pemicu");
+    let trigger_rect = a11y.find_label("Currency").expect("trigger");
     assert!(
-        pemicu.node.actions.contains(AccessActions::COLLAPSE),
-        "select terbuka mengumumkan bisa ditutup"
+        trigger_rect.node.actions.contains(AccessActions::COLLAPSE),
+        "an open select announces that it can be closed"
     );
 
     let menu = a11y
         .find_role(AccessRole::Menu)
         .unwrap_or_else(|| panic!("{}", a11y.dump()));
-    assert_eq!(menu.node.label.as_deref(), Some("Mata uang"));
+    assert_eq!(menu.node.label.as_deref(), Some("Currency"));
 
     let item: Vec<_> = a11y
         .entries()
         .iter()
         .filter(|e| e.node.role == AccessRole::MenuItem)
         .collect();
-    assert_eq!(item.len(), OPSI.len(), "{}", a11y.dump());
+    assert_eq!(item.len(), OPTIONS.len(), "{}", a11y.dump());
     for (i, e) in item.iter().enumerate() {
-        assert_eq!(e.node.label.as_deref(), Some(OPSI[i]));
+        assert_eq!(e.node.label.as_deref(), Some(OPTIONS[i]));
         assert!(e.node.actions.contains(AccessActions::CLICK));
-        let harus = if i == 2 {
+        let must = if i == 2 {
             silka_core::access::AccessToggled::On
         } else {
             silka_core::access::AccessToggled::Off
         };
-        assert_eq!(e.node.toggled, Some(harus), "item {i}");
+        assert_eq!(e.node.toggled, Some(must), "item {i}");
     }
 }
 
@@ -438,7 +440,7 @@ fn popup_terbuka_menjadi_menu_dengan_item_bertanda() {
 
 /// Assemble a select page whose state lives in a signal, then run `f` against a
 /// tree that is always rebuilt from the latest state.
-struct Uji {
+struct Test {
     /// The signal runtime must outlive the test: the signals die with it.
     _rt: Runtime,
     fonts: Fonts,
@@ -446,256 +448,264 @@ struct Uji {
     state: silka_core::signals::Signal<SelectState>,
     tree: RenderTree,
     router: InputRouter,
-    dipilih: Rc<RefCell<Vec<usize>>>,
+    picked: Rc<RefCell<Vec<usize>>>,
 }
 
-impl Uji {
-    fn baru(awal: SelectState) -> Self {
+impl Test {
+    fn new(initial: SelectState) -> Self {
         let rt = Runtime::new();
-        let state = rt.signal(awal);
-        let mut uji = Self {
+        let state = rt.signal(initial);
+        let mut test = Self {
             _rt: rt,
             fonts: Fonts::bundled_only(),
-            theme: tema(),
+            theme: theme(),
             state,
             tree: RenderTree::new(),
             router: InputRouter::new(),
-            dipilih: Rc::new(RefCell::new(Vec::new())),
+            picked: Rc::new(RefCell::new(Vec::new())),
         };
-        uji.bangun();
-        uji
+        test.build();
+        test
     }
 
     fn select(&self) -> Select {
-        let catat = self.dipilih.clone();
-        select_in(&self.fonts, &self.theme, OPSI)
-            .label("Mata uang")
+        let note_down = self.picked.clone();
+        select_in(&self.fonts, &self.theme, OPTIONS)
+            .label("Currency")
             .bind(self.state)
             .max_visible(3)
-            .on_select(move |i| catat.borrow_mut().push(i))
+            .on_select(move |i| note_down.borrow_mut().push(i))
     }
 
     /// One "frame": rebuild the view from the latest state, then lay it out.
-    fn bangun(&mut self) {
+    fn build(&mut self) {
         let s = self.select();
-        let view = overlay_layer(sendiri(s.trigger())).overlay(s.popup());
+        let view = overlay_layer(own(s.trigger())).overlay(s.popup());
         reconcile(&mut self.tree, view);
-        self.tree.layout(BoxConstraints::tight(RUANG));
+        self.tree.layout(BoxConstraints::tight(SPACE));
         overlay::settle(&mut self.tree);
         crate::motion::settle(&mut self.tree);
-        self.tree.layout(BoxConstraints::tight(RUANG));
+        self.tree.layout(BoxConstraints::tight(SPACE));
         let _ = self.router.sync(&mut self.tree);
     }
 
-    fn keadaan(&self) -> SelectState {
+    fn state(&self) -> SelectState {
         self.state.peek()
     }
 
-    fn kotak_pemicu(&self) -> Rect {
-        self.tree.bounds(pemicu(&self.tree))
+    fn trigger_box(&self) -> Rect {
+        self.tree.bounds(trigger_rect(&self.tree))
     }
 
-    fn klik(&mut self, titik: Point) {
-        klik(&mut self.router, &mut self.tree, titik);
-        self.bangun();
+    fn click(&mut self, point: Point) {
+        click(&mut self.router, &mut self.tree, point);
+        self.build();
     }
 
-    fn tekan(&mut self, code: KeyCode) {
-        tekan(&mut self.router, &mut self.tree, code);
-        self.bangun();
+    fn press(&mut self, code: KeyCode) {
+        press(&mut self.router, &mut self.tree, code);
+        self.build();
     }
 
     /// Press a key at a specific time — the gap between keystrokes is exactly
     /// what decides whether typeahead extends the prefix or starts a new one.
-    fn tekan_pada(&mut self, code: KeyCode, ms: u64) {
+    fn press_at(&mut self, code: KeyCode, ms: u64) {
         self.router.dispatch(
             &mut self.tree,
             &Event::Key(KeyEvent::pressed(code, Duration::from_millis(ms))),
         );
-        self.bangun();
+        self.build();
     }
 
-    fn fokus_ke_pemicu(&mut self) {
-        let id = pemicu(&self.tree);
+    fn focus_trigger(&mut self) {
+        let id = trigger_rect(&self.tree);
         self.router.focus_node(&mut self.tree, Some(id));
-        self.bangun();
+        self.build();
     }
 }
 
 #[test]
-fn klik_membuka_lalu_memilih_baris_menutup_dan_mengubah_nilai() {
-    let mut u = Uji::baru(SelectState::new());
-    assert!(!u.keadaan().open);
-    assert_eq!(u.keadaan().selected, None);
+fn click_opens_then_choosing_a_row_closes_and_changes_the_value() {
+    let mut u = Test::new(SelectState::new());
+    assert!(!u.state().open);
+    assert_eq!(u.state().selected, None);
 
-    let kotak = u.kotak_pemicu();
-    u.klik(kotak.center());
-    assert!(u.keadaan().open, "klik membuka popup");
+    let bounds = u.trigger_box();
+    u.click(bounds.center());
+    assert!(u.state().open, "a click opens the popup");
     // The anchor is the trigger's actual rect, not a guess.
-    assert_eq!(u.keadaan().anchor, Anchor::Rect(kotak));
+    assert_eq!(u.state().anchor, Anchor::Rect(bounds));
 
-    let baris = baris(&u.tree);
-    assert_eq!(baris.len(), OPSI.len());
-    let sasaran = u.tree.bounds(baris[2]).center();
-    u.klik(sasaran);
-    assert_eq!(u.keadaan().selected, Some(2));
-    assert!(!u.keadaan().open, "memilih menutup popup");
-    assert_eq!(*u.dipilih.borrow(), vec![2], "on_select dipanggil sekali");
+    let row = row(&u.tree);
+    assert_eq!(row.len(), OPTIONS.len());
+    let target = u.tree.bounds(row[2]).center();
+    u.click(target);
+    assert_eq!(u.state().selected, Some(2));
+    assert!(!u.state().open, "choosing closes the popup");
+    assert_eq!(*u.picked.borrow(), vec![2], "on_select is called once");
 }
 
 #[test]
-fn klik_di_luar_panel_menutup_tanpa_mengubah_pilihan() {
-    let mut u = Uji::baru(SelectState::with_selected(1));
-    let kotak = u.kotak_pemicu();
-    u.klik(kotak.center());
-    assert!(u.keadaan().open);
+fn clicking_outside_the_panel_closes_without_changing_the_choice() {
+    let mut u = Test::new(SelectState::with_selected(1));
+    let bounds = u.trigger_box();
+    u.click(bounds.center());
+    assert!(u.state().open);
 
     // Bottom-right corner of the layer: far from any panel.
-    u.klik(Point::new(RUANG.width - 4.0, RUANG.height - 4.0));
-    assert!(!u.keadaan().open, "klik di luar menutup popup");
-    assert_eq!(u.keadaan().selected, Some(1), "pilihan tidak berubah");
-    assert!(u.dipilih.borrow().is_empty());
+    u.click(Point::new(SPACE.width - 4.0, SPACE.height - 4.0));
+    assert!(!u.state().open, "a click outside closes the popup");
+    assert_eq!(u.state().selected, Some(1), "the choice does not change");
+    assert!(u.picked.borrow().is_empty());
 }
 
 #[test]
-fn keyboard_membuka_menyusuri_dan_memilih_tanpa_mouse() {
-    let mut u = Uji::baru(SelectState::new());
-    u.fokus_ke_pemicu();
+fn keyboard_opens_navigates_and_chooses_without_a_mouse() {
+    let mut u = Test::new(SelectState::new());
+    u.focus_trigger();
 
     // Space opens; the highlight starts at the active option (none yet = 0).
-    u.tekan(KeyCode::Named(NamedKey::Space));
-    assert!(u.keadaan().open);
-    assert_eq!(u.keadaan().highlight, 0);
+    u.press(KeyCode::Named(NamedKey::Space));
+    assert!(u.state().open);
+    assert_eq!(u.state().highlight, 0);
 
-    u.tekan(KeyCode::Named(NamedKey::ArrowDown));
-    u.tekan(KeyCode::Named(NamedKey::ArrowDown));
-    assert_eq!(u.keadaan().highlight, 2);
-    u.tekan(KeyCode::Named(NamedKey::ArrowUp));
-    assert_eq!(u.keadaan().highlight, 1);
-    u.tekan(KeyCode::Named(NamedKey::End));
-    assert_eq!(u.keadaan().highlight, OPSI.len() - 1);
-    u.tekan(KeyCode::Named(NamedKey::Home));
-    assert_eq!(u.keadaan().highlight, 0);
+    u.press(KeyCode::Named(NamedKey::ArrowDown));
+    u.press(KeyCode::Named(NamedKey::ArrowDown));
+    assert_eq!(u.state().highlight, 2);
+    u.press(KeyCode::Named(NamedKey::ArrowUp));
+    assert_eq!(u.state().highlight, 1);
+    u.press(KeyCode::Named(NamedKey::End));
+    assert_eq!(u.state().highlight, OPTIONS.len() - 1);
+    u.press(KeyCode::Named(NamedKey::Home));
+    assert_eq!(u.state().highlight, 0);
 
     // An arrow at the end does not wrap — it stops (the native menu habit).
-    u.tekan(KeyCode::Named(NamedKey::ArrowUp));
-    assert_eq!(u.keadaan().highlight, 0);
+    u.press(KeyCode::Named(NamedKey::ArrowUp));
+    assert_eq!(u.state().highlight, 0);
 
-    u.tekan(KeyCode::Named(NamedKey::ArrowDown));
-    u.tekan(KeyCode::Named(NamedKey::Enter));
-    assert_eq!(u.keadaan().selected, Some(1));
-    assert!(!u.keadaan().open);
-    assert_eq!(*u.dipilih.borrow(), vec![1]);
+    u.press(KeyCode::Named(NamedKey::ArrowDown));
+    u.press(KeyCode::Named(NamedKey::Enter));
+    assert_eq!(u.state().selected, Some(1));
+    assert!(!u.state().open);
+    assert_eq!(*u.picked.borrow(), vec![1]);
 }
 
 #[test]
-fn dua_panah_beruntun_sebelum_frame_berikutnya_tetap_dua_langkah() {
+fn two_quick_arrows_before_the_next_frame_are_still_two_steps() {
     // Keystrokes arriving faster than frames must not be lost: the node keeps
     // its own highlight instead of waiting for props to come back.
-    let mut u = Uji::baru(SelectState::new());
-    u.fokus_ke_pemicu();
-    u.tekan(KeyCode::Named(NamedKey::Space));
+    let mut u = Test::new(SelectState::new());
+    u.focus_trigger();
+    u.press(KeyCode::Named(NamedKey::Space));
 
-    tekan(
+    press(
         &mut u.router,
         &mut u.tree,
         KeyCode::Named(NamedKey::ArrowDown),
     );
-    tekan(
+    press(
         &mut u.router,
         &mut u.tree,
         KeyCode::Named(NamedKey::ArrowDown),
     );
-    assert_eq!(u.keadaan().highlight, 2, "dua panah = dua langkah");
+    assert_eq!(u.state().highlight, 2, "two arrows = two steps");
 }
 
 #[test]
-fn escape_menutup_popup_tanpa_memilih() {
-    let mut u = Uji::baru(SelectState::with_selected(0));
-    u.fokus_ke_pemicu();
-    u.tekan(KeyCode::Named(NamedKey::ArrowDown));
-    assert!(u.keadaan().open, "panah bawah membuka popup yang tertutup");
-    u.tekan(KeyCode::Named(NamedKey::ArrowDown));
-    assert_eq!(u.keadaan().highlight, 1);
+fn escape_closes_the_popup_without_choosing() {
+    let mut u = Test::new(SelectState::with_selected(0));
+    u.focus_trigger();
+    u.press(KeyCode::Named(NamedKey::ArrowDown));
+    assert!(u.state().open, "the down arrow opens a closed popup");
+    u.press(KeyCode::Named(NamedKey::ArrowDown));
+    assert_eq!(u.state().highlight, 1);
 
-    u.tekan(KeyCode::Named(NamedKey::Escape));
-    assert!(!u.keadaan().open);
-    assert_eq!(u.keadaan().selected, Some(0), "Esc tidak mengubah pilihan");
+    u.press(KeyCode::Named(NamedKey::Escape));
+    assert!(!u.state().open);
+    assert_eq!(
+        u.state().selected,
+        Some(0),
+        "Esc does not change the choice"
+    );
 }
 
 #[test]
-fn typeahead_melompat_ke_pilihan_yang_cocok() {
-    let mut u = Uji::baru(SelectState::new());
-    u.fokus_ke_pemicu();
+fn typeahead_jumps_to_the_matching_choice() {
+    let mut u = Test::new(SelectState::new());
+    u.focus_trigger();
 
     // Closed: typing selects outright (macOS pop-up button).
-    u.tekan_pada(KeyCode::Character('y'), 100);
-    assert_eq!(u.keadaan().selected, Some(3));
-    assert!(!u.keadaan().open);
+    u.press_at(KeyCode::Character('y'), 100);
+    assert_eq!(u.state().selected, Some(3));
+    assert!(!u.state().open);
 
     // Open: typing only moves the highlight. The gap is long, so the earlier
     // prefix has been forgotten and "E" stands on its own.
-    u.tekan(KeyCode::Named(NamedKey::Space));
-    u.tekan_pada(KeyCode::Character('E'), 3_000);
-    assert_eq!(u.keadaan().highlight, 2, "huruf besar pun cocok");
-    assert_eq!(u.keadaan().selected, Some(3), "sorotan bukan pilihan");
+    u.press(KeyCode::Named(NamedKey::Space));
+    u.press_at(KeyCode::Character('E'), 3_000);
+    assert_eq!(u.state().highlight, 2, "uppercase letters match too");
+    assert_eq!(
+        u.state().selected,
+        Some(3),
+        "the highlight is not the choice"
+    );
 
     // Letters arriving in quick succession pile up into one prefix: "d" then
     // "o" searches for "do", not "o".
-    u.tekan_pada(KeyCode::Character('d'), 4_000);
-    assert_eq!(u.keadaan().highlight, 1, "\"d\" → Dolar AS");
-    u.tekan_pada(KeyCode::Character('o'), 4_100);
-    assert_eq!(u.keadaan().highlight, 1, "\"do\" tetap Dolar AS");
+    u.press_at(KeyCode::Character('d'), 4_000);
+    assert_eq!(u.state().highlight, 1, "\"d\" → Dollar (US)");
+    u.press_at(KeyCode::Character('o'), 4_100);
+    assert_eq!(u.state().highlight, 1, "\"do\" is still Dollar (US)");
 
     // A prefix that matches nothing falls back to the last letter, not silence.
-    u.tekan_pada(KeyCode::Character('r'), 4_200);
-    assert_eq!(u.keadaan().highlight, 0, "\"dor\" gagal → \"r\" → Rupiah");
+    u.press_at(KeyCode::Character('r'), 4_200);
+    assert_eq!(u.state().highlight, 0, "\"dor\" fails → \"r\" → Rupiah");
 }
 
 #[test]
-fn penunjuk_yang_lewat_memindahkan_sorotan() {
-    let mut u = Uji::baru(SelectState::new());
-    let kotak = u.kotak_pemicu();
-    u.klik(kotak.center());
+fn passing_pointer_moves_the_highlight() {
+    let mut u = Test::new(SelectState::new());
+    let bounds = u.trigger_box();
+    u.click(bounds.center());
 
-    let baris = baris(&u.tree);
-    let titik = u.tree.bounds(baris[2]).center();
+    let row = row(&u.tree);
+    let point = u.tree.bounds(row[2]).center();
     u.router.dispatch(
         &mut u.tree,
         &Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            titik,
+            point,
             Duration::from_millis(20),
         )),
     );
-    u.bangun();
-    assert_eq!(u.keadaan().highlight, 2);
-    assert!(u.keadaan().open, "hover tidak menutup apa pun");
+    u.build();
+    assert_eq!(u.state().highlight, 2);
+    assert!(u.state().open, "hover closes nothing");
 }
 
 #[test]
-fn select_mati_tidak_bisa_dibuka_dan_tidak_bisa_di_tab() {
+fn disabled_select_cannot_be_opened_or_reached_by_tab() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let dibuka = Rc::new(RefCell::new(0u32));
-    let catat = dibuka.clone();
-    let s = select_in(&f, &t, OPSI)
-        .label("Mata uang")
+    let t = theme();
+    let opened = Rc::new(RefCell::new(0u32));
+    let note_down = opened.clone();
+    let s = select_in(&f, &t, OPTIONS)
+        .label("Currency")
         .selected(Some(0))
         .disabled(true)
-        .on_intent(move |_| *catat.borrow_mut() += 1);
-    let mut tree = pohon(halaman(&s));
+        .on_intent(move |_| *note_down.borrow_mut() += 1);
+    let mut tree = sample_tree(page_view(&s));
     let mut router = InputRouter::new();
 
-    let kotak = tree.bounds(pemicu(&tree));
-    klik(&mut router, &mut tree, kotak.center());
-    assert_eq!(*dibuka.borrow(), 0, "kontrol mati tidak melapor apa pun");
+    let bounds = tree.bounds(trigger_rect(&tree));
+    click(&mut router, &mut tree, bounds.center());
+    assert_eq!(*opened.borrow(), 0, "a disabled control reports nothing");
 
     let a11y = tree.access_tree(None);
-    let e = a11y.find_label("Mata uang").expect("tetap dibacakan");
-    assert!(e.node.disabled, "dibacakan sebagai dimmed, bukan hilang");
+    let e = a11y.find_label("Currency").expect("is still announced");
+    assert!(e.node.disabled, "announced as dimmed, not missing");
     assert!(!e.node.actions.contains(AccessActions::CLICK));
-    assert!(!e.node.is_focusable(), "tidak ikut urutan Tab");
+    assert!(!e.node.is_focusable(), "not part of the Tab order");
 }
 
 // ---------------------------------------------------------------------------
@@ -703,30 +713,30 @@ fn select_mati_tidak_bisa_dibuka_dan_tidak_bisa_di_tab() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn hover_menuju_warna_baru_lewat_spring_bukan_lompat() {
+fn hover_reaches_the_new_color_on_a_spring_not_a_jump() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let s = select_uji(&f, &t, SelectState::with_selected(0));
-    let mut tree = pohon(sendiri(s.trigger()));
+    let t = theme();
+    let s = test_select(&f, &t, SelectState::with_selected(0));
+    let mut tree = sample_tree(own(s.trigger()));
     let mut router = InputRouter::new();
-    let id = pemicu(&tree);
+    let id = trigger_rect(&tree);
 
-    let diam = tree.node_ref::<SelectTrigger>(id).unwrap().background();
-    assert_eq!(diam, t.color.surface);
+    let idle = tree.node_ref::<SelectTrigger>(id).unwrap().background();
+    assert_eq!(idle, t.color.surface);
 
-    let tengah = tree.bounds(id).center();
+    let center = tree.bounds(id).center();
     router.dispatch(
         &mut tree,
         &Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            tengah,
+            center,
             Duration::ZERO,
         )),
     );
     {
         let n = tree.node_ref::<SelectTrigger>(id).unwrap();
         assert_eq!(n.background_target(), t.color.surface_hover);
-        assert_eq!(n.background(), diam, "belum bergerak sebelum ada frame");
+        assert_eq!(n.background(), idle, "does not move before a frame arrives");
         assert!(n.is_animating());
     }
 
@@ -734,8 +744,8 @@ fn hover_menuju_warna_baru_lewat_spring_bukan_lompat() {
     let tick = Tick::manual(Duration::from_millis(8), Motion::Full);
     assert!(crate::motion::advance(&mut tree, &tick).contains(silka_core::scheduler::Dirty::PAINT));
     let n = tree.node_ref::<SelectTrigger>(id).unwrap();
-    assert_ne!(n.background(), diam, "spring harus bergerak");
-    assert_ne!(n.background(), t.color.surface_hover, "belum sampai");
+    assert_ne!(n.background(), idle, "the spring must move");
+    assert_ne!(n.background(), t.color.surface_hover, "not there yet");
 
     // Run to settle, then it truly comes to rest.
     for _ in 0..200 {
@@ -743,23 +753,26 @@ fn hover_menuju_warna_baru_lewat_spring_bukan_lompat() {
     }
     let n = tree.node_ref::<SelectTrigger>(id).unwrap();
     assert_eq!(n.background(), t.color.surface_hover);
-    assert!(!n.is_animating(), "GPU boleh tidur setelah spring selesai");
+    assert!(
+        !n.is_animating(),
+        "the GPU may sleep once the spring is done"
+    );
 }
 
 #[test]
-fn reduced_motion_menyelesaikan_gerakan_tanpa_membuangnya() {
+fn reduced_motion_finishes_the_motion_without_dropping_it() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let s = select_uji(&f, &t, SelectState::with_selected(0));
-    let mut tree = pohon(sendiri(s.trigger()));
+    let t = theme();
+    let s = test_select(&f, &t, SelectState::with_selected(0));
+    let mut tree = sample_tree(own(s.trigger()));
     let mut router = InputRouter::new();
-    let id = pemicu(&tree);
-    let tengah = tree.bounds(id).center();
+    let id = trigger_rect(&tree);
+    let center = tree.bounds(id).center();
     router.dispatch(
         &mut tree,
         &Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            tengah,
+            center,
             Duration::ZERO,
         )),
     );
@@ -772,29 +785,33 @@ fn reduced_motion_menyelesaikan_gerakan_tanpa_membuangnya() {
     assert_eq!(
         n.background(),
         t.color.surface_hover,
-        "reduced-motion tetap sampai ke keadaan yang benar"
+        "reduced-motion still reaches the correct state"
     );
     assert!(!n.is_animating());
 }
 
 #[test]
-fn segitiga_penunjuk_beranimasi_saat_popup_dibuka() {
+fn indicator_triangle_animates_when_the_popup_opens() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let tertutup = select_uji(&f, &t, SelectState::with_selected(0));
-    let mut tree = pohon(sendiri(tertutup.trigger()));
-    let id = pemicu(&tree);
+    let t = theme();
+    let shut = test_select(&f, &t, SelectState::with_selected(0));
+    let mut tree = sample_tree(own(shut.trigger()));
+    let id = trigger_rect(&tree);
     assert_eq!(
         tree.node_ref::<SelectTrigger>(id).unwrap().open_progress(),
         0.0
     );
 
-    let terbuka = select_uji(&f, &t, SelectState::with_selected(0)).open(true);
-    reconcile(&mut tree, sendiri(terbuka.trigger()));
+    let is_open = test_select(&f, &t, SelectState::with_selected(0)).open(true);
+    reconcile(&mut tree, own(is_open.trigger()));
     {
         let n = tree.node_ref::<SelectTrigger>(id).unwrap();
-        assert!(n.is_animating(), "membuka popup memutar penunjuk");
-        assert_eq!(n.open_progress(), 0.0, "belum bergerak sebelum ada frame");
+        assert!(n.is_animating(), "opening the popup rotates the indicator");
+        assert_eq!(
+            n.open_progress(),
+            0.0,
+            "does not move before a frame arrives"
+        );
     }
     let tick = Tick::manual(Duration::from_millis(16), Motion::Full);
     for _ in 0..200 {
@@ -807,31 +824,27 @@ fn segitiga_penunjuk_beranimasi_saat_popup_dibuka() {
 }
 
 #[test]
-fn baris_yang_disorot_menuju_latar_sorot() {
+fn highlighted_row_moves_toward_the_highlight_background() {
     let f = Fonts::bundled_only();
-    let t = tema();
+    let t = theme();
     let mut s = SelectState::with_selected(0);
-    s.apply(SelectIntent::Open(Rect::default()), OPSI.len(), 4);
-    s.apply(SelectIntent::Highlight(2), OPSI.len(), 4);
-    let mut tree = pohon(halaman(&select_uji(&f, &t, s)));
+    s.apply(SelectIntent::Open(Rect::default()), OPTIONS.len(), 4);
+    s.apply(SelectIntent::Highlight(2), OPTIONS.len(), 4);
+    let mut tree = sample_tree(page_view(&test_select(&f, &t, s)));
     overlay::settle(&mut tree);
     crate::motion::settle(&mut tree);
 
-    let baris = baris(&tree);
-    let disorot = tree.node_ref::<SelectOption>(baris[2]).unwrap();
-    assert!(disorot.is_highlighted());
-    assert_eq!(disorot.background(), t.color.surface_hover);
+    let row = row(&tree);
+    let is_highlighted = tree.node_ref::<SelectOption>(row[2]).unwrap();
+    assert!(is_highlighted.is_highlighted());
+    assert_eq!(is_highlighted.background(), t.color.surface_hover);
 
-    let terpilih = tree.node_ref::<SelectOption>(baris[0]).unwrap();
-    assert!(terpilih.is_selected());
-    assert_eq!(terpilih.background(), t.color.accent_muted);
+    let selected = tree.node_ref::<SelectOption>(row[0]).unwrap();
+    assert!(selected.is_selected());
+    assert_eq!(selected.background(), t.color.accent_muted);
 
-    let diam = tree.node_ref::<SelectOption>(baris[1]).unwrap();
-    assert_eq!(
-        diam.background().a,
-        0.0,
-        "baris diam tidak menggambar apa pun"
-    );
+    let idle = tree.node_ref::<SelectOption>(row[1]).unwrap();
+    assert_eq!(idle.background().a, 0.0, "an idle row draws nothing");
 }
 
 // ---------------------------------------------------------------------------
@@ -839,45 +852,45 @@ fn baris_yang_disorot_menuju_latar_sorot() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn daftar_panjang_dibatasi_tingginya_dan_bisa_digulir() {
+fn long_list_has_a_limited_height_and_can_be_scrolled() {
     let f = Fonts::bundled_only();
-    let t = tema();
-    let banyak: Vec<String> = (0..20).map(|i| format!("Pilihan {i}")).collect();
+    let t = theme();
+    let many: Vec<String> = (0..20).map(|i| format!("Choice {i}")).collect();
     let mut state = SelectState::new();
-    state.apply(SelectIntent::Open(Rect::default()), banyak.len(), 5);
-    state.apply(SelectIntent::Highlight(19), banyak.len(), 5);
+    state.apply(SelectIntent::Open(Rect::default()), many.len(), 5);
+    state.apply(SelectIntent::Highlight(19), many.len(), 5);
 
-    let s = select_in(&f, &t, banyak.clone())
-        .label("Panjang")
+    let s = select_in(&f, &t, many.clone())
+        .label("Long")
         .max_visible(5)
         .state(state);
     assert!(s.is_scrollable());
     assert_eq!(s.visible_rows(), 5);
 
-    let mut tree = pohon(halaman(&s));
+    let mut tree = sample_tree(page_view(&s));
     overlay::settle(&mut tree);
-    tree.layout(BoxConstraints::tight(RUANG));
+    tree.layout(BoxConstraints::tight(SPACE));
 
-    let entry = cari::<crate::overlay::OverlayEntry>(&tree, tree.root()).expect("overlay");
+    let entry = find::<crate::overlay::OverlayEntry>(&tree, tree.root()).expect("overlay");
     let panel = tree
         .node_ref::<crate::overlay::OverlayEntry>(entry)
         .unwrap()
         .panel_rect();
-    let tinggi_maks = s.row_height() * 5.0 + t.space(1.0) * 2.0 + t.space_of(SpaceToken::Px) * 2.0;
+    let max_height = s.row_height() * 5.0 + t.space(1.0) * 2.0 + t.space_of(SpaceToken::Px) * 2.0;
     assert!(
-        panel.size.height <= tinggi_maks + 1.0,
-        "panel {} melampaui {} baris terlihat",
+        panel.size.height <= max_height + 1.0,
+        "panel {} exceeds {} visible rows",
         panel.size.height,
         s.visible_rows()
     );
 
     // A highlight on the last row shifts the window so that the row really
     // does land inside the visible panel.
-    let baris = baris(&tree);
-    let terakhir = tree.bounds(baris[19]);
+    let row = row(&tree);
+    let last = tree.bounds(row[19]);
     assert!(
-        terakhir.max_y() <= panel.max_y() + 1.0 && terakhir.min_y() >= panel.min_y() - 1.0,
-        "baris tersorot {terakhir:?} keluar dari panel {panel:?}"
+        last.max_y() <= panel.max_y() + 1.0 && last.min_y() >= panel.min_y() - 1.0,
+        "highlighted row {last:?} is outside panel {panel:?}"
     );
 }
 
@@ -889,17 +902,17 @@ fn anchor_is_sent_in_layer_coordinates_not_window_ones() {
     use silka_core::view::{fixed, row};
 
     let fonts = Fonts::bundled_only();
-    let t = tema();
+    let t = theme();
     let intents: Rc<RefCell<Vec<SelectIntent>>> = Rc::default();
     let sink = intents.clone();
     let s =
-        select_uji(&fonts, &t, SelectState::new()).on_intent(move |i| sink.borrow_mut().push(i));
-    let mut tree = pohon(row([View::from(fixed(120.0, 10.0)), halaman(&s)]));
-    let id = pemicu(&tree);
+        test_select(&fonts, &t, SelectState::new()).on_intent(move |i| sink.borrow_mut().push(i));
+    let mut tree = sample_tree(row([View::from(fixed(120.0, 10.0)), page_view(&s)]));
+    let id = trigger_rect(&tree);
     let trigger = tree.bounds(id);
     assert_eq!(trigger.min_x(), 120.0);
 
-    klik(&mut InputRouter::new(), &mut tree, trigger.center());
+    click(&mut InputRouter::new(), &mut tree, trigger.center());
     crate::advance(
         &mut tree,
         &Tick::manual(Duration::from_millis(8), Motion::Full),
@@ -907,7 +920,7 @@ fn anchor_is_sent_in_layer_coordinates_not_window_ones() {
 
     let mut state = SelectState::new();
     for i in intents.borrow().iter() {
-        state.apply(*i, OPSI.len(), OPSI.len());
+        state.apply(*i, OPTIONS.len(), OPTIONS.len());
     }
     assert!(state.open);
     assert_eq!(
@@ -928,16 +941,16 @@ fn a_preset_switch_lays_the_select_out_again() {
     let fonts = Fonts::bundled_only();
     let mut state = SelectState::with_selected(1);
     state.open = true;
-    let page = |t: &Theme| halaman(&select_uji(&fonts, t, state));
+    let page = |t: &Theme| page_view(&test_select(&fonts, t, state));
     let sizes = |tree: &RenderTree| {
-        let mut out = vec![tree.size(pemicu(tree))];
-        out.extend(baris(tree).iter().map(|id| tree.size(*id)));
+        let mut out = vec![tree.size(trigger_rect(tree))];
+        out.extend(row(tree).iter().map(|id| tree.size(*id)));
         out
     };
 
     let after = Theme::tailwind(Appearance::Dark);
-    let mut tree = pohon(page(&tema()));
+    let mut tree = sample_tree(page(&theme()));
     reconcile(&mut tree, page(&after));
-    tree.perform_layout(BoxConstraints::tight(RUANG));
-    assert_eq!(sizes(&tree), sizes(&pohon(page(&after))));
+    tree.perform_layout(BoxConstraints::tight(SPACE));
+    assert_eq!(sizes(&tree), sizes(&sample_tree(page(&after))));
 }

@@ -525,3 +525,27 @@ Written down rather than left to be rediscovered:
 - **`SILKA_BUILD`.** The workflow knows the commit; stamping it into the binary
   through a build script, so `CrashContext::build` has something to report, is
   one line that has not been written.
+
+---
+
+## 11. Publishing the framework's own crates
+
+Everything above releases an application built with silka. The library crates in
+`crates/` go to crates.io, separately. `examples/*` have `publish = false`.
+
+```sh
+cargo publish --workspace --dry-run     # packages and builds each crate, uploads nothing
+cargo publish --workspace               # uploads them in dependency order
+```
+
+A published version can be yanked but never replaced or removed. All crates
+share one version: raise `version` in `[workspace.package]` and in the `silka-*`
+lines of `[workspace.dependencies]` together.
+
+When the minor version changes, update the `silka = "0.1"` lines in
+`templates/*/Cargo.toml.liquid`, `README.md`, `docs/COOKBOOK.md` and
+`docs/TUTORIAL.md`.
+
+crates.io limits how fast one account may create **new** crate names. If a first
+publish stops with "429 Too Many Requests", wait for the time it names and
+publish the remaining crates with `cargo publish -p <name>`.

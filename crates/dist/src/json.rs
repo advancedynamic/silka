@@ -575,38 +575,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nilai_dasar() {
+    fn basic_values() {
         assert_eq!(Json::parse("null").unwrap(), Json::Null);
         assert_eq!(Json::parse("true").unwrap(), Json::Bool(true));
         assert_eq!(Json::parse("false").unwrap(), Json::Bool(false));
         assert_eq!(Json::parse("  17 ").unwrap(), Json::Number(17.0));
         assert_eq!(
-            Json::parse("\"halo\"").unwrap(),
-            Json::String("halo".to_string())
+            Json::parse("\"good\"").unwrap(),
+            Json::String("good".to_string())
         );
     }
 
     #[test]
-    fn objek_menjaga_urutan() {
+    fn objects_keep_order() {
         let value = Json::parse(r#"{"b":1,"a":2}"#).unwrap();
         match value {
             Json::Object(members) => {
                 assert_eq!(members[0].0, "b");
                 assert_eq!(members[1].0, "a");
             }
-            other => panic!("harus objek, dapat {}", other.kind()),
+            other => panic!("must be an object, got {}", other.kind()),
         }
     }
 
     #[test]
-    fn wadah_kosong() {
+    fn empty_containers() {
         assert_eq!(Json::parse("{}").unwrap(), Json::Object(Vec::new()));
         assert_eq!(Json::parse("[]").unwrap(), Json::Array(Vec::new()));
         assert_eq!(Json::parse("[ ]").unwrap(), Json::Array(Vec::new()));
     }
 
     #[test]
-    fn bersarang() {
+    fn nested() {
         let text = r#"{ "a": [1, {"b": [true, null]}] }"#;
         let value = Json::parse(text).unwrap();
         let inner = value.get("a").unwrap().as_array().unwrap();
@@ -617,7 +617,7 @@ mod tests {
     }
 
     #[test]
-    fn get_pada_bentuk_salah_mengembalikan_none() {
+    fn get_on_the_wrong_shape_returns_none() {
         let value = Json::parse("[1,2]").unwrap();
         assert!(value.get("apa pun").is_none());
         assert!(value.as_str().is_none());
@@ -626,7 +626,7 @@ mod tests {
     }
 
     #[test]
-    fn angka() {
+    fn number_value() {
         assert_eq!(Json::parse("-0.5").unwrap().as_f64(), Some(-0.5));
         assert_eq!(Json::parse("1e3").unwrap().as_f64(), Some(1000.0));
         assert_eq!(Json::parse("1E+3").unwrap().as_f64(), Some(1000.0));
@@ -635,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn as_u64_menolak_yang_bukan_bilangan_bulat_positif() {
+    fn as_u64_rejects_anything_but_non_negative_integers() {
         assert_eq!(Json::parse("4.5").unwrap().as_u64(), None);
         assert_eq!(Json::parse("-1").unwrap().as_u64(), None);
         assert_eq!(Json::parse("1e300").unwrap().as_u64(), None);
@@ -649,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn escape_unicode_dan_pasangan_pengganti() {
+    fn unicode_escapes_and_surrogate_pairs() {
         assert_eq!(Json::parse(r#""\u00e9""#).unwrap().as_str(), Some("\u{e9}"));
         // U+1F600, spelled as a surrogate pair the way JSON requires.
         assert_eq!(
@@ -659,7 +659,7 @@ mod tests {
     }
 
     #[test]
-    fn utf8_mentah_lolos_apa_adanya() {
+    fn raw_utf8_passes_through_unchanged() {
         assert_eq!(
             Json::parse("\"café ☕\"").unwrap().as_str(),
             Some("café ☕")
@@ -667,7 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn bentuk_yang_ditolak() {
+    fn rejected_shapes() {
         for text in [
             "",
             "{",
@@ -680,7 +680,7 @@ mod tests {
             "tru",
             "NaN",
             "01",
-            "\"belum ditutup",
+            "\"not closed",
             "\"\\q\"",
             "\"\\ud83d\"",
             "\"\\udc00\"",
@@ -690,26 +690,26 @@ mod tests {
         ] {
             assert!(
                 Json::parse(text).is_err(),
-                "{text:?} seharusnya ditolak, bukan diterima"
+                "{text:?} should have been rejected, not accepted"
             );
         }
     }
 
     #[test]
-    fn karakter_kendali_mentah_ditolak() {
+    fn raw_control_characters_are_rejected() {
         assert!(Json::parse("\"a\nb\"").is_err());
     }
 
     #[test]
-    fn sarang_terlalu_dalam_ditolak_bukan_bikin_stack_overflow() {
+    fn too_deep_nesting_is_rejected_instead_of_overflowing_the_stack() {
         let text = "[".repeat(200);
-        let error = Json::parse(&text).expect_err("harus ditolak");
+        let error = Json::parse(&text).expect_err("must be rejected");
         assert!(error.message().contains("deep"), "{}", error.message());
     }
 
     #[test]
-    fn galat_menyebut_offset() {
-        let error = Json::parse("{\"a\": }").expect_err("harus ditolak");
+    fn errors_name_the_offset() {
+        let error = Json::parse("{\"a\": }").expect_err("must be rejected");
         assert!(error.offset() > 0);
         assert!(error.to_string().contains("at byte"));
     }
@@ -717,22 +717,22 @@ mod tests {
     // -- writing -----------------------------------------------------------
 
     #[test]
-    fn menulis_nilai_dasar() {
+    fn writes_basic_values() {
         assert_eq!(Json::Null.to_string(), "null");
         assert_eq!(Json::Bool(true).to_string(), "true");
         assert_eq!(Json::number(41_234_567).to_string(), "41234567");
         assert_eq!(Json::Number(0.5).to_string(), "0.5");
-        assert_eq!(Json::string("halo").to_string(), "\"halo\"");
+        assert_eq!(Json::string("good").to_string(), "\"good\"");
     }
 
     #[test]
-    fn bilangan_bulat_ditulis_tanpa_pecahan() {
+    fn integers_are_written_without_a_fraction() {
         assert_eq!(Json::Number(4.0).to_string(), "4");
         assert_eq!(Json::Number(-7.0).to_string(), "-7");
     }
 
     #[test]
-    fn angka_tak_hingga_jadi_null_bukan_dokumen_rusak() {
+    fn non_finite_numbers_become_null_not_a_broken_document() {
         assert_eq!(Json::Number(f64::NAN).to_string(), "null");
         assert_eq!(Json::Number(f64::INFINITY).to_string(), "null");
         // The point of the rule: what we wrote still reads back.
@@ -740,7 +740,7 @@ mod tests {
     }
 
     #[test]
-    fn menulis_objek_dan_larik_dalam_urutan_penulisan() {
+    fn objects_and_arrays_are_written_in_insertion_order() {
         let value = Json::object([
             ("b", Json::number(1)),
             ("a", Json::Array(vec![Json::Bool(false), Json::Null])),
@@ -749,13 +749,13 @@ mod tests {
     }
 
     #[test]
-    fn escape_saat_menulis() {
-        let value = Json::string("baris\nsatu\t\"dua\"\\tiga");
-        assert_eq!(value.to_string(), r#""baris\nsatu\t\"dua\"\\tiga""#);
+    fn escapes_on_write() {
+        let value = Json::string("row\none\t\"two\"\\three");
+        assert_eq!(value.to_string(), r#""row\none\t\"two\"\\three""#);
     }
 
     #[test]
-    fn karakter_kendali_lain_jadi_escape_u() {
+    fn other_control_characters_become_u_escapes() {
         assert_eq!(Json::string("\u{1}").to_string(), "\"\\u0001\"");
         assert_eq!(Json::string("\u{1f}").to_string(), "\"\\u001f\"");
         assert_eq!(Json::string("\r").to_string(), "\"\\r\"");
@@ -763,12 +763,12 @@ mod tests {
     }
 
     #[test]
-    fn utf8_ditulis_apa_adanya() {
+    fn utf8_is_written_as_is() {
         assert_eq!(Json::string("café ☕ 🙂").to_string(), "\"café ☕ 🙂\"");
     }
 
     #[test]
-    fn tulis_lalu_baca_kembali_menghasilkan_nilai_yang_sama() {
+    fn writing_then_reading_back_yields_the_same_value() {
         let value = Json::object([
             ("app", Json::string("dev.silka.dashboard")),
             ("size", Json::number(41_234_567)),
@@ -777,7 +777,7 @@ mod tests {
             ("notes", Json::Null),
             (
                 "message",
-                Json::string("panic di baris\nkedua: \"berkas hilang\""),
+                Json::string("panic on line\ntwo: \"file missing\""),
             ),
             (
                 "versions",
@@ -785,11 +785,11 @@ mod tests {
             ),
         ]);
         let text = value.to_string();
-        assert_eq!(Json::parse(&text).expect("harus terbaca kembali"), value);
+        assert_eq!(Json::parse(&text).expect("must be readable again"), value);
     }
 
     #[test]
-    fn pesan_panik_tidak_bisa_membentuk_ulang_dokumen() {
+    fn a_panic_message_cannot_reshape_the_document() {
         // The attack this guards: a panic message containing a quote and a
         // brace would otherwise close the record and open a new field.
         let hostile = "\", \"app\": \"dev.evil.app";

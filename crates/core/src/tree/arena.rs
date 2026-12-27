@@ -504,12 +504,12 @@ const MEASURED_MAX: usize = 12;
 /// reconcile(&mut tree, pad(Insets::all(8.0), fixed(100.0, 20.0)));
 /// tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
 ///
-/// let luar = tree.children(tree.root())[0];
-/// let dalam = tree.children(luar)[0];
+/// let outer = tree.children(tree.root())[0];
+/// let inner = tree.children(outer)[0];
 /// // Sizes come up: the padding is child + insets.
-/// assert_eq!(tree.size(luar), Size::new(116.0, 36.0));
+/// assert_eq!(tree.size(outer), Size::new(116.0, 36.0));
 /// // The parent decides where the child goes.
-/// assert_eq!(tree.offset(dalam), Point::new(8.0, 8.0));
+/// assert_eq!(tree.offset(inner), Point::new(8.0, 8.0));
 /// ```
 pub struct RenderTree {
     id: TreeId,
@@ -1011,16 +1011,16 @@ impl RenderTree {
             let Some(node) = self.render_mut(id) else {
                 continue;
             };
-            let alasan = node.advance(tick);
-            if alasan.is_empty() {
+            let reason = node.advance(tick);
+            if reason.is_empty() {
                 continue;
             }
-            if alasan.contains(Dirty::LAYOUT) {
+            if reason.contains(Dirty::LAYOUT) {
                 self.mark_needs_layout(id);
-            } else if alasan.contains(Dirty::PAINT) {
+            } else if reason.contains(Dirty::PAINT) {
                 self.mark_needs_paint(id);
             }
-            dirty |= alasan;
+            dirty |= reason;
         }
         if dirty.contains(Dirty::ANIMATION) {
             // The reason has to survive the trip to the scheduler even when not
@@ -1045,15 +1045,15 @@ impl RenderTree {
     /// whatever frame the spring happened to be on.
     pub fn settle_motion(&mut self) {
         for id in self.node_ids() {
-            let bergerak = self
+            let moving = self
                 .render_mut(id)
                 .map(|n| {
-                    let bergerak = n.is_animating();
+                    let moving = n.is_animating();
                     n.settle_motion();
-                    bergerak
+                    moving
                 })
                 .unwrap_or(false);
-            if bergerak {
+            if moving {
                 self.mark_needs_paint(id);
             }
         }
@@ -1248,9 +1248,9 @@ impl RenderTree {
     /// changed or the root is dirty, otherwise just the dirty subtrees.
     pub fn perform_layout(&mut self, constraints: BoxConstraints) -> Size {
         let root = self.root;
-        let perlu_penuh =
+        let needs_full =
             self.needs_layout(root) || self.constraints(root) != Some(constraints.normalized());
-        if perlu_penuh {
+        if needs_full {
             self.layout(constraints)
         } else {
             self.flush_layout();
@@ -1275,6 +1275,15 @@ impl RenderTree {
             });
             (node.parent.is_none(), render.is_relayout_boundary())
         };
+        // A parent under tight constraints that is still no boundary got them from
+        // a flex/grid container that had measured its content. Tight constraints
+        // it hands on are that same measurement, so they do not shield the
+        // container from a change in here either.
+        let measured_parent = self
+            .parent(id)
+            .and_then(|p| self.node(p))
+            .is_some_and(|p| !p.boundary && p.constraints.is_some_and(|c| c.is_tight()));
+        let tight_is_boundary = tight_is_boundary && !measured_parent;
         // The Flutter rule: a boundary when our own size cannot be affected by
         // our content, or when the parent does not use our size anyway.
         // `tight_is_boundary` is the exception used by flex/grid containers — see
@@ -1621,14 +1630,14 @@ impl LayoutCtx<'_> {
             Some(self.node),
             "a node may only place its own children"
         );
-        let berubah = match self.tree.node_mut(child) {
+        let changed = match self.tree.node_mut(child) {
             Some(n) if n.offset != offset => {
                 n.offset = offset;
                 true
             }
             _ => false,
         };
-        if berubah {
+        if changed {
             // Moving a child shifts all of its descendants; what needs marking is
             // the path upwards, because the ancestors' paint caches contain this
             // child's drawing. The descendants take care of themselves: their
@@ -1652,9 +1661,9 @@ pub(crate) fn keyed_children(tree: &RenderTree, parent: NodeId) -> HashMap<Key, 
     let mut map = HashMap::new();
     for id in tree.children(parent) {
         if let Some(key) = tree.key(*id) {
-            if let Some(sebelumnya) = map.insert(key.clone(), *id) {
+            if let Some(previous) = map.insert(key.clone(), *id) {
                 panic!(
-                    "duplicate key among the children of {parent:?}: {key:?} is used by {sebelumnya:?} \
+                    "duplicate key among the children of {parent:?}: {key:?} is used by {previous:?} \
                      and {id:?} — keys must be unique among siblings"
                 );
             }

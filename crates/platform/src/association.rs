@@ -804,7 +804,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ekstensi_dinormalkan_titik_dan_huruf_besarnya() {
+    fn extensions_are_normalised_for_dots_and_uppercase() {
         // Both mistakes are silent: a dot registers `x..silka`, and an
         // uppercase extension matches nothing on a case-sensitive filesystem.
         assert_eq!(normalize_extension(".Silka").as_deref(), Some("silka"));
@@ -814,22 +814,22 @@ mod tests {
     }
 
     #[test]
-    fn ekstensi_ganda_tidak_didaftarkan_dua_kali() {
-        let a = association("silka", "Dokumen")
+    fn duplicate_extensions_are_not_registered_twice() {
+        let a = association("silka", "Document")
             .extension(".SILKA")
             .extension("silkaz");
         assert_eq!(a.extensions(), ["silka", "silkaz"]);
     }
 
     #[test]
-    fn skema_dinormalkan_pemisahnya() {
+    fn scheme_separators_are_normalised() {
         assert_eq!(normalize_scheme("Silka://"), "silka");
         assert_eq!(normalize_scheme("silka:"), "silka");
         assert_eq!(normalize_scheme("silka"), "silka");
     }
 
     #[test]
-    fn mime_punya_cadangan_supaya_desktop_entry_tidak_kosong() {
+    fn mime_has_a_fallback_so_the_desktop_entry_is_not_empty() {
         // A `.desktop` file with an empty MimeType= registers nothing, and
         // looks exactly like a working install until somebody double-clicks.
         assert_eq!(association("silka", "x").mime_type(), "application/x-silka");
@@ -840,10 +840,10 @@ mod tests {
     }
 
     #[test]
-    fn plist_menyebut_semua_ekstensi_dan_utinya() {
+    fn plist_lists_every_extension_and_its_uti() {
         let plist = app("com.example.editor", "Editor")
             .associate(
-                association("silka", "Dokumen Silka")
+                association("silka", "Silka Document")
                     .extension("silkaz")
                     .uti("com.example.silka"),
             )
@@ -851,11 +851,11 @@ mod tests {
         assert!(plist.contains("<string>silka</string>"));
         assert!(plist.contains("<string>silkaz</string>"));
         assert!(plist.contains("com.example.silka"));
-        assert!(plist.contains("<string>Editor</string>") || plist.contains("Dokumen Silka"));
+        assert!(plist.contains("<string>Editor</string>") || plist.contains("Silka Document"));
     }
 
     #[test]
-    fn plist_menyandikan_karakter_xml() {
+    fn plist_escapes_xml_characters() {
         // A description containing `&` produces an unparseable plist, and the
         // failure appears at install time on somebody else's machine.
         let plist = app("com.example.editor", "Editor")
@@ -866,16 +866,16 @@ mod tests {
     }
 
     #[test]
-    fn plist_kosong_kalau_tidak_ada_yang_didaftarkan() {
+    fn plist_is_empty_when_nothing_is_registered() {
         assert!(app("com.example.editor", "Editor").info_plist().is_empty());
     }
 
     #[test]
-    fn registry_menulis_per_pengguna_bukan_per_mesin() {
+    fn registry_writes_per_user_not_per_machine() {
         // An installer that demands elevation to claim an extension is one
         // users cancel.
         let reg = app("com.example.editor", "Editor")
-            .associate(association("silka", "Dokumen"))
+            .associate(association("silka", "Document"))
             .registry_script();
         assert!(reg.contains("HKEY_CURRENT_USER"));
         assert!(!reg.contains("HKEY_LOCAL_MACHINE"));
@@ -883,7 +883,7 @@ mod tests {
     }
 
     #[test]
-    fn registry_mendaftarkan_url_protocol_untuk_skema() {
+    fn registry_registers_url_protocol_for_schemes() {
         let reg = app("com.example.editor", "Editor")
             .url_scheme(url_scheme("silka"))
             .registry_script();
@@ -892,10 +892,10 @@ mod tests {
     }
 
     #[test]
-    fn desktop_entry_menggabungkan_berkas_dan_skema_dalam_satu_mimetype() {
+    fn desktop_entry_merges_files_and_schemes_in_one_mimetype() {
         let entry = app("com.example.editor", "Editor")
             .executable("editor")
-            .associate(association("silka", "Dokumen").mime("application/x-silka"))
+            .associate(association("silka", "Document").mime("application/x-silka"))
             .url_scheme(url_scheme("silka"))
             .desktop_entry();
         assert!(entry.contains("Exec=editor %U"));
@@ -906,13 +906,13 @@ mod tests {
     }
 
     #[test]
-    fn desktop_entry_membuang_karakter_yang_merusak_formatnya() {
+    fn desktop_entry_drops_characters_that_break_its_format() {
         let entry = app("com.example.editor", "Edit;or\nX").desktop_entry();
         assert!(entry.contains("Name=Edit or X"));
     }
 
     #[test]
-    fn deep_link_dipecah_jadi_aksi_dan_kueri() {
+    fn a_deep_link_is_split_into_action_and_query() {
         let link = DeepLink::parse("silka://open/project?file=my%20notes.md&line=42").unwrap();
         assert_eq!(link.scheme(), "silka");
         assert_eq!(link.action(), "open");
@@ -923,7 +923,7 @@ mod tests {
     }
 
     #[test]
-    fn deep_link_kosong_tetap_sah() {
+    fn an_empty_deep_link_is_still_valid() {
         // `silka://` means "come to the front", which is an ordinary link.
         let link = DeepLink::parse("silka://").unwrap();
         assert_eq!(link.action(), "");
@@ -931,13 +931,13 @@ mod tests {
     }
 
     #[test]
-    fn fragment_tidak_ikut_ke_dalam_nilai() {
+    fn the_fragment_does_not_leak_into_the_value() {
         let link = DeepLink::parse("silka://open#section").unwrap();
         assert_eq!(link.action(), "open");
     }
 
     #[test]
-    fn bukan_url_bukan_deep_link() {
+    fn not_a_url_is_not_a_deep_link() {
         // A file called `open` must not execute an action called `open`.
         assert!(DeepLink::parse("/tmp/notes.md").is_none());
         assert!(DeepLink::parse("notes.md").is_none());
@@ -945,7 +945,7 @@ mod tests {
     }
 
     #[test]
-    fn persen_didekode_per_bita_utf8() {
+    fn percent_is_decoded_per_utf8_byte() {
         assert_eq!(percent_decode("caf%C3%A9").as_deref(), Some("café"));
         assert_eq!(percent_decode("a+b").as_deref(), Some("a b"));
         assert_eq!(percent_decode("100%").as_deref(), Some("100%"));
@@ -956,7 +956,7 @@ mod tests {
     }
 
     #[test]
-    fn argumen_pertama_tidak_pernah_dibuka() {
+    fn the_first_argument_is_never_opened() {
         // The classic way to write this wrongly: opening your own executable.
         assert!(launch_request(["/usr/bin/editor"], &["silka"]).is_none());
         assert_eq!(
@@ -966,7 +966,7 @@ mod tests {
     }
 
     #[test]
-    fn bendera_bukan_dokumen() {
+    fn flags_are_not_documents() {
         assert!(launch_request(["editor", "--verbose", "-q"], &["silka"]).is_none());
         // …but a real document after the flags still counts.
         assert_eq!(
@@ -976,17 +976,17 @@ mod tests {
     }
 
     #[test]
-    fn skema_orang_lain_dilewati() {
+    fn schemes_owned_by_others_are_skipped() {
         assert!(launch_request(["editor", "mailto:a@example.com"], &["silka"]).is_none());
         assert!(launch_request(["editor", "https://example.com"], &["silka"]).is_none());
         match launch_request(["editor", "silka://open"], &["silka"]) {
             Some(LaunchRequest::Url(l)) => assert_eq!(l.action(), "open"),
-            other => panic!("harusnya deep link, dapat {other:?}"),
+            other => panic!("should be a deep link, got {other:?}"),
         }
     }
 
     #[test]
-    fn peran_bawaan_adalah_editor() {
+    fn the_default_role_is_editor() {
         assert_eq!(AssociationRole::default(), AssociationRole::Editor);
         assert_eq!(AssociationRole::Viewer.plist_role(), "Viewer");
     }

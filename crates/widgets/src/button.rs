@@ -8,7 +8,7 @@
 //! # let t = Theme::cupertino(Appearance::Dark);
 //! # let rt = Runtime::new();
 //! # let count = rt.signal(0i32);
-//! button_in(&fonts, &t, "Tambah").on_press(move || count.set(count.get() + 1));
+//! button_in(&fonts, &t, "Add").on_press(move || count.set(count.get() + 1));
 //! ```
 //!
 //! A button is a **composition**, not a new primitive: what is assembled
@@ -119,7 +119,7 @@ pub(crate) fn drawn_rect(bounds: Rect, height: Option<f32>) -> Rect {
 }
 
 /// Number of dots in the "loading" indicator.
-const JUMLAH_TITIK: usize = 3;
+const POINT_COUNT: usize = 3;
 
 // ---------------------------------------------------------------------------
 // Variants
@@ -250,12 +250,12 @@ impl ButtonVariant {
             ButtonVariant::Destructive => (
                 theme.color.destructive,
                 theme.color.destructive_hover,
-                dorong(theme.color.destructive_hover, theme, 0.08),
+                push(theme.color.destructive_hover, theme, 0.08),
             ),
             ButtonVariant::Link => (
                 theme.color.accent_muted.with_alpha(0.0),
                 theme.color.accent_muted,
-                dorong(theme.color.accent_muted, theme, 0.08),
+                push(theme.color.accent_muted, theme, 0.08),
             ),
         };
 
@@ -301,13 +301,13 @@ impl ButtonVariant {
 /// rule macOS uses. Used only where the tokens do not offer the next step
 /// (e.g. `destructive_pressed`, which deliberately does not exist), so the
 /// value stays **derived** from tokens rather than being a new color.
-fn dorong(color: Color, theme: &Theme, jumlah: f32) -> Color {
-    let arah = if theme.appearance == Appearance::Dark {
+fn push(color: Color, theme: &Theme, count: f32) -> Color {
+    let direction = if theme.appearance == Appearance::Dark {
         Color::WHITE
     } else {
         Color::BLACK
     };
-    color.lerp(arah, jumlah.clamp(0.0, 1.0))
+    color.lerp(direction, count.clamp(0.0, 1.0))
 }
 
 // ---------------------------------------------------------------------------
@@ -636,17 +636,17 @@ impl ButtonBox {
     ///
     /// Called by [`crate::advance`], one place for the whole tree.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let mut bergeser = false;
+        let mut shifted = false;
 
         // -- motion that **explains**: keeps running under reduced-motion, it
         //    only loses its bounce (`Motion::spring`).
         let bg0 = self.bg.position();
         tick.advance(&mut self.bg);
-        bergeser |= self.bg.position() != bg0;
+        shifted |= self.bg.position() != bg0;
 
         let r0 = self.ring_t.position();
         tick.advance(&mut self.ring_t);
-        bergeser |= self.ring_t.position() != r0;
+        shifted |= self.ring_t.position() != r0;
 
         // -- **decorative** motion: gone entirely under reduced-motion.
         //
@@ -654,10 +654,10 @@ impl ButtonBox {
         // instantly: a button that blinks shrunk in a single frame is more
         // distracting than a button that stays still.
         if tick.motion().suppresses(MotionRole::Decorative) {
-            bergeser |= self.press_t.position() != 0.0 || self.pulse.position() != 0.0;
+            shifted |= self.press_t.position() != 0.0 || self.pulse.position() != 0.0;
             self.press_t.jump_to(0.0);
             self.pulse.jump_to(0.0);
-            return bergeser;
+            return shifted;
         }
 
         // Targets are recomputed every frame so the state stays correct even
@@ -671,7 +671,7 @@ impl ButtonBox {
         );
         let p0 = self.press_t.position();
         tick.advance(&mut self.press_t);
-        bergeser |= self.press_t.position() != p0;
+        shifted |= self.press_t.position() != p0;
 
         // Indeterminate indicator: its pulse reverses every time it arrives,
         // and it is the **only** source of motion that never stops on its own
@@ -679,16 +679,16 @@ impl ButtonBox {
         // ([`Tick::keep_awake`]).
         if self.style.state.loading {
             if !self.pulse.is_animating() {
-                let balik = if self.pulse.target() >= 0.5 { 0.0 } else { 1.0 };
-                self.pulse.set_target(balik);
+                let back = if self.pulse.target() >= 0.5 { 0.0 } else { 1.0 };
+                self.pulse.set_target(back);
             }
             let d0 = self.pulse.position();
             tick.advance(&mut self.pulse);
-            bergeser |= self.pulse.position() != d0;
+            shifted |= self.pulse.position() != d0;
             tick.keep_awake();
         }
 
-        bergeser
+        shifted
     }
 
     /// Finish every motion instantly (tests, snapshots, reduced-motion).
@@ -704,7 +704,7 @@ impl ButtonBox {
     /// The callback is **copied out first**: it almost always writes a signal,
     /// and a signal write may trigger anything in the runtime — what must
     /// never happen is it running while this node is still borrowed `&mut`.
-    fn aktifkan(&mut self) {
+    fn activate(&mut self) {
         if !self.style.state.is_enabled() {
             return;
         }
@@ -724,22 +724,22 @@ impl ButtonBox {
     /// [`Transform`] shrinks the label along with the background, which the old
     /// "deflate the rect" version could not do.
     pub fn press_scale(&self, bounds: Rect) -> f32 {
-        let sisi = bounds.size.min_side();
-        if sisi <= 0.0 {
+        let side = bounds.size.min_side();
+        if side <= 0.0 {
             return 1.0;
         }
-        let kempis = (self.press_t.position() * self.style.press_travel).clamp(0.0, sisi * 0.25);
-        ((sisi - kempis * 2.0) / sisi).clamp(0.5, 1.0)
+        let collapsed = (self.press_t.position() * self.style.press_travel).clamp(0.0, side * 0.25);
+        ((side - collapsed * 2.0) / side).clamp(0.5, 1.0)
     }
 
     /// The three "loading" indicator dot rects, in local coordinates.
-    fn titik(&self, bounds: Rect) -> [Rect; JUMLAH_TITIK] {
+    fn point(&self, bounds: Rect) -> [Rect; POINT_COUNT] {
         let d = self.style.dot_size.max(1.0);
         let gap = self.style.dot_gap.max(0.0);
-        let total = d * JUMLAH_TITIK as f32 + gap * (JUMLAH_TITIK as f32 - 1.0);
-        let tengah = bounds.center();
-        let x0 = tengah.x - total / 2.0;
-        let y = tengah.y - d / 2.0;
+        let total = d * POINT_COUNT as f32 + gap * (POINT_COUNT as f32 - 1.0);
+        let center = bounds.center();
+        let x0 = center.x - total / 2.0;
+        let y = center.y - d / 2.0;
         core::array::from_fn(|i| Rect::new(x0 + i as f32 * (d + gap), y, d, d))
     }
 }
@@ -751,8 +751,8 @@ impl ButtonBox {
 /// dot that blinks all the way to zero reads as a flicker, not as a pulse).
 pub fn dot_opacity(phase: f32, index: usize) -> f32 {
     let t = (phase + index as f32 * 0.25).rem_euclid(1.0);
-    let segitiga = 1.0 - (2.0 * t - 1.0).abs();
-    0.35 + 0.65 * segitiga
+    let triangle = 1.0 - (2.0 * t - 1.0).abs();
+    0.35 + 0.65 * triangle
 }
 
 impl RenderNode for ButtonBox {
@@ -785,22 +785,22 @@ impl RenderNode for ButtonBox {
         }
         // A circular button's radius was resolved for the full box.
         let corners = self.style.corners.clamp_to(bounds.size);
-        let skala = self.press_scale(bounds);
+        let scale = self.press_scale(bounds);
         let bg = self.bg.position();
         let border = self.style.border_for();
-        let ada_border = self.style.border_width > 0.0 && border.a > 0.0;
-        let ada_latar = bg.a > 0.0 || ada_border || self.style.shadows.is_visible();
-        let memuat = self.style.state.loading;
-        let fase = self.pulse.position();
+        let has_border = self.style.border_width > 0.0 && border.a > 0.0;
+        let has_background = bg.a > 0.0 || has_border || self.style.shadows.is_visible();
+        let loading = self.style.state.loading;
+        let phase = self.pulse.position();
 
         // ONE transform around the whole surface: background, shadow, label, and
         // indicator shrink together. At rest the scale is 1 and `with_transform`
         // emits no command at all, so a button that is not being pressed costs
         // exactly what it always did.
         ctx.with_transform(
-            Transform::scale_around(bounds.center(), skala, skala),
+            Transform::scale_around(bounds.center(), scale, scale),
             |ctx| {
-                if ada_latar {
+                if has_background {
                     let quad = Quad::new(bounds)
                         .background(bg)
                         .corners(corners)
@@ -813,15 +813,15 @@ impl RenderNode for ButtonBox {
 
                 ctx.paint_children();
 
-                if memuat {
-                    let bentuk =
+                if loading {
+                    let shape =
                         Corners::uniform(self.style.dot_size / 2.0, self.style.corners.style);
-                    for (i, kotak) in self.titik(bounds).into_iter().enumerate() {
-                        let alpha = self.style.dot.a * dot_opacity(fase, i);
+                    for (i, area_box) in self.point(bounds).into_iter().enumerate() {
+                        let alpha = self.style.dot.a * dot_opacity(phase, i);
                         ctx.quad(
-                            Quad::new(kotak)
+                            Quad::new(area_box)
                                 .background(self.style.dot.with_alpha(alpha))
-                                .corners(bentuk),
+                                .corners(shape),
                         );
                     }
                 }
@@ -834,16 +834,16 @@ impl RenderNode for ButtonBox {
         // — and it keeps the ring itself steady while the button is pressed.
         let ring = self.ring_t.position().clamp(0.0, 1.0);
         if ring > 0.0 && self.style.focus_ring_width > 0.0 && self.style.focus_ring.a > 0.0 {
-            let tebal = self.style.focus_ring_width * ring;
-            if tebal > 0.0 {
-                let luar = bounds.deflate(Insets::all(-tebal));
+            let thickness = self.style.focus_ring_width * ring;
+            if thickness > 0.0 {
+                let outer = bounds.deflate(Insets::all(-thickness));
                 let corners = Corners::new(
-                    CornerRadii::all(corners.radii.max() + tebal),
+                    CornerRadii::all(corners.radii.max() + thickness),
                     self.style.corners.style,
                 );
                 ctx.quad(
-                    Quad::new(luar).corners(corners).border(
-                        tebal,
+                    Quad::new(outer).corners(corners).border(
+                        thickness,
                         self.style
                             .focus_ring
                             .with_alpha(self.style.focus_ring.a * ring),
@@ -916,7 +916,7 @@ impl RenderNode for ButtonBox {
             return;
         }
 
-        let sebelum = (self.hovered, self.pressed, self.focused);
+        let before = (self.hovered, self.pressed, self.focused);
         match event {
             Event::Pointer(p) => match p.phase {
                 PointerPhase::Enter => self.hovered = true,
@@ -932,16 +932,16 @@ impl RenderNode for ButtonBox {
                     ctx.handled();
                 }
                 PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                    let di_dalam = self.style.corners.contains(ctx.size(), ctx.local());
-                    let aktif = self.pressed && di_dalam;
+                    let inside = self.style.corners.contains(ctx.size(), ctx.local());
+                    let active = self.pressed && inside;
                     self.pressed = false;
                     ctx.release_pointer();
                     ctx.handled();
-                    if aktif {
+                    if active {
                         // Retarget first, callback second: `on_press` may
                         // write a signal that rebuilds this very button.
                         self.retarget();
-                        self.aktifkan();
+                        self.activate();
                     }
                 }
                 // Cancelled by the OS ≠ released: no activation.
@@ -950,13 +950,13 @@ impl RenderNode for ButtonBox {
             },
 
             Event::Key(k) if k.is_pressed() => {
-                let aktivasi = matches!(
+                let activation = matches!(
                     k.code,
                     KeyCode::Named(NamedKey::Space) | KeyCode::Named(NamedKey::Enter)
                 );
-                if aktivasi && k.modifiers.is_empty() {
+                if activation && k.modifiers.is_empty() {
                     ctx.handled();
-                    self.aktifkan();
+                    self.activate();
                 }
             }
 
@@ -970,7 +970,7 @@ impl RenderNode for ButtonBox {
             _ => {}
         }
 
-        if (self.hovered, self.pressed, self.focused) != sebelum {
+        if (self.hovered, self.pressed, self.focused) != before {
             self.retarget();
             ctx.request_paint();
             // Without this the next frame never arrives and the springs
@@ -1047,9 +1047,9 @@ impl ViewNode for ButtonProps {
         let mut dirty = Dirty::NONE;
 
         if n.style != self.style {
-            let disabled_baru = self.style.state.disabled && !n.style.state.disabled;
+            let new_disabled = self.style.state.disabled && !n.style.state.disabled;
             n.style = self.style;
-            if disabled_baru {
+            if new_disabled {
                 // A control that was just disabled must not freeze in a
                 // pressed/hovered state — its pointer is never coming back.
                 n.pressed = false;
@@ -1350,12 +1350,12 @@ impl From<Button> for View {
     fn from(b: Button) -> View {
         let t = b.theme;
         let style = b.variant.style(&t, b.state);
-        let warna_teks = b.variant.foreground(&t, b.state);
+        let text_color = b.variant.foreground(&t, b.state);
 
-        let isi = row([text_in(&b.fonts, &b.label)
+        let content = row([text_in(&b.fonts, &b.label)
             .size(t.typography.body_size)
             .weight(FontWeight::MEDIUM)
-            .color(warna_teks)
+            .color(text_color)
             .single_line()
             // The button's name is announced once, by the button node — not twice.
             .role(AccessRole::Container)])
@@ -1371,16 +1371,16 @@ impl From<Button> for View {
         // answers a finger. They are allowed to disagree — a 32pt AppKit-sized
         // button still catches a clumsy click — and the text stays centred because
         // the flex container does the aligning rather than arithmetic.
-        let tinggi_visual = t.control_of(ControlToken::Md);
+        let visual_height = t.control_of(ControlToken::Md);
         let target = t.hit_target_of(ControlToken::Md);
-        let kotak = constrained(
+        let area_box = constrained(
             BoxConstraints::new(
                 target,
                 f32::INFINITY,
-                tinggi_visual.max(target),
+                visual_height.max(target),
                 f32::INFINITY,
             ),
-            isi,
+            content,
         );
 
         let mut builder = Builder::new(ButtonProps {
@@ -1392,7 +1392,7 @@ impl From<Button> for View {
             spring: b.spring,
             on_press: b.on_press,
         })
-        .child(kotak);
+        .child(area_box);
         if let Some(key) = b.key {
             builder = builder.key(key);
         }

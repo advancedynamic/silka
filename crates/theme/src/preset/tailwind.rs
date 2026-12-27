@@ -149,31 +149,31 @@ pub fn shadows(appearance: Appearance) -> ShadowTokens {
         Appearance::Light => 1.0,
         Appearance::Dark => 2.5,
     };
-    let hitam = |a: f32| Color::BLACK.with_alpha((a * k).min(1.0));
+    let black = |a: f32| Color::BLACK.with_alpha((a * k).min(1.0));
     ShadowTokens {
         // shadow: 0 1px 3px 0 / 0 1px 2px -1px
         sm: ShadowPair::new(
-            Shadow::new(hitam(0.10), 3.0).offset(0.0, 1.0),
-            Shadow::new(hitam(0.10), 2.0).offset(0.0, 1.0).spread(-1.0),
+            Shadow::new(black(0.10), 3.0).offset(0.0, 1.0),
+            Shadow::new(black(0.10), 2.0).offset(0.0, 1.0).spread(-1.0),
         ),
         // shadow-md: 0 4px 6px -1px / 0 2px 4px -2px
         md: ShadowPair::new(
-            Shadow::new(hitam(0.10), 6.0).offset(0.0, 4.0).spread(-1.0),
-            Shadow::new(hitam(0.10), 4.0).offset(0.0, 2.0).spread(-2.0),
+            Shadow::new(black(0.10), 6.0).offset(0.0, 4.0).spread(-1.0),
+            Shadow::new(black(0.10), 4.0).offset(0.0, 2.0).spread(-2.0),
         ),
         // shadow-lg: 0 10px 15px -3px / 0 4px 6px -4px
         lg: ShadowPair::new(
-            Shadow::new(hitam(0.10), 15.0)
+            Shadow::new(black(0.10), 15.0)
                 .offset(0.0, 10.0)
                 .spread(-3.0),
-            Shadow::new(hitam(0.10), 6.0).offset(0.0, 4.0).spread(-4.0),
+            Shadow::new(black(0.10), 6.0).offset(0.0, 4.0).spread(-4.0),
         ),
         // shadow-xl: 0 20px 25px -5px / 0 8px 10px -6px
         xl: ShadowPair::new(
-            Shadow::new(hitam(0.10), 25.0)
+            Shadow::new(black(0.10), 25.0)
                 .offset(0.0, 20.0)
                 .spread(-5.0),
-            Shadow::new(hitam(0.10), 10.0).offset(0.0, 8.0).spread(-6.0),
+            Shadow::new(black(0.10), 10.0).offset(0.0, 8.0).spread(-6.0),
         ),
     }
 }
@@ -200,22 +200,22 @@ pub fn shadows(appearance: Appearance) -> ShadowTokens {
 /// assert_eq!(body.tracking, 0.0);
 /// ```
 pub fn typography() -> TypographyTokens {
-    let gaya = |size: f32, line: f32, w: u16| TypeStyle::new(size, line).weight(w);
+    let style = |size: f32, line: f32, w: u16| TypeStyle::new(size, line).weight(w);
 
     TypographyTokens::new(
         false,
         [
-            gaya(12.0, 16.0, weight::REGULAR),  // caption2  — text-xs
-            gaya(12.0, 16.0, weight::REGULAR),  // caption1  — text-xs
-            gaya(12.0, 16.0, weight::REGULAR),  // footnote  — text-xs
-            gaya(14.0, 20.0, weight::REGULAR),  // subheadline — text-sm
-            gaya(14.0, 20.0, weight::REGULAR),  // callout   — text-sm
-            gaya(14.0, 20.0, weight::REGULAR),  // body      — text-sm
-            gaya(14.0, 20.0, weight::SEMIBOLD), // headline  — text-sm semibold
-            gaya(18.0, 28.0, weight::SEMIBOLD), // title3    — text-lg
-            gaya(20.0, 28.0, weight::SEMIBOLD), // title2    — text-xl
-            gaya(24.0, 32.0, weight::SEMIBOLD).tracking(-0.015), // title1 — text-2xl
-            gaya(30.0, 36.0, weight::BOLD).tracking(-0.025), // large_title — text-3xl
+            style(12.0, 16.0, weight::REGULAR),  // caption2  — text-xs
+            style(12.0, 16.0, weight::REGULAR),  // caption1  — text-xs
+            style(12.0, 16.0, weight::REGULAR),  // footnote  — text-xs
+            style(14.0, 20.0, weight::REGULAR),  // subheadline — text-sm
+            style(14.0, 20.0, weight::REGULAR),  // callout   — text-sm
+            style(14.0, 20.0, weight::REGULAR),  // body      — text-sm
+            style(14.0, 20.0, weight::SEMIBOLD), // headline  — text-sm semibold
+            style(18.0, 28.0, weight::SEMIBOLD), // title3    — text-lg
+            style(20.0, 28.0, weight::SEMIBOLD), // title2    — text-xl
+            style(24.0, 32.0, weight::SEMIBOLD).tracking(-0.015), // title1 — text-2xl
+            style(30.0, 36.0, weight::BOLD).tracking(-0.025), // large_title — text-3xl
         ],
     )
 }
@@ -226,37 +226,37 @@ mod tests {
     use crate::FontToken;
 
     #[test]
-    fn rounded_lg_persis_8px_dan_berbentuk_arc() {
+    fn rounded_lg_is_exactly_8px_and_arc_shaped() {
         let r = theme(Appearance::Light).radius;
         assert_eq!(r.lg, 8.0);
         assert_eq!(r.style, CornerStyle::Arc);
     }
 
     #[test]
-    fn warnanya_benar_benar_dari_ramp_bukan_hex_karangan() {
-        let terang = colors(Appearance::Light);
-        assert_eq!(terang.accent, Color::hex(0x2563EB)); // blue-600
-        assert_eq!(terang.label, Color::hex(0x020617)); // slate-950
-        assert_eq!(terang.separator, Color::hex(0xE2E8F0)); // slate-200
+    fn colors_really_come_from_the_ramp_not_made_up_hex() {
+        let light = colors(Appearance::Light);
+        assert_eq!(light.accent, Color::hex(0x2563EB)); // blue-600
+        assert_eq!(light.label, Color::hex(0x020617)); // slate-950
+        assert_eq!(light.separator, Color::hex(0xE2E8F0)); // slate-200
 
-        let gelap = colors(Appearance::Dark);
-        assert_eq!(gelap.background, Color::hex(0x020617)); // slate-950
-        assert_eq!(gelap.surface, Color::hex(0x0F172A)); // slate-900
-        assert_eq!(gelap.accent, Color::hex(0x3B82F6)); // blue-500
+        let dark = colors(Appearance::Dark);
+        assert_eq!(dark.background, Color::hex(0x020617)); // slate-950
+        assert_eq!(dark.surface, Color::hex(0x0F172A)); // slate-900
+        assert_eq!(dark.accent, Color::hex(0x3B82F6)); // blue-500
     }
 
     #[test]
-    fn dark_mode_membalik_ramp_bukan_menggelapkan_warna() {
-        let terang = colors(Appearance::Light);
-        let gelap = colors(Appearance::Dark);
+    fn dark_mode_flips_the_ramp_instead_of_darkening_colors() {
+        let light = colors(Appearance::Light);
+        let dark = colors(Appearance::Dark);
         // Text and background swap ends of the ramp.
-        assert_eq!(terang.label, gelap.background);
-        assert_eq!(terang.background, Color::WHITE);
-        assert_eq!(gelap.label, SLATE.get(Step::S50));
+        assert_eq!(light.label, dark.background);
+        assert_eq!(light.background, Color::WHITE);
+        assert_eq!(dark.label, SLATE.get(Step::S50));
     }
 
     #[test]
-    fn tidak_ada_optical_sizing_di_preset_ini() {
+    fn there_is_no_optical_sizing_in_this_preset() {
         let t = typography();
         assert!(!t.optical_sizing);
         for (token, s) in t.scale() {
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn skala_font_memakai_angka_tailwind() {
+    fn font_scale_uses_the_tailwind_numbers() {
         let t = typography();
         assert_eq!(t.get(FontToken::Caption1).size, 12.0); // text-xs
         assert_eq!(t.body_size, 14.0); // text-sm
@@ -276,14 +276,14 @@ mod tests {
     }
 
     #[test]
-    fn hanya_judul_besar_yang_dirapatkan() {
+    fn only_large_titles_are_tightened() {
         let t = typography();
         assert_eq!(t.get(FontToken::Body).tracking, 0.0);
         assert!(t.get(FontToken::LargeTitle).tracking < 0.0);
     }
 
     #[test]
-    fn shadow_md_memakai_angka_web() {
+    fn shadow_md_uses_the_web_numbers() {
         let s = shadows(Appearance::Light);
         assert_eq!(s.md.ambient.blur, 6.0);
         assert_eq!(s.md.ambient.offset.y, 4.0);

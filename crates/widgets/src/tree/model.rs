@@ -166,29 +166,29 @@ impl Expansion {
 
     /// Open or close `key`; returns true when something actually changed.
     pub fn set(&mut self, key: TreeKey, open: bool) -> bool {
-        let berubah = if open {
+        let changed = if open {
             self.open.insert(key)
         } else {
             self.open.remove(&key)
         };
-        if berubah {
+        if changed {
             self.version = self.version.wrapping_add(1);
         }
-        berubah
+        changed
     }
 
     /// Flip `key`; returns its new state.
     pub fn toggle(&mut self, key: TreeKey) -> bool {
-        let buka = !self.is_open(key);
-        self.set(key, buka);
-        buka
+        let open = !self.is_open(key);
+        self.set(key, open);
+        open
     }
 
     /// Open every key in `keys` at once — one version bump for the lot.
     pub fn open_many(&mut self, keys: impl IntoIterator<Item = TreeKey>) -> bool {
-        let sebelum = self.open.len();
+        let before = self.open.len();
         self.open.extend(keys);
-        if self.open.len() == sebelum {
+        if self.open.len() == before {
             return false;
         }
         self.version = self.version.wrapping_add(1);
@@ -360,7 +360,7 @@ pub fn flatten<S: TreeSource + ?Sized>(
     data: u64,
 ) -> TreeFlat {
     let mut rows = Vec::new();
-    turun(source, expansion, collapsing, None, 0, 0, &mut rows);
+    down(source, expansion, collapsing, None, 0, 0, &mut rows);
     TreeFlat {
         rows,
         expansion: expansion.version(),
@@ -370,7 +370,7 @@ pub fn flatten<S: TreeSource + ?Sized>(
 }
 
 /// One level of the depth-first walk.
-fn turun<S: TreeSource + ?Sized>(
+fn down<S: TreeSource + ?Sized>(
     source: &S,
     expansion: &Expansion,
     collapsing: Option<TreeKey>,
@@ -382,46 +382,46 @@ fn turun<S: TreeSource + ?Sized>(
     if depth >= MAX_DEPTH {
         return;
     }
-    let anak = source.children(parent);
-    let jumlah = anak.len();
-    for (i, node) in anak.into_iter().enumerate() {
-        let terakhir = i + 1 == jumlah;
-        let terbuka = expansion.is_open(node.key);
-        let posisi = out.len();
+    let child = source.children(parent);
+    let count = child.len();
+    for (i, node) in child.into_iter().enumerate() {
+        let last = i + 1 == count;
+        let is_open = expansion.is_open(node.key);
+        let position = out.len();
         out.push(TreeRow {
             key: node.key,
             label: node.label,
             depth,
             expandable: node.expandable,
-            expanded: terbuka,
-            last_sibling: terakhir,
+            expanded: is_open,
+            last_sibling: last,
             position: i + 1,
-            siblings: jumlah,
+            siblings: count,
             descendants: 0,
             guides,
             selected: false,
         });
         // A node in the middle of closing keeps its children on stage until the
         // spring is done; its chevron, though, already points sideways.
-        if node.expandable && (terbuka || collapsing == Some(node.key)) {
+        if node.expandable && (is_open || collapsing == Some(node.key)) {
             // The guide of *this* level continues below only while there are
             // more siblings to come — that is the difference between "├" and
             // "└", drawn one level down.
-            let anak_guides = if !terakhir && depth < MAX_GUIDE_DEPTH {
+            let child_guides = if !last && depth < MAX_GUIDE_DEPTH {
                 guides | (1 << depth)
             } else {
                 guides
             };
-            turun(
+            down(
                 source,
                 expansion,
                 collapsing,
                 Some(node.key),
                 depth + 1,
-                anak_guides,
+                child_guides,
                 out,
             );
-            out[posisi].descendants = out.len() - posisi - 1;
+            out[position].descendants = out.len() - position - 1;
         }
     }
 }
@@ -440,15 +440,15 @@ pub fn find_prefix(rows: &[TreeRow], start: usize, prefix: &str) -> Option<usize
     if prefix.is_empty() || rows.is_empty() {
         return None;
     }
-    let awal = start.min(rows.len());
-    (awal..rows.len())
-        .chain(0..awal)
-        .find(|i| cocok(&rows[*i].label, prefix))
+    let initial = start.min(rows.len());
+    (initial..rows.len())
+        .chain(0..initial)
+        .find(|i| matches(&rows[*i].label, prefix))
 }
 
 /// Case-insensitive prefix match, without allocating a lowercase copy of a
 /// label for every row of a fifty-thousand-row tree.
-fn cocok(label: &str, prefix: &str) -> bool {
+fn matches(label: &str, prefix: &str) -> bool {
     let mut l = label.chars().flat_map(char::to_lowercase);
     let mut p = prefix.chars().flat_map(char::to_lowercase);
     loop {
@@ -469,24 +469,24 @@ mod tests {
     ///
     /// Keys encode the path so a failure names the node it is about:
     /// root `1x`, child `1x0y`, grandchild `1x0y0z`.
-    fn sumber() -> impl Fn(Option<TreeKey>) -> Vec<TreeNode> {
+    fn source() -> impl Fn(Option<TreeKey>) -> Vec<TreeNode> {
         |parent: Option<TreeKey>| match parent {
             None => (0..2)
                 .map(|i| TreeNode::branch(10 + i, format!("root{i}")))
                 .collect(),
             Some(k) if k < 100 => (0..2)
-                .map(|i| TreeNode::branch(k * 100 + i, format!("anak{i}")))
+                .map(|i| TreeNode::branch(k * 100 + i, format!("child{i}")))
                 .collect(),
             Some(k) if k < 10_000 => (0..2)
-                .map(|i| TreeNode::leaf(k * 100 + i, format!("cucu{i}")))
+                .map(|i| TreeNode::leaf(k * 100 + i, format!("grandchild{i}")))
                 .collect(),
             _ => Vec::new(),
         }
     }
 
     #[test]
-    fn pohon_tertutup_hanya_menghasilkan_akarnya() {
-        let flat = flatten(&sumber(), &Expansion::new(), None, 0);
+    fn a_closed_tree_yields_only_its_roots() {
+        let flat = flatten(&source(), &Expansion::new(), None, 0);
         assert_eq!(flat.len(), 2);
         assert!(flat.rows().iter().all(|r| r.depth == 0));
         assert!(flat.rows().iter().all(|r| r.descendants == 0));
@@ -496,11 +496,11 @@ mod tests {
     }
 
     #[test]
-    fn membuka_satu_simpul_menyisipkan_anaknya_tepat_di_bawahnya() {
+    fn opening_a_node_inserts_its_children_directly_below_it() {
         let mut e = Expansion::new();
         e.set(10, true);
-        let flat = flatten(&sumber(), &e, None, 0);
-        assert_eq!(flat.len(), 4, "2 akar + 2 anak");
+        let flat = flatten(&source(), &e, None, 0);
+        assert_eq!(flat.len(), 4, "2 roots + 2 children");
         assert_eq!(flat.rows()[0].key, 10);
         assert_eq!(flat.rows()[0].descendants, 2);
         assert!(flat.rows()[0].expanded);
@@ -512,12 +512,12 @@ mod tests {
     }
 
     #[test]
-    fn keturunan_dihitung_menembus_beberapa_tingkat() {
+    fn descendants_are_counted_across_several_levels() {
         let mut e = Expansion::new();
         e.set(10, true);
         e.set(1000, true);
-        let flat = flatten(&sumber(), &e, None, 0);
-        // root0 + (anak0 + 2 cucu) + anak1 + root1
+        let flat = flatten(&source(), &e, None, 0);
+        // root0 + (child0 + 2 grandchildren) + child1 + root1
         assert_eq!(flat.len(), 6);
         assert_eq!(flat.rows()[0].descendants, 4);
         assert_eq!(flat.rows()[1].key, 1000);
@@ -526,39 +526,42 @@ mod tests {
     }
 
     #[test]
-    fn simpul_yang_sedang_menutup_tetap_membawa_anaknya() {
+    fn a_closing_node_still_carries_its_children() {
         let mut e = Expansion::new();
         e.set(10, true);
-        let terbuka = flatten(&sumber(), &e, None, 0);
+        let is_open = flatten(&source(), &e, None, 0);
         e.set(10, false);
         // Closed and *not* animating: the children are gone at once.
-        assert_eq!(flatten(&sumber(), &e, None, 0).len(), 2);
+        assert_eq!(flatten(&source(), &e, None, 0).len(), 2);
         // Closed but still animating: the rows stay, the chevron does not.
-        let menutup = flatten(&sumber(), &e, Some(10), 0);
-        assert_eq!(menutup.len(), terbuka.len());
-        assert!(!menutup.rows()[0].expanded, "chevron sudah menutup");
-        assert_eq!(menutup.rows()[0].descendants, 2);
+        let closing = flatten(&source(), &e, Some(10), 0);
+        assert_eq!(closing.len(), is_open.len());
+        assert!(!closing.rows()[0].expanded, "the chevron is already closed");
+        assert_eq!(closing.rows()[0].descendants, 2);
     }
 
     #[test]
-    fn garis_penghubung_hanya_menembus_leluhur_yang_masih_punya_adik() {
+    fn guides_pass_only_through_ancestors_that_still_have_a_later_sibling() {
         let mut e = Expansion::new();
         e.set(10, true); // root0 — still has a sibling (root1)
         e.set(11, true); // root1 — the last child
-        let flat = flatten(&sumber(), &e, None, 0);
-        let anak_root0 = flat.rows().iter().find(|r| r.key == 1000).unwrap();
-        assert_eq!(anak_root0.guides, 1, "garis level 0 masih menembus");
-        let anak_root1 = flat.rows().iter().find(|r| r.key == 1100).unwrap();
-        assert_eq!(anak_root1.guides, 0, "root1 anak terakhir: tidak ada garis");
+        let flat = flatten(&source(), &e, None, 0);
+        let root0_child = flat.rows().iter().find(|r| r.key == 1000).unwrap();
+        assert_eq!(
+            root0_child.guides, 1,
+            "the level 0 line still passes through"
+        );
+        let root1_child = flat.rows().iter().find(|r| r.key == 1100).unwrap();
+        assert_eq!(root1_child.guides, 0, "root1 is the last child: no line");
     }
 
     #[test]
-    fn induk_ditemukan_dengan_menelusuri_kedalaman() {
+    fn the_parent_is_found_by_walking_the_depths() {
         let mut e = Expansion::new();
         e.set(10, true);
         e.set(1000, true);
-        let flat = flatten(&sumber(), &e, None, 0);
-        // rows: 0=root0, 1=anak0, 2=cucu0, 3=cucu1, 4=anak1, 5=root1
+        let flat = flatten(&source(), &e, None, 0);
+        // rows: 0=root0, 1=child0, 2=grandchild0, 3=grandchild1, 4=child1, 5=root1
         assert_eq!(flat.parent_of(0), None);
         assert_eq!(flat.parent_of(1), Some(0));
         assert_eq!(flat.parent_of(2), Some(1));
@@ -568,44 +571,44 @@ mod tests {
     }
 
     #[test]
-    fn sumber_yang_melingkar_tidak_menggantung_frame() {
+    fn a_cyclic_source_does_not_hang_the_frame() {
         // A source that claims to be its own child: without the depth guard
         // this walk would never end.
-        let melingkar = |_parent: Option<TreeKey>| vec![TreeNode::branch(7, "diri")];
+        let circular = |_parent: Option<TreeKey>| vec![TreeNode::branch(7, "self")];
         let mut e = Expansion::new();
         e.set(7, true);
-        let flat = flatten(&melingkar, &e, None, 0);
+        let flat = flatten(&circular, &e, None, 0);
         assert_eq!(flat.len(), MAX_DEPTH);
     }
 
     #[test]
-    fn lima_puluh_ribu_simpul_hanya_dibuka_yang_diminta() {
+    fn of_fifty_thousand_nodes_only_the_requested_ones_are_opened() {
         // 50 roots × 20 × 50 = 50,000 leaves; nothing open yet.
-        let besar = |parent: Option<TreeKey>| -> Vec<TreeNode> {
+        let large = |parent: Option<TreeKey>| -> Vec<TreeNode> {
             match parent {
-                None => (0..50).map(|i| TreeNode::branch(i, "akar")).collect(),
+                None => (0..50).map(|i| TreeNode::branch(i, "root")).collect(),
                 Some(k) if k < 50 => (0..20)
-                    .map(|i| TreeNode::branch(50 + k * 20 + i, "cabang"))
+                    .map(|i| TreeNode::branch(50 + k * 20 + i, "branch"))
                     .collect(),
                 Some(k) if k < 1_100 => (0..50)
-                    .map(|i| TreeNode::leaf(2_000 + k * 50 + i, "daun"))
+                    .map(|i| TreeNode::leaf(2_000 + k * 50 + i, "leaf"))
                     .collect(),
                 _ => Vec::new(),
             }
         };
         let mut e = Expansion::new();
-        assert_eq!(flatten(&besar, &e, None, 0).len(), 50);
+        assert_eq!(flatten(&large, &e, None, 0).len(), 50);
         // One root open: 50 roots + its 20 branches, and not one leaf was
         // ever asked for.
         e.set(0, true);
-        assert_eq!(flatten(&besar, &e, None, 0).len(), 70);
+        assert_eq!(flatten(&large, &e, None, 0).len(), 70);
     }
 
     #[test]
-    fn versi_ekspansi_naik_hanya_saat_ada_perubahan() {
+    fn the_expansion_version_rises_only_on_an_actual_change() {
         let mut e = Expansion::new();
         let v = e.version();
-        assert!(!e.set(1, false), "menutup yang sudah tertutup");
+        assert!(!e.set(1, false), "closing what is already closed");
         assert_eq!(e.version(), v);
         assert!(e.set(1, true));
         assert_ne!(e.version(), v);
@@ -617,22 +620,25 @@ mod tests {
     }
 
     #[test]
-    fn hasil_perataan_membawa_versinya_sebagai_kunci_cache() {
+    fn the_flattened_result_carries_its_version_as_a_cache_key() {
         let mut e = Expansion::new();
-        let flat = flatten(&sumber(), &e, None, 3);
+        let flat = flatten(&source(), &e, None, 3);
         assert!(flat.is_current(e.version(), 3, None));
-        assert!(!flat.is_current(e.version(), 4, None), "data berubah");
+        assert!(!flat.is_current(e.version(), 4, None), "the data changed");
         assert!(
             !flat.is_current(e.version(), 3, Some(10)),
-            "simpul yang sedang menutup ikut menentukan hasilnya"
+            "the node being closed also determines the result"
         );
         e.set(10, true);
-        assert!(!flat.is_current(e.version(), 3, None), "ekspansi berubah");
+        assert!(
+            !flat.is_current(e.version(), 3, None),
+            "the expansion changed"
+        );
     }
 
     #[test]
-    fn ketik_huruf_melompat_ke_kecocokan_berikutnya_lalu_berputar() {
-        let baris: Vec<TreeRow> = ["Apel", "Bebek", "apotek", "Ceri", "Awan"]
+    fn typing_a_letter_jumps_to_the_next_match_and_wraps_around() {
+        let row: Vec<TreeRow> = ["Apple", "Duck", "apricot", "Cherry", "Aspen"]
             .iter()
             .enumerate()
             .map(|(i, l)| TreeRow {
@@ -649,17 +655,13 @@ mod tests {
                 selected: false,
             })
             .collect();
-        assert_eq!(find_prefix(&baris, 0, "a"), Some(0));
-        assert_eq!(
-            find_prefix(&baris, 1, "a"),
-            Some(2),
-            "tidak peduli besar kecil"
-        );
-        assert_eq!(find_prefix(&baris, 3, "a"), Some(4));
-        assert_eq!(find_prefix(&baris, 5, "a"), Some(0), "berputar ke awal");
-        assert_eq!(find_prefix(&baris, 0, "ap"), Some(0));
-        assert_eq!(find_prefix(&baris, 1, "ap"), Some(2));
-        assert_eq!(find_prefix(&baris, 0, "z"), None);
-        assert_eq!(find_prefix(&baris, 0, ""), None);
+        assert_eq!(find_prefix(&row, 0, "a"), Some(0));
+        assert_eq!(find_prefix(&row, 1, "a"), Some(2), "case does not matter");
+        assert_eq!(find_prefix(&row, 3, "a"), Some(4));
+        assert_eq!(find_prefix(&row, 5, "a"), Some(0), "wraps to the start");
+        assert_eq!(find_prefix(&row, 0, "ap"), Some(0));
+        assert_eq!(find_prefix(&row, 1, "ap"), Some(2));
+        assert_eq!(find_prefix(&row, 0, "z"), None);
+        assert_eq!(find_prefix(&row, 0, ""), None);
     }
 }

@@ -122,10 +122,10 @@ impl TextAreaFrame {
     /// Reading the state here rather than pushing it from the body is what
     /// keeps the body free of any knowledge about who draws the ring.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let fokus = if self.link.focused() { 1.0 } else { 0.0 };
+        let focus = if self.link.focused() { 1.0 } else { 0.0 };
         let hover = if self.link.hovered() { 1.0 } else { 0.0 };
-        if self.focus_t.target() != fokus {
-            self.focus_t.set_target(fokus);
+        if self.focus_t.target() != focus {
+            self.focus_t.set_target(focus);
         }
         if self.hover_t.target() != hover {
             self.hover_t.set_target(hover);
@@ -133,10 +133,10 @@ impl TextAreaFrame {
         if !self.is_animating() {
             return false;
         }
-        let sebelum = (self.hover_t.position(), self.focus_t.position());
+        let before = (self.hover_t.position(), self.focus_t.position());
         tick.advance(&mut self.hover_t);
         tick.advance(&mut self.focus_t);
-        (self.hover_t.position(), self.focus_t.position()) != sebelum
+        (self.hover_t.position(), self.focus_t.position()) != before
     }
 
     /// Finish every transition instantly (tests and snapshots).
@@ -151,18 +151,18 @@ impl TextAreaFrame {
 
     /// The decoration for the current state — the result of **spring
     /// interpolation**, not a jump between three colours.
-    fn dekorasi(&self) -> Decoration {
+    fn decoration(&self) -> Decoration {
         let hover = self.hover_t.position().clamp(0.0, 1.0);
-        let fokus = self.focus_progress();
+        let focus = self.focus_progress();
         Decoration {
             background: self
                 .style
                 .background
                 .lerp(self.style.background_hover, hover)
-                .lerp(self.style.background_focus, fokus),
+                .lerp(self.style.background_focus, focus),
             corners: self.style.corners,
             border_width: self.style.border_width,
-            border_color: self.style.border.lerp(self.style.border_focus, fokus),
+            border_color: self.style.border.lerp(self.style.border_focus, focus),
             shadows: silka_paint::ShadowPair::NONE,
         }
     }
@@ -174,65 +174,65 @@ impl RenderNode for TextAreaFrame {
     }
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
             constraints.min_width
         };
         if ctx.child_count() == 0 {
-            self.size = constraints.constrain(Size::new(lebar, self.min_height));
+            self.size = constraints.constrain(Size::new(width, self.min_height));
             self.link.set_viewport(self.size);
             return self.size;
         }
 
-        let anak = ctx.child(0);
-        let mut tinggi = constraints
-            .constrain(Size::new(lebar, self.height_for(self.link.content())))
+        let child = ctx.child(0);
+        let mut height = constraints
+            .constrain(Size::new(width, self.height_for(self.link.content())))
             .height;
-        self.link.set_viewport(Size::new(lebar, tinggi));
-        ctx.layout_child(anak, BoxConstraints::tight(Size::new(lebar, tinggi)));
+        self.link.set_viewport(Size::new(width, height));
+        ctx.layout_child(child, BoxConstraints::tight(Size::new(width, height)));
 
         // The body has now published its **real** content height. If that
         // changes ours, lay out once more — and exactly once more: the content
         // height is a function of the width alone, and the width did not move
         // between the two passes, so the second answer is final.
-        let lagi = constraints
-            .constrain(Size::new(lebar, self.height_for(self.link.content())))
+        let once_more = constraints
+            .constrain(Size::new(width, self.height_for(self.link.content())))
             .height;
-        if (lagi - tinggi).abs() > 0.01 {
-            tinggi = lagi;
-            self.link.set_viewport(Size::new(lebar, tinggi));
-            ctx.layout_child(anak, BoxConstraints::tight(Size::new(lebar, tinggi)));
+        if (once_more - height).abs() > 0.01 {
+            height = once_more;
+            self.link.set_viewport(Size::new(width, height));
+            ctx.layout_child(child, BoxConstraints::tight(Size::new(width, height)));
         }
 
-        ctx.place_child(anak, Point::ZERO);
-        self.size = Size::new(lebar, tinggi);
+        ctx.place_child(child, Point::ZERO);
+        self.size = Size::new(width, height);
         self.size
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        ctx.decorate(&self.dekorasi());
+        ctx.decorate(&self.decoration());
         ctx.paint_children();
 
         // The focus ring **grows** with the spring: nothing at rest, full when
         // focused. Drawn outside the box so it never covers the text (the
         // AppKit habit, and the same code path as `text_field`).
-        let fokus = self.focus_progress();
+        let focus = self.focus_progress();
         if let Some(ring) = self
             .style
             .focus_ring
-            .filter(|r| fokus > 0.0 && r.width > 0.0)
+            .filter(|r| focus > 0.0 && r.width > 0.0)
         {
-            let tebal = ring.width * fokus;
-            let kotak = ctx.local_bounds().deflate(Insets::all(-tebal));
+            let thickness = ring.width * focus;
+            let bounds = ctx.local_bounds().deflate(Insets::all(-thickness));
             let corners = Corners::new(
-                CornerRadii::all(self.style.corners.radii.max() + tebal),
+                CornerRadii::all(self.style.corners.radii.max() + thickness),
                 self.style.corners.style,
             );
             ctx.quad(
-                Quad::new(kotak)
+                Quad::new(bounds)
                     .corners(corners)
-                    .border(tebal, ring.color.with_alpha(ring.color.a * fokus)),
+                    .border(thickness, ring.color.with_alpha(ring.color.a * focus)),
             );
         }
     }

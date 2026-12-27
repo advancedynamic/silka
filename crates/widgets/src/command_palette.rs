@@ -194,40 +194,40 @@ fn fold(c: char) -> char {
 /// assert_eq!(fuzzy_match("of", "Open File").unwrap().positions, vec![0, 5]);
 /// ```
 pub fn fuzzy_match(needle: &str, haystack: &str) -> Option<FuzzyMatch> {
-    let jarum: Vec<char> = needle
+    let needle_text: Vec<char> = needle
         .chars()
         .filter(|c| !c.is_whitespace())
         .map(fold)
         .collect();
-    if jarum.is_empty() {
+    if needle_text.is_empty() {
         return Some(FuzzyMatch::default());
     }
-    let jerami: Vec<char> = haystack.chars().collect();
-    if jerami.is_empty() {
+    let hay: Vec<char> = haystack.chars().collect();
+    if hay.is_empty() {
         return None;
     }
-    let lipat: Vec<char> = jerami.iter().copied().map(fold).collect();
+    let folded: Vec<char> = hay.iter().copied().map(fold).collect();
 
-    let mut positions = Vec::with_capacity(jarum.len());
+    let mut positions = Vec::with_capacity(needle_text.len());
     let mut score = 0i32;
-    let mut mulai = 0usize;
-    let mut sebelumnya: Option<usize> = None;
+    let mut start = 0usize;
+    let mut previous: Option<usize> = None;
 
-    for n in jarum {
-        let i = (mulai..lipat.len()).find(|i| lipat[*i] == n)?;
+    for n in needle_text {
+        let i = (start..folded.len()).find(|i| folded[*i] == n)?;
 
         let mut s = BASE;
         if i == 0 {
             s += START_BONUS;
         } else {
-            let sblm = jerami[i - 1];
-            if !sblm.is_alphanumeric() {
+            let prior = hay[i - 1];
+            if !prior.is_alphanumeric() {
                 s += BOUNDARY_BONUS;
-            } else if sblm.is_lowercase() && jerami[i].is_uppercase() {
+            } else if prior.is_lowercase() && hay[i].is_uppercase() {
                 s += CAMEL_BONUS;
             }
         }
-        match sebelumnya {
+        match previous {
             Some(p) if i == p + 1 => s += RUN_BONUS,
             Some(p) => s -= ((i - p - 1) as i32).min(MAX_GAP_PENALTY),
             // The leading gap counts too: a match that starts late is a worse
@@ -237,8 +237,8 @@ pub fn fuzzy_match(needle: &str, haystack: &str) -> Option<FuzzyMatch> {
 
         score += s;
         positions.push(i);
-        sebelumnya = Some(i);
-        mulai = i + 1;
+        previous = Some(i);
+        start = i + 1;
     }
 
     Some(FuzzyMatch { score, positions })
@@ -413,11 +413,11 @@ const KEYWORD_PENALTY: i32 = 4;
 /// assert_eq!(rank(&commands, "quit")[0].index, 2);
 /// ```
 pub fn rank(commands: &[Command], query: &str) -> Vec<Hit> {
-    let kosong = query.chars().all(char::is_whitespace);
+    let empty = query.chars().all(char::is_whitespace);
     let mut hits: Vec<Hit> = Vec::with_capacity(commands.len());
 
     for (i, c) in commands.iter().enumerate() {
-        if kosong {
+        if empty {
             hits.push(Hit {
                 index: i,
                 score: 0,
@@ -426,32 +426,32 @@ pub fn rank(commands: &[Command], query: &str) -> Vec<Hit> {
             continue;
         }
 
-        let judul = fuzzy_match(query, &c.title);
-        let mut skor = judul.as_ref().map(|m| m.score);
+        let title = fuzzy_match(query, &c.title);
+        let mut score_of = title.as_ref().map(|m| m.score);
 
         if let Some(sub) = &c.subtitle {
             if let Some(m) = fuzzy_match(query, sub) {
                 let s = m.score - SUBTITLE_PENALTY;
-                skor = Some(skor.map_or(s, |k: i32| k.max(s)));
+                score_of = Some(score_of.map_or(s, |k: i32| k.max(s)));
             }
         }
-        for kata in &c.keywords {
-            if let Some(m) = fuzzy_match(query, kata) {
+        for word in &c.keywords {
+            if let Some(m) = fuzzy_match(query, word) {
                 let s = m.score - KEYWORD_PENALTY;
-                skor = Some(skor.map_or(s, |k: i32| k.max(s)));
+                score_of = Some(score_of.map_or(s, |k: i32| k.max(s)));
             }
         }
 
-        if let Some(score) = skor {
+        if let Some(score) = score_of {
             hits.push(Hit {
                 index: i,
                 score,
-                positions: judul.map(|m| m.positions).unwrap_or_default(),
+                positions: title.map(|m| m.positions).unwrap_or_default(),
             });
         }
     }
 
-    if !kosong {
+    if !empty {
         // Stable, so equal scores keep the application's order.
         hits.sort_by_key(|h| std::cmp::Reverse(h.score));
     }
@@ -491,8 +491,8 @@ pub fn window(len: usize, highlight: usize, max: usize) -> Range<usize> {
         return 0..len;
     }
     let h = highlight.min(len - 1);
-    let mulai = h.saturating_sub(max / 2).min(len - max);
-    mulai..mulai + max
+    let start = h.saturating_sub(max / 2).min(len - max);
+    start..start + max
 }
 
 /// True when `event` is the ⌘K (Ctrl+K off macOS) that opens a palette.
@@ -798,7 +798,7 @@ impl PaletteRowBox {
         }
     }
 
-    fn arahkan(&mut self) {
+    fn point_at(&mut self) {
         let target = self.target_tint();
         if self.driven {
             self.tint.set_target(target);
@@ -828,9 +828,9 @@ impl PaletteRowBox {
         if !self.tint.is_animating() {
             return false;
         }
-        let sebelum = self.tint.position();
+        let before = self.tint.position();
         tick.advance(&mut self.tint);
-        self.tint.position() != sebelum
+        self.tint.position() != before
     }
 
     /// Finish the transition instantly (tests and snapshots).
@@ -838,7 +838,7 @@ impl PaletteRowBox {
         self.tint.settle();
     }
 
-    fn jalankan(&mut self) {
+    fn run(&mut self) {
         if self.disabled {
             return;
         }
@@ -860,7 +860,7 @@ impl RenderNode for PaletteRowBox {
         // The floor is forced here rather than left to the padding: a row's
         // height would otherwise be whatever the font happened to measure, and
         // the HIG target would quietly depend on the type scale.
-        let dalam = BoxConstraints::new(
+        let inner = BoxConstraints::new(
             constraints.min_width,
             constraints.max_width,
             constraints.min_height.max(self.min_height),
@@ -868,17 +868,17 @@ impl RenderNode for PaletteRowBox {
         )
         .normalized();
         let child = ctx.child(0);
-        let size = ctx.layout_child(child, dalam);
+        let size = ctx.layout_child(child, inner);
         ctx.place_child(child, Point::ZERO);
         constraints.constrain(Size::new(size.width, size.height.max(self.min_height)))
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        let sorot = self.tint.position();
-        if sorot.a > 0.0 {
+        let highlight = self.tint.position();
+        if highlight.a > 0.0 {
             ctx.quad(
                 Quad::new(ctx.local_bounds())
-                    .background(sorot)
+                    .background(highlight)
                     .corners(self.corners),
             );
         }
@@ -926,19 +926,19 @@ impl RenderNode for PaletteRowBox {
         match p.phase {
             PointerPhase::Enter if !self.hovered => {
                 self.hovered = true;
-                self.arahkan();
+                self.point_at();
                 ctx.request_paint();
                 ctx.request_animation();
             }
             PointerPhase::Leave if self.hovered || self.pressed => {
                 self.hovered = false;
-                self.arahkan();
+                self.point_at();
                 ctx.request_paint();
                 ctx.request_animation();
             }
             PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
                 self.pressed = true;
-                self.arahkan();
+                self.point_at();
                 ctx.capture_pointer();
                 // Deliberately **no** `request_focus`: see `focus_policy`.
                 ctx.handled();
@@ -946,21 +946,21 @@ impl RenderNode for PaletteRowBox {
                 ctx.request_animation();
             }
             PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                let di_dalam = self.corners.contains(ctx.size(), ctx.local());
-                let jadi = self.pressed && di_dalam;
+                let inside = self.corners.contains(ctx.size(), ctx.local());
+                let became = self.pressed && inside;
                 self.pressed = false;
-                self.arahkan();
+                self.point_at();
                 ctx.release_pointer();
                 ctx.handled();
                 ctx.request_paint();
                 ctx.request_animation();
-                if jadi {
-                    self.jalankan();
+                if became {
+                    self.run();
                 }
             }
             PointerPhase::Cancel if self.pressed => {
                 self.pressed = false;
-                self.arahkan();
+                self.point_at();
                 ctx.request_paint();
                 ctx.request_animation();
             }
@@ -1018,7 +1018,7 @@ impl ViewNode for PaletteRowProps {
         };
         // The first result is highlighted the moment the palette opens; it must
         // be drawn that way rather than fading in.
-        n.arahkan();
+        n.point_at();
         Box::new(n)
     }
 
@@ -1041,12 +1041,12 @@ impl ViewNode for PaletteRowProps {
             n.min_height = self.min_height;
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
         }
-        let berubah = n.highlighted != self.highlighted
+        let changed = n.highlighted != self.highlighted
             || n.disabled != self.disabled
             || n.highlight != self.highlight
             || n.hover != self.hover
             || n.pressed_color != self.pressed;
-        if berubah {
+        if changed {
             n.highlighted = self.highlighted;
             n.disabled = self.disabled;
             n.highlight = self.highlight;
@@ -1056,7 +1056,7 @@ impl ViewNode for PaletteRowProps {
                 n.pressed = false;
                 n.hovered = false;
             }
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::PAINT | Dirty::ANIMATION;
         }
         if n.tint.spring() != self.spring {
@@ -1117,8 +1117,8 @@ impl PaletteBox {
             return false;
         }
         let n = self.hits as i32;
-        let tujuan = (self.active() as i32 + delta).rem_euclid(n) as usize;
-        self.set_highlight(tujuan)
+        let destination = (self.active() as i32 + delta).rem_euclid(n) as usize;
+        self.set_highlight(destination)
     }
 
     /// Ask for the highlight to move to `index`; true if the callback ran.
@@ -1526,17 +1526,17 @@ impl CommandPalette {
     pub fn panel(&self) -> View {
         let style = self.resolved_style();
         let hits = self.hits();
-        let aktif = if hits.is_empty() {
+        let active = if hits.is_empty() {
             0
         } else {
             self.highlight.min(hits.len() - 1)
         };
-        let jendela = window(hits.len(), aktif, style.max_visible);
-        let kosong = self.query.chars().all(char::is_whitespace);
+        let win = window(hits.len(), active, style.max_visible);
+        let empty = self.query.chars().all(char::is_whitespace);
 
         // --- the field ---------------------------------------------------
-        let mut kolom: Vec<View> = Vec::new();
-        let cari = row([
+        let mut column_view: Vec<View> = Vec::new();
+        let find = row([
             View::from(
                 icon_in(&self.images, &self.theme, IconName::Search)
                     .size_raw(style.title_size)
@@ -1565,12 +1565,12 @@ impl CommandPalette {
         ])
         .cross(CrossAlign::Center)
         .spacing(style.row_gap);
-        kolom.push(View::from(cari));
+        column_view.push(View::from(find));
 
         // --- the results --------------------------------------------------
-        let mut baris: Vec<View> = Vec::new();
+        let mut row_view: Vec<View> = Vec::new();
         if hits.is_empty() {
-            baris.push(View::from(
+            row_view.push(View::from(
                 row([View::from(
                     text_in(
                         &self.fonts,
@@ -1587,19 +1587,19 @@ impl CommandPalette {
                 .padding(style.row_padding),
             ));
         } else {
-            let mut bagian: Option<String> = None;
-            for slot in jendela {
+            let mut part: Option<String> = None;
+            for slot in win {
                 let hit = &hits[slot];
                 let cmd = &self.commands[hit.index];
 
                 // Sections are shown only while nothing has been typed: in a
                 // ranked list they would group results that are no longer
                 // adjacent, which is worse than no grouping at all.
-                if kosong {
+                if empty {
                     if let Some(s) = &cmd.section {
-                        if bagian.as_deref() != Some(s.as_str()) {
-                            bagian = Some(s.clone());
-                            baris.push(View::from(
+                        if part.as_deref() != Some(s.as_str()) {
+                            part = Some(s.clone());
+                            row_view.push(View::from(
                                 text_in(&self.fonts, s.as_str())
                                     .size(style.small_size)
                                     .weight(FontWeight::SEMIBOLD)
@@ -1610,31 +1610,37 @@ impl CommandPalette {
                         }
                     }
                 }
-                baris.push(self.row_view(&style, slot, slot == aktif, cmd, &hits[slot].positions));
+                row_view.push(self.row_view(
+                    &style,
+                    slot,
+                    slot == active,
+                    cmd,
+                    &hits[slot].positions,
+                ));
             }
         }
-        kolom.push(View::from(
-            column(baris).spacing(0.0).cross(CrossAlign::Stretch),
+        column_view.push(View::from(
+            column(row_view).spacing(0.0).cross(CrossAlign::Stretch),
         ));
 
-        let isi = column(kolom)
+        let content = column(column_view)
             .spacing(style.gap)
             .padding(style.padding)
             .cross(CrossAlign::Stretch);
 
         // --- the node ------------------------------------------------------
-        let jumlah = hits.len();
+        let count = hits.len();
         let on_activate = self.on_run.clone().map(|cb| {
             let ids: Vec<String> = hits
                 .iter()
                 .map(|h| self.commands[h.index].id.clone())
                 .collect();
-            let aktif_flag: Vec<bool> = hits
+            let active_flag: Vec<bool> = hits
                 .iter()
                 .map(|h| self.commands[h.index].enabled)
                 .collect();
             HitCallback::new(move |i| {
-                if aktif_flag.get(i).copied().unwrap_or(false) {
+                if active_flag.get(i).copied().unwrap_or(false) {
                     if let Some(id) = ids.get(i) {
                         cb.call(id);
                     }
@@ -1644,14 +1650,14 @@ impl CommandPalette {
 
         let mut b = Builder::new(PaletteProps {
             style,
-            hits: jumlah,
-            highlight: aktif,
+            hits: count,
+            highlight: active,
             label: self.label.clone(),
             on_highlight: self.on_highlight.clone(),
             on_activate,
             on_dismiss: self.on_dismiss.clone(),
         })
-        .child(isi);
+        .child(content);
         if let Some(k) = self.key.clone() {
             b = b.key(k);
         }
@@ -1706,36 +1712,36 @@ impl CommandPalette {
         cmd: &Command,
         positions: &[usize],
     ) -> View {
-        let warna = if cmd.enabled {
+        let color = if cmd.enabled {
             style.title
         } else {
             style.disabled
         };
 
-        let mut isi: Vec<View> = Vec::with_capacity(3);
+        let mut content: Vec<View> = Vec::with_capacity(3);
         if let Some(name) = cmd.icon {
-            isi.push(View::from(
+            content.push(View::from(
                 icon_in(&self.images, &self.theme, name)
                     .size_raw(style.title_size)
-                    .color_raw(warna)
+                    .color_raw(color)
                     // The row already carries the accessible name.
                     .decorative(),
             ));
         }
 
-        let mut teks: Vec<View> = Vec::with_capacity(2);
-        let mut judul = text_in(&self.fonts, cmd.title.as_str())
+        let mut text: Vec<View> = Vec::with_capacity(2);
+        let mut title = text_in(&self.fonts, cmd.title.as_str())
             .size(style.title_size)
             .weight(FontWeight::MEDIUM)
-            .color(warna)
+            .color(color)
             .single_line()
             .role(AccessRole::Container);
         if cmd.enabled && !positions.is_empty() {
-            judul = judul.mark(positions.iter().copied(), style.match_color);
+            title = title.mark(positions.iter().copied(), style.match_color);
         }
-        teks.push(View::from(judul));
+        text.push(View::from(title));
         if let Some(s) = &cmd.subtitle {
-            teks.push(View::from(
+            text.push(View::from(
                 text_in(&self.fonts, s.as_str())
                     .size(style.small_size)
                     .color(style.subtitle)
@@ -1743,12 +1749,12 @@ impl CommandPalette {
                     .role(AccessRole::Container),
             ));
         }
-        isi.push(View::from(expanded(
-            column(teks).spacing(0.0).cross(CrossAlign::Start),
+        content.push(View::from(expanded(
+            column(text).spacing(0.0).cross(CrossAlign::Start),
         )));
 
         if let Some(sc) = &cmd.shortcut {
-            isi.push(View::from(
+            content.push(View::from(
                 text_in(&self.fonts, sc.display(ShortcutStyle::PLATFORM))
                     .size(style.small_size)
                     .color(style.shortcut)
@@ -1757,18 +1763,18 @@ impl CommandPalette {
             ));
         }
 
-        let baris = row(isi)
+        let row_view = row(content)
             .cross(CrossAlign::Center)
             .spacing(style.row_gap)
             .padding(style.row_padding);
 
         let on_press = self.on_run.clone().filter(|_| cmd.enabled).map(|cb| {
             let id = cmd.id.clone();
-            let sorot = self.on_highlight.clone();
+            let highlight = self.on_highlight.clone();
             silka_core::Callback::new(move || {
                 // Clicking a row also moves the highlight onto it, so the
                 // keyboard picks up where the mouse left off.
-                if let Some(h) = &sorot {
+                if let Some(h) = &highlight {
                     h.call(slot);
                 }
                 cb.call(&id);
@@ -1789,7 +1795,7 @@ impl CommandPalette {
             spring: self.spring,
         })
         .key(Key::text(format!("palette-row:{}", cmd.id)))
-        .child(baris)
+        .child(row_view)
         .into()
     }
 }
@@ -1806,7 +1812,7 @@ impl From<CommandPalette> for View {
 
 /// Every palette row in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if tree
             .render(id)
             .and_then(|n| n.downcast_ref::<PaletteRowBox>())
@@ -1814,12 +1820,12 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
         {
             out.push(id);
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -1830,17 +1836,17 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in nodes(tree) {
-        let Some((berubah, bergerak)) = tree
+        let Some((changed, moving)) = tree
             .node_mut_ref::<PaletteRowBox>(id)
             .map(|r| (r.advance(tick), r.is_animating()))
         else {
             continue;
         };
-        if berubah {
+        if changed {
             tree.mark_needs_paint(id);
             dirty |= Dirty::PAINT;
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }
@@ -1915,13 +1921,13 @@ mod tests {
     }
 
     fn palette_id(tree: &RenderTree) -> NodeId {
-        fn cari(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
+        fn find(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
             if tree.node_ref::<PaletteBox>(id).is_some() {
                 return Some(id);
             }
-            tree.children(id).iter().find_map(|c| cari(tree, *c))
+            tree.children(id).iter().find_map(|c| find(tree, *c))
         }
-        cari(tree, tree.root()).expect("palette ada di pohon")
+        find(tree, tree.root()).expect("the palette is in the tree")
     }
 
     /// A query matching "Open File" highlights exactly the matched characters.
@@ -1931,16 +1937,16 @@ mod tests {
     /// the empty query paints one — the palette-just-opened state has nothing
     /// to emphasize.
     #[test]
-    fn judul_hasil_menyorot_karakter_yang_cocok() {
+    fn result_title_highlights_the_matching_characters() {
         use silka_paint::Command;
 
         let fonts = Fonts::bundled_only();
         let t = theme();
         let accent = t.color.accent;
 
-        let mut dengan_kueri = built(palette(&fonts, &t).query("Ope").highlight(0).panel());
+        let mut with_query = built(palette(&fonts, &t).query("Ope").highlight(0).panel());
         let mut scene = silka_paint::Scene::new(Color::BLACK);
-        dengan_kueri.paint_into(&mut scene);
+        with_query.paint_into(&mut scene);
         let runs: Vec<_> = scene
             .commands()
             .iter()
@@ -1952,17 +1958,21 @@ mod tests {
         let accent_runs: Vec<_> = runs.iter().filter(|r| r.color == accent).collect();
         assert!(
             !accent_runs.is_empty(),
-            "karakter yang cocok digambar dengan warna aksen"
+            "matched characters are drawn in the accent color"
         );
         // The matched prefix is exactly "Ope" — three glyphs in the accent.
         assert_eq!(accent_runs.len(), 1);
-        assert_eq!(accent_runs[0].len(), 3, "O-P-E, tiga karakter dicocokkan");
+        assert_eq!(
+            accent_runs[0].len(),
+            3,
+            "O-P-E, three characters are matched"
+        );
 
         // Without a query, nothing is marked: every title run is base-colored.
-        let mut tanpa_kueri = built(palette(&fonts, &t).highlight(0).panel());
-        let mut scene_kosong = silka_paint::Scene::new(Color::BLACK);
-        tanpa_kueri.paint_into(&mut scene_kosong);
-        let run_kosong: Vec<_> = scene_kosong
+        let mut without_query = built(palette(&fonts, &t).highlight(0).panel());
+        let mut empty_scene = silka_paint::Scene::new(Color::BLACK);
+        without_query.paint_into(&mut empty_scene);
+        let empty_run: Vec<_> = empty_scene
             .commands()
             .iter()
             .filter_map(|c| match c {
@@ -1971,15 +1981,15 @@ mod tests {
             })
             .collect();
         assert!(
-            run_kosong.iter().all(|r| r.color != accent),
-            "kueri kosong tidak punya apa pun untuk disorot"
+            empty_run.iter().all(|r| r.color != accent),
+            "an empty query has nothing to highlight"
         );
     }
 
     /// A disabled row keeps its disabled color even where the query matched:
     /// accent glyphs on a disabled title would read as interactive.
     #[test]
-    fn baris_nonaktif_tidak_menyorot() {
+    fn disabled_row_does_not_highlight() {
         use silka_paint::Command;
 
         let fonts = Fonts::bundled_only();
@@ -1994,11 +2004,14 @@ mod tests {
         let mut scene = silka_paint::Scene::new(Color::BLACK);
         tree.paint_into(&mut scene);
         let accent = t.color.accent;
-        let ada_accent = scene
+        let has_accent = scene
             .commands()
             .iter()
             .any(|c| matches!(c, Command::GlyphRun(r) if r.color == accent));
-        assert!(!ada_accent, "baris nonaktif digambar tanpa sorotan aksen");
+        assert!(
+            !has_accent,
+            "a disabled row is drawn without the accent highlight"
+        );
     }
 
     /// The node the keyboard actually lands on.
@@ -2007,19 +2020,19 @@ mod tests {
     /// arrangement of this component, so the tests have to drive it the same
     /// way the user does and let the keys bubble.
     fn field_id(tree: &RenderTree) -> NodeId {
-        fn cari(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
+        fn find(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
             if tree
                 .node_ref::<crate::text_field::TextFieldBox>(id)
                 .is_some()
             {
                 return Some(id);
             }
-            tree.children(id).iter().find_map(|c| cari(tree, *c))
+            tree.children(id).iter().find_map(|c| find(tree, *c))
         }
-        cari(tree, tree.root()).expect("kolom teks ada di pohon")
+        find(tree, tree.root()).expect("the text field is in the tree")
     }
 
-    fn tekan(tree: &mut RenderTree, key: NamedKey) -> silka_core::input::Response {
+    fn press(tree: &mut RenderTree, key: NamedKey) -> silka_core::input::Response {
         let field = field_id(tree);
         let mut router = InputRouter::new();
         router.focus_node(tree, Some(field));
@@ -2032,43 +2045,43 @@ mod tests {
     // -- fuzzy ------------------------------------------------------------
 
     #[test]
-    fn subsequence_bukan_substring() {
+    fn subsequence_is_not_substring() {
         assert!(fuzzy_match("gsc", "Git: Stage Changes").is_some());
         assert!(fuzzy_match("xyz", "Git: Stage Changes").is_none());
     }
 
     #[test]
-    fn awal_kata_mengalahkan_tengah_kata() {
-        let inisial = fuzzy_match("gsc", "Git: Stage Changes").expect("cocok");
-        let tersebar = fuzzy_match("gsc", "Gathering Statistics Consumed").expect("cocok");
+    fn word_start_beats_word_middle() {
+        let initials = fuzzy_match("gsc", "Git: Stage Changes").expect("matches");
+        let scattered = fuzzy_match("gsc", "Gathering Statistics Consumed").expect("matches");
         assert!(
-            inisial.score > 0,
-            "inisialisme harus bernilai positif: {inisial:?}"
+            initials.score > 0,
+            "an initialism must have a positive score: {initials:?}"
         );
-        assert!(tersebar.score > 0);
+        assert!(scattered.score > 0);
     }
 
     #[test]
-    fn berturut_turut_mengalahkan_tersebar() {
-        let rapat = fuzzy_match("file", "File").expect("cocok");
-        let renggang = fuzzy_match("file", "F i l e").expect("cocok");
+    fn consecutive_beats_scattered() {
+        let tight = fuzzy_match("file", "File").expect("matches");
+        let sparse = fuzzy_match("file", "F i l e").expect("matches");
         assert!(
-            rapat.score > renggang.score,
-            "{} harus mengalahkan {}",
-            rapat.score,
-            renggang.score
+            tight.score > sparse.score,
+            "{} must beat {}",
+            tight.score,
+            sparse.score
         );
     }
 
     #[test]
-    fn camel_case_dihitung_sebagai_awal_kata() {
-        let camel = fuzzy_match("sc", "stageChanges").expect("cocok");
-        let bukan = fuzzy_match("sc", "stagechanges").expect("cocok");
-        assert!(camel.score > bukan.score);
+    fn camel_case_counts_as_a_word_start() {
+        let camel = fuzzy_match("sc", "stageChanges").expect("matches");
+        let loose = fuzzy_match("sc", "stagechanges").expect("matches");
+        assert!(camel.score > loose.score);
     }
 
     #[test]
-    fn pencocokan_mengabaikan_besar_kecil_huruf_dan_spasi() {
+    fn matching_ignores_case_and_spaces() {
         assert!(fuzzy_match("OF", "open file").is_some());
         assert_eq!(
             fuzzy_match("o f", "Open File").map(|m| m.positions),
@@ -2077,32 +2090,32 @@ mod tests {
     }
 
     #[test]
-    fn posisi_adalah_indeks_karakter_bukan_byte() {
+    fn positions_are_character_indices_not_bytes() {
         // "é" is two bytes, so every position after it differs between a byte
         // index and a character index — a byte index would put the highlight on
         // half a letter, which is the bug this is here to prevent. The "l" is
         // character 7 and byte 8.
-        let m = fuzzy_match("cl", "café file").expect("cocok");
+        let m = fuzzy_match("cl", "café file").expect("matches");
         assert_eq!(m.positions, vec![0, 7]);
     }
 
     #[test]
-    fn jarum_kosong_cocok_dengan_apa_pun() {
-        let m = fuzzy_match("", "apa saja").expect("cocok");
+    fn empty_needle_matches_anything() {
+        let m = fuzzy_match("", "anything").expect("matches");
         assert_eq!(m.score, 0);
         assert!(m.positions.is_empty());
         assert!(fuzzy_match("", "").is_some());
     }
 
     #[test]
-    fn jerami_kosong_tidak_pernah_cocok() {
+    fn empty_haystack_never_matches() {
         assert!(fuzzy_match("a", "").is_none());
     }
 
     // -- ranking ----------------------------------------------------------
 
     #[test]
-    fn kueri_kosong_mempertahankan_urutan_aplikasi() {
+    fn empty_query_keeps_the_application_order() {
         let c = commands();
         let hits = rank(&c, "");
         assert_eq!(
@@ -2112,24 +2125,24 @@ mod tests {
     }
 
     #[test]
-    fn kata_kunci_menemukan_perintah_yang_judulnya_tidak_menyebutnya() {
+    fn keywords_find_a_command_whose_title_does_not_mention_them() {
         let c = commands();
         let hits = rank(&c, "night");
-        assert_eq!(hits[0].index, 2, "'night' harus menemukan Toggle Dark Mode");
+        assert_eq!(hits[0].index, 2, "'night' must find Toggle Dark Mode");
     }
 
     #[test]
-    fn cocok_di_judul_mengalahkan_cocok_di_kata_kunci() {
+    fn title_match_beats_keyword_match() {
         let c = vec![
             command("a", "Nothing Here").keywords(["dark"]),
             command("b", "Dark Mode"),
         ];
         let hits = rank(&c, "dark");
-        assert_eq!(hits[0].index, 1, "judul harus menang atas kata kunci");
+        assert_eq!(hits[0].index, 1, "a title must win over a keyword");
     }
 
     #[test]
-    fn subjudul_ikut_dicari_tapi_dengan_penalti() {
+    fn subtitle_is_searched_too_but_with_a_penalty() {
         let c = vec![
             command("a", "Something").subtitle("Export as PDF"),
             command("b", "Export"),
@@ -2140,18 +2153,18 @@ mod tests {
     }
 
     #[test]
-    fn posisi_yang_dilaporkan_hanya_milik_judul() {
+    fn reported_positions_belong_only_to_the_title() {
         let c = vec![command("a", "Something").keywords(["zzz"])];
         let hits = rank(&c, "zzz");
         assert_eq!(hits.len(), 1);
         assert!(
             hits[0].positions.is_empty(),
-            "kecocokan dari kata kunci tidak menyorot apa pun di judul"
+            "a keyword match highlights nothing in the title"
         );
     }
 
     #[test]
-    fn perintah_nonaktif_tetap_terdaftar() {
+    fn disabled_command_stays_listed() {
         // Listing it and greying it out beats making it disappear: a command
         // that vanishes looks like one that does not exist.
         let c = commands();
@@ -2162,10 +2175,10 @@ mod tests {
     // -- windowing --------------------------------------------------------
 
     #[test]
-    fn jendela_selalu_memuat_sorotan() {
+    fn window_always_contains_the_highlight() {
         for h in 0..20 {
             let w = window(20, h, 5);
-            assert!(w.contains(&h), "sorotan {h} keluar dari jendela {w:?}");
+            assert!(w.contains(&h), "highlight {h} leaves the window {w:?}");
             assert_eq!(w.len(), 5);
         }
     }
@@ -2173,39 +2186,39 @@ mod tests {
     // -- the component ----------------------------------------------------
 
     #[test]
-    fn panel_menampilkan_setiap_perintah_saat_kueri_kosong() {
+    fn panel_shows_every_command_when_the_query_is_empty() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(palette(&fonts, &t).panel());
         let a11y = tree.access_tree(None);
-        for judul in ["New File", "Open File", "Toggle Dark Mode", "Quit"] {
+        for title in ["New File", "Open File", "Toggle Dark Mode", "Quit"] {
             assert!(
-                a11y.find_label(judul).is_some(),
-                "{judul} tidak diumumkan:\n{}",
+                a11y.find_label(title).is_some(),
+                "{title} is not announced:\n{}",
                 a11y.dump()
             );
         }
     }
 
     #[test]
-    fn baris_adalah_menu_item_yang_membawa_status_terpilih() {
+    fn row_is_a_menu_item_that_carries_the_selected_state() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(palette(&fonts, &t).highlight(1).panel());
         let a11y = tree.access_tree(None);
-        let baris: Vec<_> = a11y
+        let row_view: Vec<_> = a11y
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::MenuItem)
             .collect();
-        assert_eq!(baris.len(), 4);
-        assert_eq!(baris[1].node.selected, Some(true));
-        assert_eq!(baris[0].node.selected, Some(false));
-        assert!(baris[3].node.disabled, "Quit dinonaktifkan");
+        assert_eq!(row_view.len(), 4);
+        assert_eq!(row_view[1].node.selected, Some(true));
+        assert_eq!(row_view[0].node.selected, Some(false));
+        assert!(row_view[3].node.disabled, "Quit is disabled");
     }
 
     #[test]
-    fn tinggi_baris_memenuhi_hit_target_hig() {
+    fn row_height_meets_the_hig_hit_target() {
         let fonts = Fonts::bundled_only();
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Light);
@@ -2217,7 +2230,7 @@ mod tests {
             for id in nodes(&tree) {
                 assert!(
                     tree.size(id).height >= MIN_HIT_TARGET,
-                    "{preset:?}: baris setinggi {} < {MIN_HIT_TARGET}",
+                    "{preset:?}: row height {} < {MIN_HIT_TARGET}",
                     tree.size(id).height
                 );
             }
@@ -2225,86 +2238,86 @@ mod tests {
     }
 
     #[test]
-    fn grup_membawa_nama_dan_status_terbuka() {
+    fn group_carries_its_name_and_open_state() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let tree = built(palette(&fonts, &t).label("Perintah").panel());
+        let tree = built(palette(&fonts, &t).label("Commands").panel());
         let a11y = tree.access_tree(None);
-        let grup = a11y
+        let cluster = a11y
             .entries()
             .iter()
             .find(|e| e.node.role == AccessRole::Group && e.node.expanded.is_some())
-            .expect("palette punya node grup");
-        assert_eq!(grup.node.label.as_deref(), Some("Perintah"));
-        assert_eq!(grup.node.expanded, Some(true));
+            .expect("the palette has a group node");
+        assert_eq!(cluster.node.label.as_deref(), Some("Commands"));
+        assert_eq!(cluster.node.expanded, Some(true));
     }
 
     #[test]
-    fn panah_bawah_memutar_kembali_ke_awal() {
+    fn arrow_down_wraps_back_to_the_start() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let sorot = Rc::new(RefCell::new(Vec::<usize>::new()));
-        let rekam = sorot.clone();
+        let highlight = Rc::new(RefCell::new(Vec::<usize>::new()));
+        let record = highlight.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             palette(&fonts, &t)
                 .highlight(3)
-                .on_highlight(move |i| rekam.borrow_mut().push(i))
+                .on_highlight(move |i| record.borrow_mut().push(i))
                 .panel(),
         );
         tree.layout(BoxConstraints::loose(BOX));
 
-        tekan(&mut tree, NamedKey::ArrowDown);
+        press(&mut tree, NamedKey::ArrowDown);
         assert_eq!(
-            *sorot.borrow(),
+            *highlight.borrow(),
             vec![0],
-            "sebuah palet berputar; itu gerakan yang sudah dikenal orang"
+            "a palette wraps around; that is a movement people already know"
         );
     }
 
     #[test]
-    fn return_menjalankan_perintah_yang_disorot() {
+    fn return_runs_the_highlighted_command() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dijalankan = Rc::new(RefCell::new(Vec::<String>::new()));
-        let rekam = dijalankan.clone();
+        let was_run = Rc::new(RefCell::new(Vec::<String>::new()));
+        let record = was_run.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             palette(&fonts, &t)
                 .highlight(1)
-                .on_run(move |id| rekam.borrow_mut().push(id.to_string()))
+                .on_run(move |id| record.borrow_mut().push(id.to_string()))
                 .panel(),
         );
         tree.layout(BoxConstraints::loose(BOX));
 
-        tekan(&mut tree, NamedKey::Enter);
-        assert_eq!(*dijalankan.borrow(), vec!["file.open".to_string()]);
+        press(&mut tree, NamedKey::Enter);
+        assert_eq!(*was_run.borrow(), vec!["file.open".to_string()]);
     }
 
     #[test]
-    fn return_pada_perintah_nonaktif_tidak_menjalankan_apa_pun() {
+    fn return_on_a_disabled_command_runs_nothing() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dijalankan = Rc::new(RefCell::new(0u32));
-        let rekam = dijalankan.clone();
+        let was_run = Rc::new(RefCell::new(0u32));
+        let record = was_run.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             palette(&fonts, &t)
                 .highlight(3)
-                .on_run(move |_| *rekam.borrow_mut() += 1)
+                .on_run(move |_| *record.borrow_mut() += 1)
                 .panel(),
         );
         tree.layout(BoxConstraints::loose(BOX));
 
-        tekan(&mut tree, NamedKey::Enter);
-        assert_eq!(*dijalankan.borrow(), 0);
+        press(&mut tree, NamedKey::Enter);
+        assert_eq!(*was_run.borrow(), 0);
     }
 
     #[test]
-    fn esc_tanpa_penerima_tetap_diteruskan() {
+    fn esc_without_a_receiver_is_passed_on() {
         // Otherwise a palette without an `on_dismiss` would swallow the Esc
         // that belongs to the overlay above it.
         let fonts = Fonts::bundled_only();
@@ -2313,113 +2326,113 @@ mod tests {
         reconcile(&mut tree, palette(&fonts, &t).panel());
         tree.layout(BoxConstraints::loose(BOX));
 
-        assert!(!tekan(&mut tree, NamedKey::Escape).handled);
+        assert!(!press(&mut tree, NamedKey::Escape).handled);
     }
 
     #[test]
-    fn esc_menutup_saat_ada_penerima() {
+    fn esc_closes_when_there_is_a_receiver() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let ditutup = Rc::new(RefCell::new(0u32));
-        let rekam = ditutup.clone();
+        let closed = Rc::new(RefCell::new(0u32));
+        let record = closed.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             palette(&fonts, &t)
-                .on_dismiss(move || *rekam.borrow_mut() += 1)
+                .on_dismiss(move || *record.borrow_mut() += 1)
                 .panel(),
         );
         tree.layout(BoxConstraints::loose(BOX));
 
-        tekan(&mut tree, NamedKey::Escape);
-        assert_eq!(*ditutup.borrow(), 1);
+        press(&mut tree, NamedKey::Escape);
+        assert_eq!(*closed.borrow(), 1);
     }
 
     #[test]
-    fn tab_bukan_urusan_palet() {
+    fn tab_is_not_the_palettes_business() {
         // Tab belongs to focus navigation. The palette must define no behaviour
         // for it at all — otherwise it becomes a keyboard trap, which is the
         // one thing a modal may never be.
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let jejak = Rc::new(RefCell::new(Vec::<String>::new()));
-        let a = jejak.clone();
-        let b = jejak.clone();
-        let c = jejak.clone();
+        let trace = Rc::new(RefCell::new(Vec::<String>::new()));
+        let a = trace.clone();
+        let b = trace.clone();
+        let c = trace.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             palette(&fonts, &t)
-                .on_dismiss(move || a.borrow_mut().push("tutup".into()))
-                .on_run(move |id| b.borrow_mut().push(format!("jalan:{id}")))
-                .on_highlight(move |i| c.borrow_mut().push(format!("sorot:{i}")))
+                .on_dismiss(move || a.borrow_mut().push("close".into()))
+                .on_run(move |id| b.borrow_mut().push(format!("run:{id}")))
+                .on_highlight(move |i| c.borrow_mut().push(format!("highlight:{i}")))
                 .panel(),
         );
         tree.layout(BoxConstraints::loose(BOX));
 
-        tekan(&mut tree, NamedKey::Tab);
+        press(&mut tree, NamedKey::Tab);
         assert!(
-            jejak.borrow().is_empty(),
-            "palet tidak boleh punya arti apa pun untuk Tab: {:?}",
-            jejak.borrow()
+            trace.borrow().is_empty(),
+            "the palette must not give Tab any meaning: {:?}",
+            trace.borrow()
         );
     }
 
     #[test]
-    fn mengeklik_baris_memindahkan_sorotan_lalu_menjalankan() {
+    fn clicking_a_row_moves_the_highlight_then_runs_it() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let urutan = Rc::new(RefCell::new(Vec::<String>::new()));
-        let a = urutan.clone();
-        let b = urutan.clone();
+        let order = Rc::new(RefCell::new(Vec::<String>::new()));
+        let a = order.clone();
+        let b = order.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             palette(&fonts, &t)
                 .highlight(0)
-                .on_highlight(move |i| a.borrow_mut().push(format!("sorot:{i}")))
-                .on_run(move |id| b.borrow_mut().push(format!("jalan:{id}")))
+                .on_highlight(move |i| a.borrow_mut().push(format!("highlight:{i}")))
+                .on_run(move |id| b.borrow_mut().push(format!("run:{id}")))
                 .panel(),
         );
         tree.layout(BoxConstraints::loose(BOX));
 
-        let baris = nodes(&tree);
-        assert_eq!(baris.len(), 4);
-        let kotak = tree.bounds(baris[2]);
+        let row_view = nodes(&tree);
+        assert_eq!(row_view.len(), 4);
+        let bounds = tree.bounds(row_view[2]);
         let mut router = InputRouter::new();
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Down, kotak.center(), Duration::ZERO)
+                PointerEvent::new(PointerPhase::Down, bounds.center(), Duration::ZERO)
                     .button(PointerButton::Primary),
             ),
         );
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Up, kotak.center(), Duration::from_millis(20))
+                PointerEvent::new(PointerPhase::Up, bounds.center(), Duration::from_millis(20))
                     .button(PointerButton::Primary),
             ),
         );
         assert_eq!(
-            *urutan.borrow(),
-            vec!["sorot:2".to_string(), "jalan:view.dark".to_string()]
+            *order.borrow(),
+            vec!["highlight:2".to_string(), "run:view.dark".to_string()]
         );
     }
 
     #[test]
-    fn tanpa_hasil_panel_mengatakannya() {
+    fn with_no_results_the_panel_says_so() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(
             palette(&fonts, &t)
                 .query("zzzzz")
-                .empty_message("Tidak ada perintah yang cocok")
+                .empty_message("No matching commands")
                 .panel(),
         );
         let a11y = tree.access_tree(None);
         assert!(
-            a11y.find_label("Tidak ada perintah yang cocok").is_some(),
+            a11y.find_label("No matching commands").is_some(),
             "{}",
             a11y.dump()
         );
@@ -2427,34 +2440,34 @@ mod tests {
             a11y.entries()
                 .iter()
                 .all(|e| e.node.role != AccessRole::MenuItem),
-            "tidak boleh ada baris hasil"
+            "there must be no result rows"
         );
     }
 
     #[test]
-    fn bagian_hanya_muncul_saat_kueri_kosong() {
+    fn sections_only_appear_when_the_query_is_empty() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let kosong = built(palette(&fonts, &t).panel());
-        assert!(kosong.access_tree(None).find_label("File").is_some());
+        let empty = built(palette(&fonts, &t).panel());
+        assert!(empty.access_tree(None).find_label("File").is_some());
 
-        let dicari = built(palette(&fonts, &t).query("file").panel());
+        let searched = built(palette(&fonts, &t).query("file").panel());
         assert!(
-            dicari.access_tree(None).find_label("File").is_none(),
-            "dalam daftar terurut, judul bagian mengelompokkan yang sudah tidak bertetangga"
+            searched.access_tree(None).find_label("File").is_none(),
+            "in a ranked list, section titles would group rows that are no longer neighbours"
         );
     }
 
     #[test]
-    fn lebar_panel_tidak_bergantung_pada_isinya() {
+    fn panel_width_does_not_depend_on_its_content() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let pendek = built(
+        let short = built(
             command_palette_in(&fonts, &t, [command("a", "Hi")])
                 .open(true)
                 .panel(),
         );
-        let panjang = built(
+        let length = built(
             command_palette_in(
                 &fonts,
                 &t,
@@ -2464,14 +2477,14 @@ mod tests {
             .panel(),
         );
         assert_eq!(
-            pendek.size(palette_id(&pendek)).width,
-            panjang.size(palette_id(&panjang)).width,
-            "panel yang berkedut tiap ketukan tombol adalah panel yang salah"
+            short.size(palette_id(&short)).width,
+            length.size(palette_id(&length)).width,
+            "a panel that twitches on every keystroke is a wrong panel"
         );
     }
 
     #[test]
-    fn state_mengatur_ulang_saat_dibuka() {
+    fn state_resets_when_opened() {
         let rt = Runtime::new();
         let state = PaletteState::new(&rt);
         state.set_open(true);
@@ -2481,14 +2494,18 @@ mod tests {
 
         state.set_open(false);
         state.set_open(true);
-        assert_eq!(state.query(), "", "membuka selalu dari keadaan bersih");
+        assert_eq!(
+            state.query(),
+            "",
+            "opening always starts from a clean state"
+        );
         assert_eq!(state.highlight(), 0);
         assert!(state.is_open());
         assert!(state.is_alive());
     }
 
     #[test]
-    fn mengganti_kueri_mengembalikan_sorotan_ke_atas() {
+    fn changing_the_query_returns_the_highlight_to_the_top() {
         let rt = Runtime::new();
         let state = PaletteState::new(&rt);
         state.set_highlight(4);
@@ -2496,12 +2513,12 @@ mod tests {
         assert_eq!(
             state.highlight(),
             0,
-            "hasil ketiga untuk kueri lama adalah perintah lain"
+            "the third result for the old query is a different command"
         );
     }
 
     #[test]
-    fn toggle_membalik_keadaan() {
+    fn toggle_flips_the_state() {
         let rt = Runtime::new();
         let state = PaletteState::new(&rt);
         assert!(!state.is_open());
@@ -2512,10 +2529,10 @@ mod tests {
     }
 
     #[test]
-    fn pintasan_cmd_k_dikenali() {
-        let cocok = KeyEvent::pressed(KeyCode::Character('k'), Duration::ZERO)
+    fn cmd_k_shortcut_is_recognized() {
+        let matches = KeyEvent::pressed(KeyCode::Character('k'), Duration::ZERO)
             .modifiers(Modifiers::COMMAND);
-        assert!(is_shortcut(&cocok));
+        assert!(is_shortcut(&matches));
         assert!(!is_shortcut(&KeyEvent::pressed(
             KeyCode::Character('k'),
             Duration::ZERO
@@ -2527,17 +2544,17 @@ mod tests {
     }
 
     #[test]
-    fn overlay_adalah_dialog_modal_di_dekat_tepi_atas() {
+    fn overlay_is_a_modal_dialog_near_the_top_edge() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let p = palette(&fonts, &t).label("Perintah");
+        let p = palette(&fonts, &t).label("Commands");
         let o = p.overlay();
         // Not a coordinate is computed here — the whole point of rule #3.
         let _: OverlayBuilder = o;
     }
 
     #[test]
-    fn command_at_memetakan_hasil_ke_perintah() {
+    fn command_at_maps_a_result_to_its_command() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let p = command_palette_in(&fonts, &t, commands()).query("dark");
@@ -2552,18 +2569,18 @@ mod tests {
     }
 
     #[test]
-    fn sorotan_di_luar_jangkauan_dijepit_bukan_panik() {
+    fn out_of_range_highlight_is_clamped_without_panic() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let p = palette(&fonts, &t).highlight(999);
         assert_eq!(p.active(), 3);
-        let kosong = command_palette_in(&fonts, &t, Vec::<Command>::new()).highlight(5);
-        assert_eq!(kosong.active(), 0);
-        let _ = built(kosong.panel());
+        let empty = command_palette_in(&fonts, &t, Vec::<Command>::new()).highlight(5);
+        assert_eq!(empty.active(), 0);
+        let _ = built(empty.panel());
     }
 
     #[test]
-    fn benar_di_kedua_preset() {
+    fn correct_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -2575,7 +2592,7 @@ mod tests {
                 assert!(s.max_visible > 0);
                 assert!(
                     s.highlight != s.hover,
-                    "baris tersorot harus terbaca beda dari baris yang cuma disorot tetikus"
+                    "the highlighted row must read differently from a row the mouse merely hovers"
                 );
             }
         }

@@ -1207,16 +1207,16 @@ mod tests {
 
         // And it is not just *some* other bitmap: it is exactly the opposite
         // chevron, i.e. what a reader of that document expects to see.
-        let kiri = mask_in(
+        let left = mask_in(
             icon_in(&images, &t, IconName::ChevronLeft).sm(),
             TextDirection::Ltr,
         );
-        let kanan = mask_in(
+        let right = mask_in(
             icon_in(&images, &t, IconName::ChevronRight).sm(),
             TextDirection::Ltr,
         );
-        assert_eq!(ltr, kiri);
-        assert_eq!(rtl, kanan);
+        assert_eq!(ltr, left);
+        assert_eq!(rtl, right);
     }
 
     #[test]
@@ -1224,10 +1224,10 @@ mod tests {
         let images = Images::new();
         let t = theme();
         for direction in [TextDirection::Ltr, TextDirection::Rtl] {
-            let mundur = mask_in(chevron_back_in(&images, &t).sm(), direction);
-            let maju = mask_in(chevron_forward_in(&images, &t).sm(), direction);
+            let backward = mask_in(chevron_back_in(&images, &t).sm(), direction);
+            let forward = mask_in(chevron_forward_in(&images, &t).sm(), direction);
             assert_ne!(
-                mundur, maju,
+                backward, forward,
                 "previous and next must never draw the same arrow ({direction:?})"
             );
         }
@@ -1263,11 +1263,11 @@ mod tests {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, chevron_forward_in(&images, &t).sm());
         tree.layout(BoxConstraints::loose(BOX));
-        let sebelum = quad(&mut tree).unwrap().image;
+        let before = quad(&mut tree).unwrap().image;
 
         tree.set_direction(TextDirection::Rtl);
         tree.layout(BoxConstraints::loose(BOX));
-        let sesudah = quad(&mut tree).unwrap().image;
-        assert_ne!(sebelum, sesudah, "the arrow is stuck at its old artwork");
+        let after = quad(&mut tree).unwrap().image;
+        assert_ne!(before, after, "the arrow is stuck at its old artwork");
     }
 }

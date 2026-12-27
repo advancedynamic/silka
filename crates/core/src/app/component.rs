@@ -15,7 +15,7 @@ use silka_paint::{Point, Size};
 
 use crate::access::{AccessNode, AccessRole};
 use crate::scheduler::Dirty;
-use crate::signals::{current_scope, scope as masuk_scope, Key, ScopeId};
+use crate::signals::{current_scope, scope as enter_scope, Key, ScopeId};
 use crate::tree::{BoxConstraints, LayoutCtx, RenderNode};
 use crate::view::{View, ViewNode};
 
@@ -109,8 +109,8 @@ impl ViewNode for ComponentProps {
 ///
 /// let mut ui = app(|_cx| {
 ///     column([
-///         component("kiri", |_| fixed(40.0, 20.0).into()),
-///         component("kanan", |_| {
+///         component("left", |_| fixed(40.0, 20.0).into()),
+///         component("right", |_| {
 ///             let n = use_signal(|| 1i32);
 ///             fixed(40.0, 20.0 * n.get() as f32).into()
 ///         }),
@@ -144,16 +144,16 @@ where
     let builder: ComponentBuilder = std::rc::Rc::new(body);
 
     let cx = BuildCtx::new(host.clone());
-    let untuk_scope = builder.clone();
-    let (scope, isi) = masuk_scope(key.clone(), move || {
+    let for_scope = builder.clone();
+    let (scope, content) = enter_scope(key.clone(), move || {
         let id = current_scope().expect("scope() has just entered the child scope");
-        (id, untuk_scope(&cx))
+        (id, for_scope(&cx))
     });
 
     host.register(scope, builder);
 
     crate::view::Builder::new(ComponentProps { scope })
         .key(key)
-        .child(isi)
+        .child(content)
         .into()
 }

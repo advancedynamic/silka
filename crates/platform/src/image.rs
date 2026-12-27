@@ -121,12 +121,12 @@ impl RgbaImage {
         if width == 0 || height == 0 {
             return Err(ImageError::Empty);
         }
-        let piksel = width as usize * height as usize;
-        let mut bita = Vec::with_capacity(piksel * 4);
-        for _ in 0..piksel {
-            bita.extend_from_slice(&rgba);
+        let pixels = width as usize * height as usize;
+        let mut data_bytes = Vec::with_capacity(pixels * 4);
+        for _ in 0..pixels {
+            data_bytes.extend_from_slice(&rgba);
         }
-        Self::new(width, height, bita)
+        Self::new(width, height, data_bytes)
     }
 
     /// Width in pixels.
@@ -169,7 +169,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn panjang_rgba_wajib_cocok() {
+    fn rgba_length_must_match() {
         assert_eq!(
             RgbaImage::new(2, 2, vec![0u8; 15]),
             Err(ImageError::WrongLength {
@@ -181,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn gambar_kosong_ditolak_sebelum_sampai_ke_os() {
+    fn an_empty_image_is_rejected_before_it_reaches_the_os() {
         // A 0-width icon makes some platforms crash instead of complaining.
         assert_eq!(RgbaImage::new(0, 4, Vec::new()), Err(ImageError::Empty));
         assert_eq!(RgbaImage::new(4, 0, Vec::new()), Err(ImageError::Empty));
@@ -189,8 +189,8 @@ mod tests {
     }
 
     #[test]
-    fn solid_mengisi_setiap_piksel() {
-        let img = RgbaImage::solid(3, 2, [10, 20, 30, 255]).expect("ukuran sah");
+    fn solid_fills_every_pixel() {
+        let img = RgbaImage::solid(3, 2, [10, 20, 30, 255]).expect("valid size");
         assert_eq!(img.width(), 3);
         assert_eq!(img.height(), 2);
         assert_eq!(img.rgba().len(), 3 * 2 * 4);
@@ -198,18 +198,18 @@ mod tests {
     }
 
     #[test]
-    fn piksel_dibaca_baris_per_baris_dari_kiri_atas() {
+    fn pixels_are_read_row_by_row_from_the_top_left() {
         // Row-major, top-left origin: pixel (0,1) is the *second* row.
-        let mut bita = vec![0u8; 2 * 2 * 4];
-        bita[8..12].copy_from_slice(&[1, 2, 3, 4]);
-        let img = RgbaImage::new(2, 2, bita).expect("ukuran sah");
+        let mut data_bytes = vec![0u8; 2 * 2 * 4];
+        data_bytes[8..12].copy_from_slice(&[1, 2, 3, 4]);
+        let img = RgbaImage::new(2, 2, data_bytes).expect("valid size");
         assert_eq!(img.pixel(0, 1), Some([1, 2, 3, 4]));
         assert_eq!(img.pixel(0, 0), Some([0, 0, 0, 0]));
     }
 
     #[test]
-    fn piksel_di_luar_batas_bukan_panik() {
-        let img = RgbaImage::solid(1, 1, [9, 9, 9, 9]).expect("ukuran sah");
+    fn an_out_of_bounds_pixel_is_not_a_panic() {
+        let img = RgbaImage::solid(1, 1, [9, 9, 9, 9]).expect("valid size");
         assert_eq!(img.pixel(1, 0), None);
         assert_eq!(img.pixel(0, 1), None);
     }

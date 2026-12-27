@@ -215,7 +215,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn backend_pilihan_mencakup_metal_dan_gl() {
+    fn the_chosen_backends_include_metal_and_gl() {
         let b = preferred_backends();
         assert!(b.contains(wgpu::Backends::METAL));
         assert!(b.contains(wgpu::Backends::VULKAN));

@@ -399,7 +399,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn topeng_operasi_menyalin_setiap_bit() {
+    fn the_operation_mask_copies_every_bit() {
         assert_eq!(operation_mask(DragEffects::NONE), NSDragOperation::None);
         assert!(operation_mask(DragEffects::ALL).contains(NSDragOperation::Copy));
         assert!(operation_mask(DragEffects::ALL).contains(NSDragOperation::Move));
@@ -408,7 +408,7 @@ mod tests {
     }
 
     #[test]
-    fn drop_yang_mendarat_di_mana_mana_bukan_move() {
+    fn a_drop_that_lands_nowhere_is_not_a_move() {
         // The property a `Move` source depends on: a cancelled drag must not
         // report an effect, or the original file is deleted for nothing.
         assert_eq!(effect_from_operation(NSDragOperation::None), None);
@@ -433,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn move_menang_atas_copy_dalam_satu_topeng() {
+    fn move_wins_over_copy_in_one_mask() {
         // A receiver that reports both did the destructive one; treating it as
         // a copy would leave a duplicate behind.
         let both = NSDragOperation::Move | NSDragOperation::Copy;

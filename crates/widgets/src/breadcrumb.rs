@@ -201,17 +201,17 @@ impl BreadcrumbStyle {
         // chevron, small enough never to touch the labels beside it.
         let dx = box_.size.width / 6.0;
         let dy = dx * 1.15;
-        let arah = if rtl { -1.0 } else { 1.0 };
+        let direction = if rtl { -1.0 } else { 1.0 };
         match self.separator {
             CrumbSeparator::None => Vec::new(),
             CrumbSeparator::Slash => vec![
-                Point::new(c.x - dx * arah, c.y + dy),
-                Point::new(c.x + dx * arah, c.y - dy),
+                Point::new(c.x - dx * direction, c.y + dy),
+                Point::new(c.x + dx * direction, c.y - dy),
             ],
             CrumbSeparator::Chevron => vec![
-                Point::new(c.x - dx * 0.5 * arah, c.y - dy),
-                Point::new(c.x + dx * 0.5 * arah, c.y),
-                Point::new(c.x - dx * 0.5 * arah, c.y + dy),
+                Point::new(c.x - dx * 0.5 * direction, c.y - dy),
+                Point::new(c.x + dx * 0.5 * direction, c.y),
+                Point::new(c.x - dx * 0.5 * direction, c.y + dy),
             ],
         }
     }
@@ -245,27 +245,27 @@ impl BreadcrumbStyle {
 pub fn shrink_budgets(natural: &[f32], available: f32, min_each: f32) -> Vec<f32> {
     let mut out = natural.to_vec();
     let total: f32 = natural.iter().sum();
-    let mut kurang = total - available;
-    if kurang <= 0.0 || out.is_empty() {
+    let mut less = total - available;
+    if less <= 0.0 || out.is_empty() {
         return out;
     }
-    let lantai = min_each.max(0.0);
+    let floor = min_each.max(0.0);
     // Oldest first, current page last — hence `rev()` over everything but the
     // final crumb, then the final crumb only if there is still a deficit.
     let n = out.len();
-    for lebar in out.iter_mut().take(n - 1) {
-        if kurang <= 0.0 {
+    for width in out.iter_mut().take(n - 1) {
+        if less <= 0.0 {
             break;
         }
-        let bisa = (*lebar - lantai).max(0.0);
-        let ambil = bisa.min(kurang);
-        *lebar -= ambil;
-        kurang -= ambil;
+        let can = (*width - floor).max(0.0);
+        let take = can.min(less);
+        *width -= take;
+        less -= take;
     }
-    if kurang > 0.0 {
-        let terakhir = n - 1;
-        let bisa = (out[terakhir] - lantai).max(0.0);
-        out[terakhir] -= bisa.min(kurang);
+    if less > 0.0 {
+        let last = n - 1;
+        let can = (out[last] - floor).max(0.0);
+        out[last] -= can.min(less);
     }
     out
 }
@@ -425,7 +425,7 @@ impl CrumbBox {
         }
     }
 
-    fn arahkan(&mut self) {
+    fn point_at(&mut self) {
         let target = self.target_tint();
         if self.driven {
             self.tint.set_target(target);
@@ -460,9 +460,9 @@ impl CrumbBox {
         if !self.tint.is_animating() {
             return false;
         }
-        let sebelum = self.tint.position();
+        let before = self.tint.position();
         tick.advance(&mut self.tint);
-        self.tint.position() != sebelum
+        self.tint.position() != before
     }
 
     /// Finish the transition instantly (tests and snapshots).
@@ -472,7 +472,7 @@ impl CrumbBox {
 
     /// Run the action — the callback is copied out first, so it never runs
     /// while this node is borrowed `&mut` (it almost always writes a signal).
-    fn jalankan(&mut self) {
+    fn run(&mut self) {
         if !self.is_actionable() {
             return;
         }
@@ -498,11 +498,11 @@ impl RenderNode for CrumbBox {
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
-        let sorot = self.tint.position();
-        if sorot.a > 0.0 {
+        let highlight = self.tint.position();
+        if highlight.a > 0.0 {
             ctx.quad(
                 Quad::new(ctx.local_bounds())
-                    .background(sorot)
+                    .background(highlight)
                     .corners(self.corners),
             );
         }
@@ -573,7 +573,7 @@ impl RenderNode for CrumbBox {
                     ) =>
             {
                 ctx.handled();
-                self.jalankan();
+                self.run();
             }
             Event::Pointer(p) => {
                 if !self.is_actionable() {
@@ -582,19 +582,19 @@ impl RenderNode for CrumbBox {
                 match p.phase {
                     PointerPhase::Enter if !self.hovered => {
                         self.hovered = true;
-                        self.arahkan();
+                        self.point_at();
                         ctx.request_paint();
                         ctx.request_animation();
                     }
                     PointerPhase::Leave if self.hovered || self.pressed => {
                         self.hovered = false;
-                        self.arahkan();
+                        self.point_at();
                         ctx.request_paint();
                         ctx.request_animation();
                     }
                     PointerPhase::Down if p.button == Some(PointerButton::Primary) => {
                         self.pressed = true;
-                        self.arahkan();
+                        self.point_at();
                         ctx.capture_pointer();
                         ctx.request_focus();
                         ctx.handled();
@@ -602,22 +602,22 @@ impl RenderNode for CrumbBox {
                         ctx.request_animation();
                     }
                     PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                        let di_dalam = self.corners.contains(ctx.size(), ctx.local());
-                        let jadi = self.pressed && di_dalam;
+                        let inside = self.corners.contains(ctx.size(), ctx.local());
+                        let became = self.pressed && inside;
                         self.pressed = false;
-                        self.arahkan();
+                        self.point_at();
                         ctx.release_pointer();
                         ctx.handled();
                         ctx.request_paint();
                         ctx.request_animation();
-                        if jadi {
-                            self.jalankan();
+                        if became {
+                            self.run();
                         }
                     }
                     // Cancelled by the OS is not a release: nothing navigates.
                     PointerPhase::Cancel if self.pressed => {
                         self.pressed = false;
-                        self.arahkan();
+                        self.point_at();
                         ctx.request_paint();
                         ctx.request_animation();
                     }
@@ -691,7 +691,7 @@ impl ViewNode for CrumbProps {
         n.index = self.index;
         if n.kind != self.kind {
             n.kind = self.kind;
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::PAINT;
         }
         if n.corners != self.corners {
@@ -705,7 +705,7 @@ impl ViewNode for CrumbProps {
         if n.hover != self.hover || n.pressed_color != self.pressed {
             n.hover = self.hover;
             n.pressed_color = self.pressed;
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::PAINT;
         }
         if n.disabled != self.disabled {
@@ -715,7 +715,7 @@ impl ViewNode for CrumbProps {
                 n.pressed = false;
                 n.hovered = false;
             }
-            n.arahkan();
+            n.point_at();
             dirty |= Dirty::PAINT;
         }
         if n.tint.spring() != self.spring {
@@ -776,66 +776,66 @@ impl RenderNode for BreadcrumbBox {
             return constraints.smallest();
         }
 
-        let pemisah = if matches!(self.style.separator, CrumbSeparator::None) {
+        let divider = if matches!(self.style.separator, CrumbSeparator::None) {
             self.style.separator_width * 0.5
         } else {
             self.style.separator_width
         };
-        let total_pemisah = pemisah * (n - 1) as f32;
+        let separator_total = divider * (n - 1) as f32;
 
         // Pass 1 — natural widths. The minimum height is forced here so the
         // HIG hit target never depends on what the labels contain.
-        let bebas = BoxConstraints::new(
+        let free = BoxConstraints::new(
             0.0,
             f32::INFINITY,
             self.style.min_height,
             constraints.max_height,
         );
-        let mut alami = Vec::with_capacity(n);
-        let mut tinggi = self.style.min_height;
+        let mut natural = Vec::with_capacity(n);
+        let mut height = self.style.min_height;
         for i in 0..n {
-            let anak = ctx.child(i);
-            let s = ctx.layout_child_measured(anak, bebas);
-            alami.push(s.width);
-            tinggi = tinggi.max(s.height);
+            let child = ctx.child(i);
+            let s = ctx.layout_child_measured(child, free);
+            natural.push(s.width);
+            height = height.max(s.height);
         }
 
         // Pass 2 — squeeze if the window is too narrow. `shrink_budgets` is
         // the whole policy, and it lives outside this function so it can be
         // tested on its own.
-        let tersedia = if constraints.has_bounded_width() {
-            (constraints.max_width - total_pemisah).max(0.0)
+        let available = if constraints.has_bounded_width() {
+            (constraints.max_width - separator_total).max(0.0)
         } else {
-            alami.iter().sum()
+            natural.iter().sum()
         };
-        let anggaran = shrink_budgets(&alami, tersedia, self.style.min_crumb_width);
+        let budget = shrink_budgets(&natural, available, self.style.min_crumb_width);
 
-        let isi: f32 = anggaran.iter().sum::<f32>() + total_pemisah;
-        let size = constraints.constrain(Size::new(isi, tinggi));
+        let content: f32 = budget.iter().sum::<f32>() + separator_total;
+        let size = constraints.constrain(Size::new(content, height));
 
         let mut x = 0.0f32;
-        for (i, w) in anggaran.iter().copied().enumerate() {
-            let anak = ctx.child(i);
+        for (i, w) in budget.iter().copied().enumerate() {
+            let child = ctx.child(i);
             // The tight constraints come from measuring these very children, so
             // they must not turn them into relayout boundaries (`TaffyBox`).
-            let s = ctx.layout_child_measured(anak, BoxConstraints::new(0.0, w, tinggi, tinggi));
-            let lebar = s.width.min(w);
+            let s = ctx.layout_child_measured(child, BoxConstraints::new(0.0, w, height, height));
+            let width = s.width.min(w);
             // Following the reading direction: in RTL the first crumb is on the
             // right (§9.8).
-            let kiri = if self.rtl { size.width - x - lebar } else { x };
-            let kotak = Rect::new(kiri, 0.0, lebar, tinggi);
-            ctx.place_child(anak, kotak.origin);
-            self.placed.push(kotak);
-            x += lebar;
+            let left = if self.rtl { size.width - x - width } else { x };
+            let bounds = Rect::new(left, 0.0, width, height);
+            ctx.place_child(child, bounds.origin);
+            self.placed.push(bounds);
+            x += width;
 
             if i + 1 < n {
                 let sk = if self.rtl {
-                    size.width - x - pemisah
+                    size.width - x - divider
                 } else {
                     x
                 };
-                self.separators.push(Rect::new(sk, 0.0, pemisah, tinggi));
-                x += pemisah;
+                self.separators.push(Rect::new(sk, 0.0, divider, height));
+                x += divider;
             }
         }
         size
@@ -846,17 +846,17 @@ impl RenderNode for BreadcrumbBox {
             && self.style.separator_color.a > 0.0
             && self.style.separator_thickness > 0.0
         {
-            for kotak in &self.separators {
-                let titik = self.style.separator_points(*kotak, self.rtl);
-                if titik.len() < 2 {
+            for bounds in &self.separators {
+                let point = self.style.separator_points(*bounds, self.rtl);
+                if point.len() < 2 {
                     continue;
                 }
-                let mut garis =
+                let mut line =
                     Stroke::new(self.style.separator_color, self.style.separator_thickness)
                         .cap(LineCap::Round)
                         .join(LineJoin::Round);
-                garis.extend(titik);
-                ctx.stroke(garis);
+                line.extend(point);
+                ctx.stroke(line);
             }
         }
         ctx.paint_children();
@@ -1115,11 +1115,11 @@ impl Breadcrumb {
         };
         // First level, the `…`, then the tail. `max >= 3` is guaranteed by the
         // setter, so `max - 2 >= 1` and the current page always survives.
-        let ekor = max - 2;
+        let tail = max - 2;
         let mut out = Vec::with_capacity(max);
         out.push(Some(0));
         out.push(None);
-        out.extend((n - ekor..n).map(Some));
+        out.extend((n - tail..n).map(Some));
         out
     }
 
@@ -1144,9 +1144,9 @@ impl Breadcrumb {
     /// The levels the `…` hides, in path order — what an application feeds to
     /// the menu it opens from [`Breadcrumb::on_overflow`].
     pub fn hidden_levels(&self) -> Vec<usize> {
-        let terlihat: Vec<usize> = self.plan().into_iter().flatten().collect();
+        let visible: Vec<usize> = self.plan().into_iter().flatten().collect();
         (0..self.items.len())
-            .filter(|l| !terlihat.contains(l))
+            .filter(|l| !visible.contains(l))
             .collect()
     }
 }
@@ -1154,15 +1154,15 @@ impl Breadcrumb {
 impl From<Breadcrumb> for View {
     fn from(b: Breadcrumb) -> View {
         let style = b.resolved_style();
-        let rencana = b.plan();
-        let terakhir = rencana.len().saturating_sub(1);
+        let plan = b.plan();
+        let last = plan.len().saturating_sub(1);
 
         let mut builder = Builder::new(BreadcrumbProps {
             style,
             label: b.label.clone(),
         });
-        for (slot, level) in rencana.iter().copied().enumerate() {
-            builder = builder.child(crumb_view(&b, &style, slot, level, slot == terakhir));
+        for (slot, level) in plan.iter().copied().enumerate() {
+            builder = builder.child(crumb_view(&b, &style, slot, level, slot == last));
         }
         if let Some(key) = b.key {
             builder = builder.key(key);
@@ -1199,9 +1199,9 @@ fn crumb_view(
             Some(Key::text("breadcrumb-overflow")),
         ),
     };
-    let hanya_ikon = matches!(kind, CrumbKind::Overflow);
+    let icon_only = matches!(kind, CrumbKind::Overflow);
 
-    let warna = if disabled {
+    let color = if disabled {
         style.disabled_label
     } else if kind == CrumbKind::Current {
         style.current_label
@@ -1209,19 +1209,19 @@ fn crumb_view(
         style.label
     };
 
-    let mut isi: Vec<View> = Vec::with_capacity(2);
+    let mut content: Vec<View> = Vec::with_capacity(2);
     if let Some(name) = icon {
-        isi.push(View::from(
+        content.push(View::from(
             icon_in(&b.images, &b.theme, name)
                 .size_raw(style.label_size)
-                .color_raw(warna)
+                .color_raw(color)
                 // The crumb node already carries the accessible name; a second
                 // one from the symbol would make a screen reader say it twice.
                 .decorative(),
         ));
     }
-    if !hanya_ikon {
-        isi.push(View::from(
+    if !icon_only {
+        content.push(View::from(
             text_in(&b.fonts, &label)
                 .size(style.label_size)
                 .weight(if kind == CrumbKind::Current {
@@ -1229,13 +1229,13 @@ fn crumb_view(
                 } else {
                     FontWeight::REGULAR
                 })
-                .color(warna)
+                .color(color)
                 .single_line()
                 .role(AccessRole::Container),
         ));
     }
 
-    let baris = row(isi)
+    let row_view = row(content)
         .main(MainAlign::Center)
         .cross(CrossAlign::Center)
         .spacing(style.icon_gap)
@@ -1264,7 +1264,7 @@ fn crumb_view(
         on_press,
         spring: b.spring,
     })
-    .child(baris);
+    .child(row_view);
     if let Some(k) = key {
         v = v.key(k);
     }
@@ -1277,7 +1277,7 @@ fn crumb_view(
 
 /// Every crumb node in `tree`, in pre-order.
 fn nodes(tree: &RenderTree) -> Vec<NodeId> {
-    fn kumpulkan(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
+    fn collect(tree: &RenderTree, id: NodeId, out: &mut Vec<NodeId>) {
         if tree
             .render(id)
             .and_then(|n| n.downcast_ref::<CrumbBox>())
@@ -1285,12 +1285,12 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
         {
             out.push(id);
         }
-        for anak in tree.children(id) {
-            kumpulkan(tree, *anak, out);
+        for child in tree.children(id) {
+            collect(tree, *child, out);
         }
     }
     let mut out = Vec::new();
-    kumpulkan(tree, tree.root(), &mut out);
+    collect(tree, tree.root(), &mut out);
     out
 }
 
@@ -1302,17 +1302,17 @@ fn nodes(tree: &RenderTree) -> Vec<NodeId> {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in nodes(tree) {
-        let Some((berubah, bergerak)) = tree
+        let Some((changed, moving)) = tree
             .node_mut_ref::<CrumbBox>(id)
             .map(|c| (c.advance(tick), c.is_animating()))
         else {
             continue;
         };
-        if berubah {
+        if changed {
             tree.mark_needs_paint(id);
             dirty |= Dirty::PAINT;
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }
@@ -1382,79 +1382,79 @@ mod tests {
     }
 
     fn trail_id(tree: &RenderTree) -> NodeId {
-        fn cari(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
+        fn find(tree: &RenderTree, id: NodeId) -> Option<NodeId> {
             if tree.node_ref::<BreadcrumbBox>(id).is_some() {
                 return Some(id);
             }
-            tree.children(id).iter().find_map(|c| cari(tree, *c))
+            tree.children(id).iter().find_map(|c| find(tree, *c))
         }
-        cari(tree, tree.root()).expect("breadcrumb ada di pohon")
+        find(tree, tree.root()).expect("the breadcrumb is in the tree")
     }
 
     #[test]
-    fn crumb_terakhir_bukan_tautan() {
+    fn last_crumb_is_not_a_link() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let tree = built(trail(&fonts, &t).label("Lokasi"), WIDE);
+        let tree = built(trail(&fonts, &t).label("Location"), WIDE);
         let a11y = tree.access_tree(None);
 
-        let tautan: Vec<_> = a11y
+        let link: Vec<_> = a11y
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::Link)
             .collect();
-        assert_eq!(tautan.len(), 3, "hanya leluhur yang menjadi tautan");
+        assert_eq!(link.len(), 3, "only the ancestors become links");
 
-        let sekarang = a11y
+        let now = a11y
             .find_label("Q3.pdf")
-            .expect("halaman saat ini diumumkan");
+            .expect("the current page is announced");
         assert_eq!(
-            sekarang.node.role,
+            now.node.role,
             AccessRole::Label,
-            "halaman saat ini bukan tautan:\n{}",
+            "the current page is not a link:\n{}",
             a11y.dump()
         );
-        assert_eq!(sekarang.node.selected, Some(true));
-        assert!(!sekarang.node.actions.contains(AccessActions::CLICK));
+        assert_eq!(now.node.selected, Some(true));
+        assert!(!now.node.actions.contains(AccessActions::CLICK));
     }
 
     #[test]
-    fn grup_membawa_nama_jejak() {
+    fn group_carries_the_trail_name() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let tree = built(trail(&fonts, &t).label("Lokasi"), WIDE);
+        let tree = built(trail(&fonts, &t).label("Location"), WIDE);
         let a11y = tree.access_tree(None);
         assert!(
             a11y.entries()
                 .iter()
                 .any(|e| e.node.role == AccessRole::Group
-                    && e.node.label.as_deref() == Some("Lokasi")),
+                    && e.node.label.as_deref() == Some("Location")),
             "{}",
             a11y.dump()
         );
     }
 
     #[test]
-    fn rencana_menjaga_level_pertama_dan_halaman_saat_ini() {
+    fn plan_keeps_the_first_level_and_the_current_page() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let panjang = breadcrumb_in(
+        let length = breadcrumb_in(
             &fonts,
             &t,
             ["a", "b", "c", "d", "e", "f"].into_iter().map(crumb),
         )
         .max_visible(4);
 
-        assert_eq!(panjang.plan(), vec![Some(0), None, Some(4), Some(5)]);
-        assert_eq!(panjang.visible_len(), 4);
+        assert_eq!(length.plan(), vec![Some(0), None, Some(4), Some(5)]);
+        assert_eq!(length.visible_len(), 4);
         // Four visible slots, but one of them is the `…`: three of the six
         // levels are shown, so three are hidden.
-        assert_eq!(panjang.hidden_len(), 3);
-        assert_eq!(panjang.hidden_levels(), vec![1, 2, 3]);
+        assert_eq!(length.hidden_len(), 3);
+        assert_eq!(length.hidden_levels(), vec![1, 2, 3]);
     }
 
     #[test]
-    fn max_visible_di_bawah_tiga_dinaikkan() {
+    fn max_visible_below_three_is_raised() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         // "first, …, current" is the shortest trail that still says anything;
@@ -1464,7 +1464,7 @@ mod tests {
     }
 
     #[test]
-    fn indeks_terlihat_bukan_level() {
+    fn visible_index_is_not_the_level() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let b = breadcrumb_in(&fonts, &t, ["a", "b", "c", "d", "e"].into_iter().map(crumb))
@@ -1477,17 +1477,17 @@ mod tests {
     }
 
     #[test]
-    fn on_select_menerima_level_bukan_slot() {
+    fn on_select_receives_the_level_not_the_slot() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dipilih = Rc::new(RefCell::new(Vec::<usize>::new()));
-        let rekam = dipilih.clone();
+        let picked = Rc::new(RefCell::new(Vec::<usize>::new()));
+        let record = picked.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             breadcrumb_in(&fonts, &t, ["a", "b", "c", "d", "e"].into_iter().map(crumb))
                 .max_visible(3)
-                .on_select(move |l| rekam.borrow_mut().push(l)),
+                .on_select(move |l| record.borrow_mut().push(l)),
         );
         tree.layout(BoxConstraints::loose(WIDE));
 
@@ -1503,22 +1503,22 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(*dipilih.borrow(), vec![0]);
+        assert_eq!(*picked.borrow(), vec![0]);
     }
 
     #[test]
-    fn crumb_ellipsis_memanggil_on_overflow() {
+    fn ellipsis_crumb_calls_on_overflow() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let dibuka = Rc::new(RefCell::new(0u32));
-        let rekam = dibuka.clone();
+        let opened = Rc::new(RefCell::new(0u32));
+        let record = opened.clone();
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
             breadcrumb_in(&fonts, &t, ["a", "b", "c", "d", "e"].into_iter().map(crumb))
                 .max_visible(3)
-                .overflow_label("Level tersembunyi")
-                .on_overflow(move || *rekam.borrow_mut() += 1),
+                .overflow_label("Hidden levels")
+                .on_overflow(move || *record.borrow_mut() += 1),
         );
         tree.layout(BoxConstraints::loose(WIDE));
 
@@ -1536,41 +1536,44 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(*dibuka.borrow(), 1);
+        assert_eq!(*opened.borrow(), 1);
 
         let a11y = tree.access_tree(None);
         let e = a11y
-            .find_label("Level tersembunyi")
-            .expect("crumb ellipsis punya nama");
+            .find_label("Hidden levels")
+            .expect("the ellipsis crumb has a name");
         assert_eq!(e.node.role, AccessRole::Button);
     }
 
     #[test]
-    fn menyempit_mengorbankan_leluhur_lebih_dulu() {
+    fn narrowing_sacrifices_ancestors_first() {
         // The pure-function form of the whole overflow policy.
-        let alami = [100.0, 100.0, 100.0];
-        let hasil = shrink_budgets(&alami, 220.0, 30.0);
-        assert_eq!(hasil[2], 100.0, "halaman saat ini tidak boleh disunat dulu");
-        assert!(hasil[0] < hasil[1], "leluhur tertua membayar lebih dulu");
-        assert!((hasil.iter().sum::<f32>() - 220.0).abs() < 0.01);
+        let natural = [100.0, 100.0, 100.0];
+        let result = shrink_budgets(&natural, 220.0, 30.0);
+        assert_eq!(
+            result[2], 100.0,
+            "the current page must not be trimmed first"
+        );
+        assert!(result[0] < result[1], "the oldest ancestor pays first");
+        assert!((result.iter().sum::<f32>() - 220.0).abs() < 0.01);
     }
 
     #[test]
-    fn menyempit_tidak_pernah_menghasilkan_lebar_negatif() {
-        for lebar in [0.0f32, 1.0, 5.0] {
-            let hasil = shrink_budgets(&[80.0, 80.0, 80.0], lebar, 24.0);
-            assert!(hasil.iter().all(|w| *w >= 24.0), "{hasil:?}");
+    fn narrowing_never_produces_a_negative_width() {
+        for width in [0.0f32, 1.0, 5.0] {
+            let result = shrink_budgets(&[80.0, 80.0, 80.0], width, 24.0);
+            assert!(result.iter().all(|w| *w >= 24.0), "{result:?}");
         }
     }
 
     #[test]
-    fn jejak_yang_muat_tidak_disunat_sama_sekali() {
+    fn trail_that_fits_is_not_trimmed_at_all() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(trail(&fonts, &t), WIDE);
         let b = tree
             .node_ref::<BreadcrumbBox>(trail_id(&tree))
-            .expect("node jejak");
+            .expect("trail node");
         assert_eq!(b.crumb_rects().len(), 4);
         assert_eq!(b.separator_rects().len(), 3);
         for r in b.crumb_rects() {
@@ -1579,7 +1582,7 @@ mod tests {
     }
 
     #[test]
-    fn tinggi_memenuhi_hit_target_hig_di_kedua_preset() {
+    fn height_meets_the_hig_hit_target_in_both_presets() {
         let fonts = Fonts::bundled_only();
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Light);
@@ -1594,7 +1597,7 @@ mod tests {
     }
 
     #[test]
-    fn rtl_menempatkan_crumb_pertama_di_kanan_dan_membalik_chevron() {
+    fn rtl_puts_the_first_crumb_on_the_right_and_flips_the_chevron() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let mut tree = RenderTree::new();
@@ -1604,27 +1607,27 @@ mod tests {
 
         let b = tree
             .node_ref::<BreadcrumbBox>(trail_id(&tree))
-            .expect("node jejak");
+            .expect("trail node");
         assert!(b.is_rtl());
         let r = b.crumb_rects();
         assert!(
             r[0].min_x() > r[3].min_x(),
-            "crumb pertama harus di kanan pada dokumen RTL"
+            "the first crumb must be on the right in an RTL document"
         );
 
         // …and the chevron points the other way, which is the whole RTL story
         // for the separator.
         let s = BreadcrumbStyle::from_theme(&t);
-        let kotak = Rect::new(0.0, 0.0, 24.0, 24.0);
-        let ltr = s.separator_points(kotak, false);
-        let rtl = s.separator_points(kotak, true);
+        let bounds = Rect::new(0.0, 0.0, 24.0, 24.0);
+        let ltr = s.separator_points(bounds, false);
+        let rtl = s.separator_points(bounds, true);
         assert_eq!(ltr.len(), 3);
-        assert!(ltr[1].x > ltr[0].x, "chevron LTR menunjuk ke kanan");
-        assert!(rtl[1].x < rtl[0].x, "chevron RTL menunjuk ke kiri");
+        assert!(ltr[1].x > ltr[0].x, "the LTR chevron points right");
+        assert!(rtl[1].x < rtl[0].x, "the RTL chevron points left");
     }
 
     #[test]
-    fn separator_none_tidak_menggambar_apa_pun() {
+    fn separator_none_draws_nothing() {
         let t = theme();
         let mut s = BreadcrumbStyle::from_theme(&t);
         s.separator = CrumbSeparator::None;
@@ -1634,38 +1637,38 @@ mod tests {
     }
 
     #[test]
-    fn benar_di_kedua_preset() {
+    fn correct_in_both_presets() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let s = BreadcrumbStyle::from_theme(&t);
                 assert_eq!(
                     s.crumb_corners.style, t.radius.style,
-                    "bentuk sudut mengikuti preset"
+                    "the corner shape follows the preset"
                 );
                 assert!(s.separator_color.a > 0.0);
                 assert!(s.min_height >= MIN_HIT_TARGET);
                 assert!(
                     s.current_label != s.label,
-                    "halaman saat ini harus terbaca berbeda dari leluhurnya"
+                    "the current page must read differently from its ancestors"
                 );
             }
         }
     }
 
     #[test]
-    fn jejak_kosong_tidak_panik() {
+    fn empty_trail_does_not_panic() {
         let fonts = Fonts::bundled_only();
         let t = theme();
-        let kosong: Vec<Crumb> = Vec::new();
-        let b = breadcrumb_in(&fonts, &t, kosong);
+        let empty: Vec<Crumb> = Vec::new();
+        let b = breadcrumb_in(&fonts, &t, empty);
         assert!(b.is_empty());
         assert_eq!(b.plan(), Vec::<Option<usize>>::new());
         assert_eq!(b.level_of(0), None);
         let tree = built(b, WIDE);
         assert_eq!(
             tree.node_ref::<BreadcrumbBox>(trail_id(&tree))
-                .expect("node jejak")
+                .expect("trail node")
                 .crumb_rects()
                 .len(),
             0
@@ -1673,7 +1676,7 @@ mod tests {
     }
 
     #[test]
-    fn satu_level_hanya_menghasilkan_halaman_saat_ini() {
+    fn one_level_yields_only_the_current_page() {
         let fonts = Fonts::bundled_only();
         let t = theme();
         let tree = built(breadcrumb_in(&fonts, &t, [crumb("Home")]), WIDE);
@@ -1682,7 +1685,7 @@ mod tests {
             a11y.entries()
                 .iter()
                 .all(|e| e.node.role != AccessRole::Link),
-            "satu-satunya level adalah tempat kita berada, bukan tautan:\n{}",
+            "the only level is where we are, not a link:\n{}",
             a11y.dump()
         );
     }

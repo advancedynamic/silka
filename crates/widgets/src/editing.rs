@@ -151,7 +151,7 @@ impl EditCaps {
 /// use silka_widgets::editing::{handle_key, EditCaps};
 /// use std::time::Duration;
 ///
-/// let mut edit = TextEdit::new("halo dunia");
+/// let mut edit = TextEdit::new("good earth");
 /// let key = KeyEvent::pressed(KeyCode::Named(NamedKey::Home), Duration::ZERO);
 /// assert!(handle_key(&mut edit, &key, EditCaps::EDITABLE));
 /// assert_eq!(edit.selection().focus, 0);
@@ -165,30 +165,30 @@ pub fn handle_key(edit: &mut TextEdit, key: &KeyEvent, caps: EditCaps) -> bool {
     let shift = m.contains(Modifiers::SHIFT);
     let cmd = m.contains(Modifiers::COMMAND);
     let alt = m.contains(Modifiers::ALT);
-    let sunting = caps.editable;
+    let can_edit = caps.editable;
 
     match &key.code {
         KeyCode::Named(n) => match n {
             NamedKey::ArrowLeft => {
-                let gerak = if cmd {
+                let motion = if cmd {
                     Movement::LineStart
                 } else if alt {
                     Movement::PrevWord
                 } else {
                     Movement::Prev
                 };
-                edit.move_caret(gerak, shift);
+                edit.move_caret(motion, shift);
                 true
             }
             NamedKey::ArrowRight => {
-                let gerak = if cmd {
+                let motion = if cmd {
                     Movement::LineEnd
                 } else if alt {
                     Movement::NextWord
                 } else {
                     Movement::Next
                 };
-                edit.move_caret(gerak, shift);
+                edit.move_caret(motion, shift);
                 true
             }
             NamedKey::Home => {
@@ -199,7 +199,7 @@ pub fn handle_key(edit: &mut TextEdit, key: &KeyEvent, caps: EditCaps) -> bool {
                 edit.move_caret(Movement::LineEnd, shift);
                 true
             }
-            NamedKey::Backspace if sunting => {
+            NamedKey::Backspace if can_edit => {
                 if alt || cmd {
                     edit.delete_word_backward();
                 } else {
@@ -207,7 +207,7 @@ pub fn handle_key(edit: &mut TextEdit, key: &KeyEvent, caps: EditCaps) -> bool {
                 }
                 true
             }
-            NamedKey::Delete if sunting => {
+            NamedKey::Delete if can_edit => {
                 if alt || cmd {
                     edit.delete_word_forward();
                 } else {
@@ -215,7 +215,7 @@ pub fn handle_key(edit: &mut TextEdit, key: &KeyEvent, caps: EditCaps) -> bool {
                 }
                 true
             }
-            NamedKey::Space if sunting && !cmd => {
+            NamedKey::Space if can_edit && !cmd => {
                 edit.insert(key.text.as_deref().unwrap_or(" "));
                 true
             }
@@ -227,7 +227,7 @@ pub fn handle_key(edit: &mut TextEdit, key: &KeyEvent, caps: EditCaps) -> bool {
                 edit.select_all();
                 true
             }
-            'z' if sunting => {
+            'z' if can_edit => {
                 if shift {
                     edit.redo();
                 } else {
@@ -240,12 +240,12 @@ pub fn handle_key(edit: &mut TextEdit, key: &KeyEvent, caps: EditCaps) -> bool {
             _ => false,
         },
 
-        KeyCode::Character(c) if sunting && !m.contains(Modifiers::CONTROL) => {
+        KeyCode::Character(c) if can_edit && !m.contains(Modifiers::CONTROL) => {
             // Text from the platform has already been through the keyboard
             // layout and dead keys; `c` is only a fallback for synthetic events
             // (tests).
-            let teks = key.text.clone().unwrap_or_else(|| c.to_string());
-            edit.insert(&teks);
+            let text = key.text.clone().unwrap_or_else(|| c.to_string());
+            edit.insert(&text);
             true
         }
 
@@ -259,17 +259,17 @@ mod tests {
     use silka_text::Selection;
     use std::time::Duration;
 
-    fn tombol(code: KeyCode, modifiers: Modifiers) -> KeyEvent {
+    fn button(code: KeyCode, modifiers: Modifiers) -> KeyEvent {
         KeyEvent::pressed(code, Duration::ZERO).modifiers(modifiers)
     }
 
     fn named(n: NamedKey, modifiers: Modifiers) -> KeyEvent {
-        tombol(KeyCode::Named(n), modifiers)
+        button(KeyCode::Named(n), modifiers)
     }
 
     #[test]
-    fn panah_bergerak_per_grapheme_dan_per_kata() {
-        let mut e = TextEdit::new("satu dua");
+    fn arrows_move_per_grapheme_and_per_word() {
+        let mut e = TextEdit::new("four two");
         e.set_selection(Selection::caret(8));
         assert!(handle_key(
             &mut e,
@@ -286,8 +286,8 @@ mod tests {
     }
 
     #[test]
-    fn shift_memperluas_seleksi_bukan_memindahkan_anchor() {
-        let mut e = TextEdit::new("satu dua");
+    fn shift_extends_the_selection_instead_of_moving_the_anchor() {
+        let mut e = TextEdit::new("four two");
         e.set_selection(Selection::caret(4));
         handle_key(
             &mut e,
@@ -298,8 +298,8 @@ mod tests {
     }
 
     #[test]
-    fn kolom_read_only_boleh_pindah_caret_tapi_tidak_boleh_berubah() {
-        let mut e = TextEdit::new("tetap");
+    fn read_only_field_may_move_the_caret_but_not_change() {
+        let mut e = TextEdit::new("unchanged");
         assert!(handle_key(
             &mut e,
             &named(NamedKey::Home, Modifiers::NONE),
@@ -311,41 +311,41 @@ mod tests {
             named(NamedKey::Backspace, Modifiers::NONE),
             named(NamedKey::Delete, Modifiers::NONE),
             named(NamedKey::Space, Modifiers::NONE),
-            tombol(KeyCode::Character('x'), Modifiers::NONE),
+            button(KeyCode::Character('x'), Modifiers::NONE),
         ] {
             assert!(
                 !handle_key(&mut e, &k, EditCaps::READ_ONLY),
-                "{:?} tidak boleh ditelan kolom read-only",
+                "{:?} must not be swallowed by a read-only field",
                 k.code
             );
         }
-        assert_eq!(e.text(), "tetap");
+        assert_eq!(e.text(), "unchanged");
     }
 
     #[test]
-    fn undo_dan_pilih_semua_lewat_command() {
+    fn undo_and_select_all_through_command() {
         let mut e = TextEdit::new("");
         handle_key(
             &mut e,
-            &tombol(KeyCode::Character('a'), Modifiers::NONE),
+            &button(KeyCode::Character('a'), Modifiers::NONE),
             EditCaps::EDITABLE,
         );
         assert_eq!(e.text(), "a");
         assert!(handle_key(
             &mut e,
-            &tombol(KeyCode::Character('z'), Modifiers::COMMAND),
+            &button(KeyCode::Character('z'), Modifiers::COMMAND),
             EditCaps::EDITABLE
         ));
         assert_eq!(e.text(), "");
         assert!(handle_key(
             &mut e,
-            &tombol(KeyCode::Character('a'), Modifiers::COMMAND),
+            &button(KeyCode::Character('a'), Modifiers::COMMAND),
             EditCaps::EDITABLE
         ));
     }
 
     #[test]
-    fn tombol_milik_lapisan_lain_tidak_ditelan() {
+    fn keys_that_belong_to_another_layer_are_not_swallowed() {
         let mut e = TextEdit::new("x").multiline(true);
         for k in [
             named(NamedKey::Tab, Modifiers::NONE),
@@ -353,12 +353,12 @@ mod tests {
             named(NamedKey::Enter, Modifiers::NONE),
             named(NamedKey::ArrowUp, Modifiers::NONE),
             named(NamedKey::ArrowDown, Modifiers::NONE),
-            tombol(KeyCode::Character('c'), Modifiers::COMMAND),
-            tombol(KeyCode::Character('v'), Modifiers::COMMAND),
+            button(KeyCode::Character('c'), Modifiers::COMMAND),
+            button(KeyCode::Character('v'), Modifiers::COMMAND),
         ] {
             assert!(
                 !handle_key(&mut e, &k, EditCaps::EDITABLE),
-                "{:?} bukan milik keymap bersama",
+                "{:?} does not belong to the shared keymap",
                 k.code
             );
         }

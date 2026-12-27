@@ -183,20 +183,20 @@ pub fn reconcile_children(tree: &mut RenderTree, parent: NodeId, views: &[View])
 /// the match map; the other is never matched and never dropped, and then
 /// `set_children` blows up with a message about child counts that has nothing
 /// to do with the author's actual mistake.
-fn periksa_kunci_ganda(parent: NodeId, views: &[View]) {
+fn check_duplicate_keys(parent: NodeId, views: &[View]) {
     // Zero or one key cannot collide — allocate nothing for unkeyed lists,
     // which are the majority.
     if views.iter().filter(|v| v.key.is_some()).take(2).count() < 2 {
         return;
     }
-    let mut terlihat: HashMap<&Key, usize> = HashMap::new();
+    let mut visible: HashMap<&Key, usize> = HashMap::new();
     for (i, view) in views.iter().enumerate() {
-        let Some(kunci) = view.key.as_ref() else {
+        let Some(key) = view.key.as_ref() else {
             continue;
         };
-        if let Some(sebelumnya) = terlihat.insert(kunci, i) {
+        if let Some(previous) = visible.insert(key, i) {
             panic!(
-                "duplicate key among siblings: {kunci:?} is used by view #{sebelumnya} and \
+                "duplicate key among siblings: {key:?} is used by view #{previous} and \
                  #{i} (children of {parent:?}) — keys must be unique among siblings. \
                  Usually this means the list data carries the same id twice."
             );
@@ -205,31 +205,31 @@ fn periksa_kunci_ganda(parent: NodeId, views: &[View]) {
 }
 
 fn diff_children(tree: &mut RenderTree, parent: NodeId, views: &[View], stats: &mut DiffStats) {
-    periksa_kunci_ganda(parent, views);
-    let lama: Vec<NodeId> = tree.children(parent).to_vec();
-    let posisi_lama: HashMap<NodeId, usize> = lama
+    check_duplicate_keys(parent, views);
+    let old: Vec<NodeId> = tree.children(parent).to_vec();
+    let old_position: HashMap<NodeId, usize> = old
         .iter()
         .copied()
         .enumerate()
         .map(|(i, id)| (id, i))
         .collect();
-    let mut berkunci: HashMap<Key, NodeId> = keyed_children(tree, parent);
-    let mut tanpa_kunci: Vec<NodeId> = lama
+    let mut keyed: HashMap<Key, NodeId> = keyed_children(tree, parent);
+    let mut unkeyed: Vec<NodeId> = old
         .iter()
         .copied()
         .filter(|id| tree.key(*id).is_none())
         .collect();
-    tanpa_kunci.reverse(); // so `pop()` takes from the front
+    unkeyed.reverse(); // so `pop()` takes from the front
 
-    let mut urutan = Vec::with_capacity(views.len());
+    let mut order = Vec::with_capacity(views.len());
 
     for (i, view) in views.iter().enumerate() {
-        let kandidat = match view.key.as_ref() {
-            Some(k) => berkunci.remove(k),
-            None => tanpa_kunci.pop(),
+        let candidate = match view.key.as_ref() {
+            Some(k) => keyed.remove(k),
+            None => unkeyed.pop(),
         };
 
-        let id = match kandidat {
+        let id = match candidate {
             Some(id) if tree.type_id_of(id) == Some(view.type_id) => {
                 let dirty = tree
                     .render_mut(id)
@@ -238,9 +238,9 @@ fn diff_children(tree: &mut RenderTree, parent: NodeId, views: &[View], stats: &
                 stats.reused += 1;
                 if !dirty.is_empty() {
                     stats.updated += 1;
-                    terapkan_dirty(tree, id, dirty);
+                    apply_dirty(tree, id, dirty);
                 }
-                if posisi_lama.get(&id) != Some(&i) {
+                if old_position.get(&id) != Some(&i) {
                     stats.moved += 1;
                 }
                 id
@@ -249,27 +249,27 @@ fn diff_children(tree: &mut RenderTree, parent: NodeId, views: &[View], stats: &
                 // A different view type → this simply is not the same node.
                 stats.removed += tree.remove_subtree(id);
                 stats.replaced += 1;
-                buat(tree, parent, view, stats)
+                create(tree, parent, view, stats)
             }
-            None => buat(tree, parent, view, stats),
+            None => create(tree, parent, view, stats),
         };
 
         diff_children(tree, id, &view.children, stats);
-        urutan.push(id);
+        order.push(id);
     }
 
     // Whatever was not reused: its key vanished from the new view.
-    for (_, id) in berkunci {
+    for (_, id) in keyed {
         stats.removed += tree.remove_subtree(id);
     }
-    for id in tanpa_kunci {
+    for id in unkeyed {
         stats.removed += tree.remove_subtree(id);
     }
 
-    tree.set_children(parent, &urutan);
+    tree.set_children(parent, &order);
 }
 
-fn buat(tree: &mut RenderTree, parent: NodeId, view: &View, stats: &mut DiffStats) -> NodeId {
+fn create(tree: &mut RenderTree, parent: NodeId, view: &View, stats: &mut DiffStats) -> NodeId {
     let index = tree.children(parent).len();
     let id = tree.insert_child(
         parent,
@@ -282,7 +282,7 @@ fn buat(tree: &mut RenderTree, parent: NodeId, view: &View, stats: &mut DiffStat
     id
 }
 
-fn terapkan_dirty(tree: &mut RenderTree, id: NodeId, dirty: Dirty) {
+fn apply_dirty(tree: &mut RenderTree, id: NodeId, dirty: Dirty) {
     if dirty.contains(Dirty::LAYOUT) {
         tree.mark_needs_layout(id);
     } else if dirty.contains(Dirty::PAINT) {

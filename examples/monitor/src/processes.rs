@@ -191,14 +191,14 @@ mod tests {
     use silka_theme::Appearance;
 
     #[test]
-    fn tanpa_pilihan_tabel_terurut_cpu_terbesar_dulu() {
+    fn without_a_choice_the_table_is_sorted_by_highest_cpu_first() {
         // The first thing a reader sees must already answer the question they
         // opened the monitor with.
         assert_eq!(order(None), (ProcessSort::Cpu, true));
     }
 
     #[test]
-    fn klik_judul_kolom_memetakan_ke_kunci_urut_yang_benar() {
+    fn clicking_a_column_header_maps_to_the_right_sort_key() {
         assert_eq!(
             order(Some(SortBy::ascending(1))),
             (ProcessSort::Name, false)
@@ -210,12 +210,12 @@ mod tests {
     }
 
     #[test]
-    fn kolom_yang_tidak_bisa_diurut_jatuh_ke_bawaan_bukan_panik() {
+    fn an_unsortable_column_falls_back_to_the_default_without_panic() {
         assert_eq!(order(Some(SortBy::ascending(99))), (ProcessSort::Cpu, true));
     }
 
     #[test]
-    fn jumlah_kolom_sama_dengan_jumlah_kunci_urut() {
+    fn the_column_count_equals_the_sort_key_count() {
         // The one invariant that ties the two halves of this file together: if
         // a column is added without a matching `ProcessSort`, clicking its
         // header would silently sort by CPU instead.
@@ -224,7 +224,7 @@ mod tests {
         for i in 0..columns.len() {
             assert!(
                 ProcessSort::from_column(i).is_some(),
-                "kolom {i} tidak punya kunci urut"
+                "column {i} has no sort key"
             );
         }
         assert!(ProcessSort::from_column(columns.len()).is_none());

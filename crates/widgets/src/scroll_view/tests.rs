@@ -18,41 +18,41 @@ use silka_paint::{Command, Point, Scene, Size};
 use silka_theme::{Appearance, Preset, Theme};
 use std::time::Duration;
 
-const RUANG: Size = Size::new(320.0, 400.0);
+const SPACE: Size = Size::new(320.0, 400.0);
 /// Content three times taller than its container.
-const TINGGI_ISI: f32 = 1200.0;
+const CONTENT_HEIGHT: f32 = 1200.0;
 const FRAME: Duration = Duration::from_millis(16);
 
-fn tema() -> Theme {
+fn theme() -> Theme {
     Theme::cupertino(Appearance::Dark)
 }
 
-fn pohon(view: impl Into<View>) -> RenderTree {
+fn sample_tree(view: impl Into<View>) -> RenderTree {
     let mut tree = RenderTree::new();
     reconcile(&mut tree, view);
-    tree.layout(BoxConstraints::tight(RUANG));
+    tree.layout(BoxConstraints::tight(SPACE));
     tree
 }
 
 /// The standard tree: one window-height `scroll_view` holding a long column.
-fn pohon_gulir(t: &Theme) -> RenderTree {
-    pohon(scroll_view_in(t, fixed(320.0, TINGGI_ISI)))
+fn scroll_tree(t: &Theme) -> RenderTree {
+    sample_tree(scroll_view_in(t, fixed(320.0, CONTENT_HEIGHT)))
 }
 
 fn id(tree: &RenderTree) -> NodeId {
-    *nodes(tree).first().expect("ada scroll_view di pohon")
+    *nodes(tree).first().expect("scroll_view is in the tree")
 }
 
 fn sv(tree: &RenderTree) -> &ScrollView {
-    tree.node_ref::<ScrollView>(id(tree)).expect("node gulir")
+    tree.node_ref::<ScrollView>(id(tree)).expect("scroll node")
 }
 
-fn isi(tree: &RenderTree) -> NodeId {
+fn content(tree: &RenderTree) -> NodeId {
     tree.children(id(tree))[0]
 }
 
 /// A single scroll event at the centre of the container.
-fn gulir(
+fn scroll_by(
     tree: &mut RenderTree,
     router: &mut InputRouter,
     dy: f32,
@@ -67,13 +67,13 @@ fn gulir(
         modifiers: Modifiers::NONE,
         time: Duration::from_millis(ms),
     };
-    let hasil = router.dispatch(tree, &Event::Scroll(e));
+    let result = router.dispatch(tree, &Event::Scroll(e));
     tree.flush_layout();
-    hasil
+    result
 }
 
 /// Advance the animation by `frames` frames; return the last dirty reason.
-fn maju(tree: &mut RenderTree, frames: usize, motion: Motion) -> Dirty {
+fn forward(tree: &mut RenderTree, frames: usize, motion: Motion) -> Dirty {
     let mut dirty = Dirty::NONE;
     for _ in 0..frames {
         let tick = Tick::manual(FRAME, motion);
@@ -84,14 +84,14 @@ fn maju(tree: &mut RenderTree, frames: usize, motion: Motion) -> Dirty {
 }
 
 /// Advance until every spring settles (with a guard so the test cannot hang).
-fn selesaikan(tree: &mut RenderTree) {
+fn finish(tree: &mut RenderTree) {
     for _ in 0..600 {
         if !is_animating(tree) {
             return;
         }
-        maju(tree, 1, Motion::Full);
+        forward(tree, 1, Motion::Full);
     }
-    panic!("guliran tidak pernah settle: {:?}", sv(tree));
+    panic!("the scroll never settles: {:?}", sv(tree));
 }
 
 // ---------------------------------------------------------------------------
@@ -99,75 +99,72 @@ fn selesaikan(tree: &mut RenderTree) {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn roda_menggulir_lewat_spring_dan_isi_benar_benar_bergeser() {
-    let t = tema();
-    let mut tree = pohon_gulir(&t);
+fn wheel_scrolls_on_a_spring_and_the_content_really_moves() {
+    let t = theme();
+    let mut tree = scroll_tree(&t);
     let mut router = InputRouter::new();
-    assert_eq!(sv(&tree).max_scroll(), TINGGI_ISI - RUANG.height);
-    assert_eq!(tree.offset(isi(&tree)), Point::ZERO);
+    assert_eq!(sv(&tree).max_scroll(), CONTENT_HEIGHT - SPACE.height);
+    assert_eq!(tree.offset(content(&tree)), Point::ZERO);
 
-    let hasil = gulir(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 0);
-    assert!(hasil.handled, "wadah yang bisa digulir memiliki event ini");
-    assert!(hasil.dirty.contains(Dirty::ANIMATION), "roda = spring");
+    let result = scroll_by(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 0);
+    assert!(result.handled, "a scrollable container owns this event");
+    assert!(result.dirty.contains(Dirty::ANIMATION), "wheel = spring");
     assert_eq!(sv(&tree).target(), 120.0);
 
     // A spring, not a jump: one frame does not reach the target.
-    maju(&mut tree, 1, Motion::Full);
-    let separuh = sv(&tree).offset();
-    assert!(
-        separuh > 0.0 && separuh < 120.0,
-        "harus meluncur, bukan melompat: {separuh}"
-    );
+    forward(&mut tree, 1, Motion::Full);
+    let half = sv(&tree).offset();
+    assert!(half > 0.0 && half < 120.0, "must glide, not jump: {half}");
 
-    selesaikan(&mut tree);
+    finish(&mut tree);
     assert_eq!(sv(&tree).offset(), 120.0);
-    assert_eq!(tree.offset(isi(&tree)), Point::new(0.0, -120.0));
+    assert_eq!(tree.offset(content(&tree)), Point::new(0.0, -120.0));
     assert!((sv(&tree).progress() - 120.0 / 800.0).abs() < 1e-4);
 }
 
 #[test]
-fn isi_yang_muat_tidak_menelan_guliran() {
-    let t = tema();
+fn content_that_fits_does_not_swallow_scrolling() {
+    let t = theme();
     // Content shorter than the container: nothing to scroll, and the event
     // must **bubble** so the container above it gets its turn.
-    let mut tree = pohon(scroll_view_in(&t, fixed(320.0, 100.0)));
+    let mut tree = sample_tree(scroll_view_in(&t, fixed(320.0, 100.0)));
     let mut router = InputRouter::new();
     assert!(!sv(&tree).can_scroll());
 
-    let hasil = gulir(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 0);
-    assert!(!hasil.handled, "tidak boleh ditelan diam-diam");
+    let result = scroll_by(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 0);
+    assert!(!result.handled, "must not be swallowed silently");
     assert_eq!(sv(&tree).offset(), 0.0);
+    assert!(sv(&tree).thumb().is_none(), "there is no scrollbar at all");
+}
+
+#[test]
+fn at_the_bottom_limit_the_container_above_takes_over() {
+    let t = theme();
+    let mut tree = sample_tree(scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)));
+    let mut router = InputRouter::new();
+
+    // Get to the bottom first.
+    scroll_by(&mut tree, &mut router, -5000.0, ScrollPhase::Wheel, 0);
+    finish(&mut tree);
+    assert_eq!(sv(&tree).offset(), 800.0);
+
+    // Another wheel tick the same way: already pinned, so it is not claimed.
+    let result = scroll_by(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 100);
     assert!(
-        sv(&tree).thumb().is_none(),
-        "tidak ada scrollbar sama sekali"
+        !result.handled,
+        "the wheel must be able to chain at the end"
     );
 }
 
 #[test]
-fn mentok_di_bawah_membiarkan_wadah_di_atasnya_mengambil_alih() {
-    let t = tema();
-    let mut tree = pohon(scroll_view_in(&t, fixed(320.0, TINGGI_ISI)));
-    let mut router = InputRouter::new();
-
-    // Get to the bottom first.
-    gulir(&mut tree, &mut router, -5000.0, ScrollPhase::Wheel, 0);
-    selesaikan(&mut tree);
-    assert_eq!(sv(&tree).offset(), 800.0);
-
-    // Another wheel tick the same way: already pinned, so it is not claimed.
-    let hasil = gulir(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 100);
-    assert!(!hasil.handled, "roda di ujung harus bisa chaining");
-}
-
-#[test]
-fn guliran_dijepit_saat_isi_menyusut() {
-    let t = tema();
+fn scroll_is_clamped_when_the_content_shrinks() {
+    let t = theme();
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, scroll_view_in(&t, fixed(320.0, TINGGI_ISI)));
-    tree.layout(BoxConstraints::tight(RUANG));
+    reconcile(&mut tree, scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)));
+    tree.layout(BoxConstraints::tight(SPACE));
     let mut router = InputRouter::new();
-    gulir(&mut tree, &mut router, -5000.0, ScrollPhase::Wheel, 0);
-    selesaikan(&mut tree);
+    scroll_by(&mut tree, &mut router, -5000.0, ScrollPhase::Wheel, 0);
+    finish(&mut tree);
     assert_eq!(sv(&tree).offset(), 800.0);
 
     // The content shrinks to 500pt: maximum scroll is down to 100pt.
@@ -176,7 +173,7 @@ fn guliran_dijepit_saat_isi_menyusut() {
     assert_eq!(sv(&tree).max_scroll(), 100.0);
     assert!(
         sv(&tree).offset() <= 100.0,
-        "tidak boleh ada ruang kosong di bawah: {:?}",
+        "there must be no empty space at the bottom: {:?}",
         sv(&tree)
     );
 }
@@ -186,80 +183,91 @@ fn guliran_dijepit_saat_isi_menyusut() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn gesture_melewati_tepi_melar_lalu_memantul_kembali() {
-    let t = tema();
-    let mut tree = pohon_gulir(&t);
+fn gesture_past_the_edge_stretches_then_bounces_back() {
+    let t = theme();
+    let mut tree = scroll_tree(&t);
     let mut router = InputRouter::new();
 
-    gulir(&mut tree, &mut router, 200.0, ScrollPhase::Began, 0);
-    gulir(&mut tree, &mut router, 200.0, ScrollPhase::Changed, 16);
-    let melar = sv(&tree).offset();
-    assert!(melar < 0.0, "isi harus melar melewati tepi atas: {melar}");
+    scroll_by(&mut tree, &mut router, 200.0, ScrollPhase::Began, 0);
+    scroll_by(&mut tree, &mut router, 200.0, ScrollPhase::Changed, 16);
+    let stretched = sv(&tree).offset();
     assert!(
-        melar > -400.0 * RUBBER_BAND,
-        "melarnya harus teredam, tidak 1:1: {melar}"
+        stretched < 0.0,
+        "the content must stretch past the top edge: {stretched}"
+    );
+    assert!(
+        stretched > -400.0 * RUBBER_BAND,
+        "the stretch must be damped, not 1:1: {stretched}"
     );
     assert!(sv(&tree).is_overscrolled());
     // While the finger is down there is no animation: the content sits exactly
     // under it.
-    assert!(!sv(&tree).is_animating() || sv(&tree).target() == melar);
+    assert!(!sv(&tree).is_animating() || sv(&tree).target() == stretched);
 
-    gulir(&mut tree, &mut router, 0.0, ScrollPhase::Ended, 32);
-    assert_eq!(sv(&tree).target(), 0.0, "pantulan menuju tepi");
-    selesaikan(&mut tree);
+    scroll_by(&mut tree, &mut router, 0.0, ScrollPhase::Ended, 32);
+    assert_eq!(sv(&tree).target(), 0.0, "the bounce heads for the edge");
+    finish(&mut tree);
     assert_eq!(sv(&tree).offset(), 0.0);
     assert!(!sv(&tree).is_overscrolled());
 }
 
 #[test]
-fn rubber_band_bisa_dimatikan() {
-    let t = tema();
-    let mut tree = pohon(scroll_view_in(&t, fixed(320.0, TINGGI_ISI)).no_rubber_band());
+fn rubber_band_can_be_disabled() {
+    let t = theme();
+    let mut tree = sample_tree(scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)).no_rubber_band());
     let mut router = InputRouter::new();
 
-    gulir(&mut tree, &mut router, 200.0, ScrollPhase::Began, 0);
-    assert_eq!(sv(&tree).offset(), 0.0, "tanpa rubber band = kaku di tepi");
+    scroll_by(&mut tree, &mut router, 200.0, ScrollPhase::Began, 0);
+    assert_eq!(
+        sv(&tree).offset(),
+        0.0,
+        "no rubber band = rigid at the edge"
+    );
 }
 
 #[test]
-fn momentum_os_dipakai_apa_adanya_dan_memantul_dengan_kecepatannya() {
-    let t = tema();
-    let mut tree = pohon_gulir(&t);
+fn os_momentum_is_used_as_is_and_bounces_with_its_velocity() {
+    let t = theme();
+    let mut tree = scroll_tree(&t);
     let mut router = InputRouter::new();
 
     // The OS inertia tail scrolls all the way to the end, then stretches with
     // damping — its deltas are used as-is; there is no second fling of our own.
-    gulir(&mut tree, &mut router, -900.0, ScrollPhase::Momentum, 0);
-    let melar = sv(&tree).offset();
-    assert!(melar > 800.0, "harus melar melewati tepi: {melar}");
+    scroll_by(&mut tree, &mut router, -900.0, ScrollPhase::Momentum, 0);
+    let stretched = sv(&tree).offset();
+    assert!(stretched > 800.0, "must stretch past the edge: {stretched}");
     assert!(
-        melar < 800.0 + RUANG.height * RUBBER_BAND,
-        "melarnya teredam, bukan 1:1: {melar}"
+        stretched < 800.0 + SPACE.height * RUBBER_BAND,
+        "the stretch is damped, not 1:1: {stretched}"
     );
     assert_eq!(
         sv(&tree).target(),
-        melar,
-        "selama masih ada paket momentum, isinya mengikuti OS — belum memantul"
+        stretched,
+        "while momentum packets keep coming, the content follows the OS — no bounce yet"
     );
 
     // …then one more momentum packet after the impact: this is where the
     // bounce is born, carrying the velocity inherited from that tail.
-    let hasil = gulir(&mut tree, &mut router, -100.0, ScrollPhase::Momentum, 16);
-    assert!(hasil.handled);
-    assert_eq!(sv(&tree).target(), 800.0, "tujuannya tetap tepi");
+    let result = scroll_by(&mut tree, &mut router, -100.0, ScrollPhase::Momentum, 16);
+    assert!(result.handled);
+    assert_eq!(
+        sv(&tree).target(),
+        800.0,
+        "its destination is still the edge"
+    );
     assert!(
         sv(&tree).is_animating(),
-        "harus ada pantulan: {:?}",
+        "there must be a bounce: {:?}",
         sv(&tree)
     );
 
-    maju(&mut tree, 1, Motion::Full);
+    forward(&mut tree, 1, Motion::Full);
     assert!(
         sv(&tree).offset() > 800.0,
-        "spring membawa kecepatannya, tidak melompat pulang: {:?}",
+        "the spring carries its velocity, it does not jump home: {:?}",
         sv(&tree)
     );
-    selesaikan(&mut tree);
+    finish(&mut tree);
     assert_eq!(sv(&tree).offset(), 800.0);
 }
 
@@ -267,8 +275,8 @@ fn momentum_os_dipakai_apa_adanya_dan_memantul_dengan_kecepatannya() {
 // Keyboard & focus
 // ---------------------------------------------------------------------------
 
-fn tekan(tree: &mut RenderTree, router: &mut InputRouter, key: NamedKey, ms: u64) -> Response {
-    let hasil = router.dispatch(
+fn press(tree: &mut RenderTree, router: &mut InputRouter, key: NamedKey, ms: u64) -> Response {
+    let result = router.dispatch(
         tree,
         &Event::Key(KeyEvent::pressed(
             KeyCode::Named(key),
@@ -276,59 +284,59 @@ fn tekan(tree: &mut RenderTree, router: &mut InputRouter, key: NamedKey, ms: u64
         )),
     );
     tree.flush_layout();
-    hasil
+    result
 }
 
 #[test]
-fn keyboard_menggulir_penuh_setelah_tab() {
-    let t = tema();
-    let mut tree = pohon_gulir(&t);
+fn keyboard_scrolls_fully_after_tab() {
+    let t = theme();
+    let mut tree = scroll_tree(&t);
     let mut router = InputRouter::new();
 
     // Tab lands on the scroll container: it is the only focusable thing here.
-    tekan(&mut tree, &mut router, NamedKey::Tab, 0);
+    press(&mut tree, &mut router, NamedKey::Tab, 0);
     assert_eq!(router.focus().focused(), Some(id(&tree)));
 
-    let baris = sv(&tree).line_height;
-    tekan(&mut tree, &mut router, NamedKey::ArrowDown, 10);
-    assert!((sv(&tree).target() - baris).abs() < 1e-3, "{:?}", sv(&tree));
+    let row = sv(&tree).line_height;
+    press(&mut tree, &mut router, NamedKey::ArrowDown, 10);
+    assert!((sv(&tree).target() - row).abs() < 1e-3, "{:?}", sv(&tree));
 
-    tekan(&mut tree, &mut router, NamedKey::PageDown, 20);
-    assert!(sv(&tree).target() > baris * 2.0);
+    press(&mut tree, &mut router, NamedKey::PageDown, 20);
+    assert!(sv(&tree).target() > row * 2.0);
 
-    tekan(&mut tree, &mut router, NamedKey::End, 30);
+    press(&mut tree, &mut router, NamedKey::End, 30);
     assert_eq!(sv(&tree).target(), 800.0);
 
-    tekan(&mut tree, &mut router, NamedKey::Home, 40);
+    press(&mut tree, &mut router, NamedKey::Home, 40);
     assert_eq!(sv(&tree).target(), 0.0);
-    selesaikan(&mut tree);
+    finish(&mut tree);
     assert_eq!(sv(&tree).offset(), 0.0);
 
     // Horizontal arrows do not apply in a vertical container — let them bubble.
-    let hasil = tekan(&mut tree, &mut router, NamedKey::ArrowRight, 50);
-    assert!(!hasil.handled);
+    let result = press(&mut tree, &mut router, NamedKey::ArrowRight, 50);
+    assert!(!result.handled);
 }
 
 #[test]
-fn wadah_yang_isinya_muat_bukan_perhentian_tab() {
-    let t = tema();
-    let mut tree = pohon(scroll_view_in(&t, fixed(320.0, 100.0)));
+fn container_whose_content_fits_is_not_a_tab_stop() {
+    let t = theme();
+    let mut tree = sample_tree(scroll_view_in(&t, fixed(320.0, 100.0)));
     let mut router = InputRouter::new();
-    tekan(&mut tree, &mut router, NamedKey::Tab, 0);
+    press(&mut tree, &mut router, NamedKey::Tab, 0);
     assert_eq!(
         router.focus().focused(),
         None,
-        "tidak ada yang bisa dilakukan keyboard di sana"
+        "there is nothing the keyboard can do there"
     );
 }
 
 #[test]
-fn cincin_fokus_digambar_saat_terfokus() {
-    let t = tema();
-    let mut tree = pohon_gulir(&t);
+fn focus_ring_is_drawn_when_focused() {
+    let t = theme();
+    let mut tree = scroll_tree(&t);
     let mut router = InputRouter::new();
 
-    let cincin = |tree: &mut RenderTree| -> usize {
+    let ring = |tree: &mut RenderTree| -> usize {
         let mut scene = Scene::new(t.color.background);
         tree.paint_into(&mut scene);
         scene
@@ -340,11 +348,11 @@ fn cincin_fokus_digambar_saat_terfokus() {
             })
             .count()
     };
-    assert_eq!(cincin(&mut tree), 0);
+    assert_eq!(ring(&mut tree), 0);
 
-    tekan(&mut tree, &mut router, NamedKey::Tab, 0);
+    press(&mut tree, &mut router, NamedKey::Tab, 0);
     tree.mark_needs_paint(id(&tree));
-    assert_eq!(cincin(&mut tree), 1, "focus ring wajib terlihat (DoD)");
+    assert_eq!(ring(&mut tree), 1, "the focus ring must be visible (DoD)");
 }
 
 // ---------------------------------------------------------------------------
@@ -352,84 +360,93 @@ fn cincin_fokus_digambar_saat_terfokus() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scrollbar_muncul_saat_digulir_lalu_memudar_sendiri() {
-    let t = tema();
-    let mut tree = pohon_gulir(&t);
+fn scrollbar_appears_while_scrolling_then_fades_by_itself() {
+    let t = theme();
+    let mut tree = scroll_tree(&t);
     let mut router = InputRouter::new();
-    assert_eq!(sv(&tree).bar_opacity(), 0.0, "diam = tak terlihat");
+    assert_eq!(sv(&tree).bar_opacity(), 0.0, "idle = invisible");
 
-    gulir(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 0);
-    maju(&mut tree, 6, Motion::Full);
+    scroll_by(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 0);
+    forward(&mut tree, 6, Motion::Full);
     assert!(
         sv(&tree).bar_opacity() > 0.0,
-        "scrollbar harus muncul saat digulir"
+        "the scrollbar must appear while scrolling"
     );
 
     // The auto-hide countdown runs on frames, not on a timer: while it is
     // still counting, `advance` keeps asking for the next frame.
-    let mut terlihat_lama = 0;
+    let mut old_visible = 0;
     for _ in 0..40 {
-        let dirty = maju(&mut tree, 1, Motion::Full);
+        let dirty = forward(&mut tree, 1, Motion::Full);
         if sv(&tree).bar_opacity() > 0.0 {
-            terlihat_lama += 1;
+            old_visible += 1;
             assert!(
                 dirty.contains(Dirty::ANIMATION),
-                "hitung mundur harus meminta frame berikutnya"
+                "the countdown must request the next frame"
             );
         }
     }
-    assert!(terlihat_lama > 10, "memudar terlalu cepat");
+    assert!(old_visible > 10, "fades too early");
 
     // Past the auto-hide threshold it is genuinely gone, and nothing is asking
     // for frames any more.
     for _ in 0..200 {
-        maju(&mut tree, 1, Motion::Full);
+        forward(&mut tree, 1, Motion::Full);
     }
     assert_eq!(sv(&tree).bar_opacity(), 0.0);
-    assert_eq!(maju(&mut tree, 1, Motion::Full), Dirty::NONE, "GPU tidur");
+    assert_eq!(
+        forward(&mut tree, 1, Motion::Full),
+        Dirty::NONE,
+        "the GPU sleeps"
+    );
 }
 
 #[test]
-fn scrollbar_always_selalu_terlihat_dan_hidden_tidak_pernah() {
-    let t = tema();
-    let selalu = pohon(scroll_view_in(&t, fixed(320.0, TINGGI_ISI)).scrollbar(Scrollbar::Always));
-    assert_eq!(sv(&selalu).bar_opacity(), 1.0);
+fn scrollbar_always_is_always_visible_and_hidden_never_is() {
+    let t = theme();
+    let always =
+        sample_tree(scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)).scrollbar(Scrollbar::Always));
+    assert_eq!(sv(&always).bar_opacity(), 1.0);
 
-    let mut tersembunyi = pohon(scroll_view_in(&t, fixed(320.0, TINGGI_ISI)).no_scrollbar());
-    assert_eq!(sv(&tersembunyi).bar_opacity(), 0.0);
+    let mut hidden = sample_tree(scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)).no_scrollbar());
+    assert_eq!(sv(&hidden).bar_opacity(), 0.0);
     let mut router = InputRouter::new();
-    gulir(&mut tersembunyi, &mut router, -120.0, ScrollPhase::Wheel, 0);
-    maju(&mut tersembunyi, 10, Motion::Full);
-    assert_eq!(sv(&tersembunyi).bar_opacity(), 0.0);
+    scroll_by(&mut hidden, &mut router, -120.0, ScrollPhase::Wheel, 0);
+    forward(&mut hidden, 10, Motion::Full);
+    assert_eq!(sv(&hidden).bar_opacity(), 0.0);
     // Still scrollable: this is about appearance, not capability.
-    assert!(sv(&tersembunyi).target() > 0.0);
+    assert!(sv(&hidden).target() > 0.0);
 }
 
 #[test]
-fn thumb_bisa_diseret_langsung() {
-    let t = tema();
-    let mut tree = pohon(scroll_view_in(&t, fixed(320.0, TINGGI_ISI)).scrollbar(Scrollbar::Always));
+fn thumb_can_be_dragged_directly() {
+    let t = theme();
+    let mut tree =
+        sample_tree(scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)).scrollbar(Scrollbar::Always));
     let mut router = InputRouter::new();
 
-    let t0 = sv(&tree).thumb().expect("ada thumb");
-    let x = RUANG.width - 6.0;
-    let pegang = Point::new(x, t0.offset + 10.0);
-    let hasil = router.dispatch(
+    let t0 = sv(&tree).thumb().expect("there is a thumb");
+    let x = SPACE.width - 6.0;
+    let hold = Point::new(x, t0.offset + 10.0);
+    let result = router.dispatch(
         &mut tree,
         &Event::Pointer(
-            PointerEvent::new(PointerPhase::Down, pegang, Duration::ZERO)
+            PointerEvent::new(PointerPhase::Down, hold, Duration::ZERO)
                 .button(PointerButton::Primary),
         ),
     );
-    assert!(hasil.handled, "tekan di thumb miliknya scrollbar");
+    assert!(
+        result.handled,
+        "a press on the thumb belongs to the scrollbar"
+    );
     assert_eq!(router.capture_of(PointerId::MOUSE), Some(id(&tree)));
 
-    let tarik = Point::new(x, t0.offset + 110.0);
+    let pull = Point::new(x, t0.offset + 110.0);
     router.dispatch(
         &mut tree,
         &Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            tarik,
+            pull,
             Duration::from_millis(16),
         )),
     );
@@ -437,14 +454,18 @@ fn thumb_bisa_diseret_langsung() {
 
     // Dragging the thumb 100pt must scroll the content by its share of that,
     // instantly (direct manipulation, not animation).
-    let harap = physics::scroll_for_thumb(RUANG.height, TINGGI_ISI, t0.offset + 100.0, 44.0);
-    assert!((sv(&tree).offset() - harap).abs() < 0.5, "{:?}", sv(&tree));
-    assert!(harap > 200.0, "seretan harus terasa: {harap}");
+    let expected = physics::scroll_for_thumb(SPACE.height, CONTENT_HEIGHT, t0.offset + 100.0, 44.0);
+    assert!(
+        (sv(&tree).offset() - expected).abs() < 0.5,
+        "{:?}",
+        sv(&tree)
+    );
+    assert!(expected > 200.0, "the drag must have an effect: {expected}");
 
     router.dispatch(
         &mut tree,
         &Event::Pointer(
-            PointerEvent::new(PointerPhase::Up, tarik, Duration::from_millis(32))
+            PointerEvent::new(PointerPhase::Up, pull, Duration::from_millis(32))
                 .button(PointerButton::Primary),
         ),
     );
@@ -452,48 +473,49 @@ fn thumb_bisa_diseret_langsung() {
 }
 
 #[test]
-fn area_sentuh_scrollbar_minimal_44pt_walau_visualnya_tipis() {
-    let t = tema();
+fn scrollbar_touch_area_is_at_least_44pt_even_when_visually_thin() {
+    let t = theme();
     let bar = ScrollbarStyle::from_theme(&t);
-    assert!(bar.thickness < 12.0, "visualnya memang tipis: {bar:?}");
+    assert!(bar.thickness < 12.0, "it is meant to look thin: {bar:?}");
     assert!(
         bar.hit_width() >= MIN_HIT_TARGET,
-        "area sentuh {} < {MIN_HIT_TARGET}pt (HIG)",
+        "touch area {} < {MIN_HIT_TARGET}pt (HIG)",
         bar.hit_width()
     );
 
     // The thumb, too, is never shorter than the hit target, however long the
     // content gets.
-    let tree = pohon(scroll_view_in(&t, fixed(320.0, 100_000.0)));
-    let thumb = sv(&tree).thumb().expect("ada thumb");
+    let tree = sample_tree(scroll_view_in(&t, fixed(320.0, 100_000.0)));
+    let thumb = sv(&tree).thumb().expect("there is a thumb");
     assert!(thumb.length >= MIN_HIT_TARGET, "{thumb:?}");
 }
 
 #[test]
-fn hover_di_jalur_melebarkan_scrollbar_lewat_spring() {
-    let t = tema();
-    let mut tree = pohon(scroll_view_in(&t, fixed(320.0, TINGGI_ISI)).scrollbar(Scrollbar::Always));
+fn hover_on_the_track_widens_the_scrollbar_on_a_spring() {
+    let t = theme();
+    let mut tree =
+        sample_tree(scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)).scrollbar(Scrollbar::Always));
     let mut router = InputRouter::new();
-    let tebal = |tree: &RenderTree| {
-        let thumb = sv(tree).thumb().expect("ada thumb");
+    let thickness = |tree: &RenderTree| {
+        let thumb = sv(tree).thumb().expect("there is a thumb");
         sv(tree).thumb_rect(thumb).size.width
     };
-    let diam = tebal(&tree);
+    let idle = thickness(&tree);
 
     router.dispatch(
         &mut tree,
         &Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            Point::new(RUANG.width - 4.0, 30.0),
+            Point::new(SPACE.width - 4.0, 30.0),
             Duration::ZERO,
         )),
     );
     // A spring, not a jump: widening takes a few frames.
-    assert_eq!(tebal(&tree), diam, "belum ada frame yang lewat");
-    maju(&mut tree, 1, Motion::Full);
-    assert!(tebal(&tree) > diam, "harus melebar bertahap");
-    selesaikan(&mut tree);
-    assert!((tebal(&tree) - ScrollbarStyle::from_theme(&t).thickness_hover).abs() < 0.1);
+    assert_eq!(thickness(&tree), idle, "no frame has passed yet");
+    forward(&mut tree, 1, Motion::Full);
+    assert!(thickness(&tree) > idle, "must widen gradually");
+    finish(&mut tree);
+    assert!((thickness(&tree) - ScrollbarStyle::from_theme(&t).thickness_hover).abs() < 0.1);
 }
 
 // ---------------------------------------------------------------------------
@@ -501,12 +523,12 @@ fn hover_di_jalur_melebarkan_scrollbar_lewat_spring() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn warna_dan_sudut_scrollbar_selalu_datang_dari_token() {
+fn scrollbar_color_and_corners_always_come_from_tokens() {
     for preset in Preset::ALL {
         for appearance in [Appearance::Light, Appearance::Dark] {
             let t = Theme::new(preset, appearance);
-            let mut tree = pohon(
-                scroll_view_in(&t, fixed(320.0, TINGGI_ISI))
+            let mut tree = sample_tree(
+                scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT))
                     .scrollbar(Scrollbar::Always)
                     .background(t.color.surface_sunken),
             );
@@ -521,20 +543,20 @@ fn warna_dan_sudut_scrollbar_selalu_datang_dari_token() {
                     _ => None,
                 })
                 .collect();
-            assert!(quads.len() >= 2, "latar + thumb: {}", quads.len());
+            assert!(quads.len() >= 2, "background + thumb: {}", quads.len());
             assert_eq!(quads[0].background, t.color.surface_sunken, "{preset:?}");
 
-            let thumb = quads.last().expect("thumb digambar");
+            let thumb = quads.last().expect("the thumb is drawn");
             assert_eq!(
                 thumb.corners.style, t.radius.style,
-                "{preset:?}: squircle/arc harus ikut preset"
+                "{preset:?}: squircle/arc must follow the preset"
             );
             let token = t.color.tertiary_label;
             assert!(
                 (thumb.background.r - token.r).abs() < 1e-6
                     && (thumb.background.g - token.g).abs() < 1e-6
                     && (thumb.background.b - token.b).abs() < 1e-6,
-                "{preset:?}/{appearance:?}: warna thumb lepas dari token: {:?}",
+                "{preset:?}/{appearance:?}: the thumb color does not come from a token: {:?}",
                 thumb.background
             );
         }
@@ -542,10 +564,10 @@ fn warna_dan_sudut_scrollbar_selalu_datang_dari_token() {
 }
 
 #[test]
-fn tinggi_baris_roda_datang_dari_tipografi_bukan_konstanta() {
+fn wheel_line_height_comes_from_typography_not_a_constant() {
     for preset in Preset::ALL {
         let t = Theme::new(preset, Appearance::Light);
-        let tree = pohon(scroll_view_in(&t, fixed(320.0, TINGGI_ISI)));
+        let tree = sample_tree(scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)));
         assert_eq!(
             sv(&tree).line_height,
             t.typography.body_size * t.typography.body_line_height,
@@ -559,27 +581,31 @@ fn tinggi_baris_roda_datang_dari_tipografi_bukan_konstanta() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn reduced_motion_menghapus_luncuran_tapi_bukan_tujuannya() {
-    let t = tema();
-    let mut tree = pohon_gulir(&t);
+fn reduced_motion_removes_the_glide_but_not_the_destination() {
+    let t = theme();
+    let mut tree = scroll_tree(&t);
     let mut router = InputRouter::new();
 
-    gulir(&mut tree, &mut router, -240.0, ScrollPhase::Wheel, 0);
+    scroll_by(&mut tree, &mut router, -240.0, ScrollPhase::Wheel, 0);
     assert_eq!(sv(&tree).target(), 240.0);
 
     // One frame under reduced motion: it arrives at once, with no glide.
-    maju(&mut tree, 1, Motion::Reduced);
-    assert_eq!(sv(&tree).offset(), 240.0, "tujuannya tetap tercapai");
-    assert!(!sv(&tree).is_animating(), "tidak ada luncuran yang tersisa");
-    assert_eq!(tree.offset(isi(&tree)), Point::new(0.0, -240.0));
+    forward(&mut tree, 1, Motion::Reduced);
+    assert_eq!(
+        sv(&tree).offset(),
+        240.0,
+        "the destination is still reached"
+    );
+    assert!(!sv(&tree).is_animating(), "no glide is left");
+    assert_eq!(tree.offset(content(&tree)), Point::new(0.0, -240.0));
 
     // All that is left is the scrollbar auto-hide countdown — and that ends
     // too, after which genuinely nothing asks for another frame.
     for _ in 0..200 {
-        maju(&mut tree, 1, Motion::Reduced);
+        forward(&mut tree, 1, Motion::Reduced);
     }
     assert_eq!(sv(&tree).bar_opacity(), 0.0);
-    assert_eq!(maju(&mut tree, 1, Motion::Reduced), Dirty::NONE);
+    assert_eq!(forward(&mut tree, 1, Motion::Reduced), Dirty::NONE);
 }
 
 // ---------------------------------------------------------------------------
@@ -587,26 +613,27 @@ fn reduced_motion_menghapus_luncuran_tapi_bukan_tujuannya() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn node_a11y_menyebut_peran_aksi_dan_posisinya() {
-    let t = tema();
-    let mut tree = pohon(scroll_view_in(&t, fixed(320.0, TINGGI_ISI)).label("Daftar transaksi"));
+fn a11y_node_names_its_role_actions_and_position() {
+    let t = theme();
+    let mut tree =
+        sample_tree(scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)).label("Transaction list"));
     let a11y = tree.access_tree(None);
     let e = a11y
-        .find_label("Daftar transaksi")
+        .find_label("Transaction list")
         .unwrap_or_else(|| panic!("{}", a11y.dump()));
     assert_eq!(e.node.role, AccessRole::ScrollView);
     assert!(e.node.actions.contains(AccessActions::SCROLL));
     assert!(e.node.actions.contains(AccessActions::FOCUS));
     assert_eq!(e.node.value.as_deref(), Some("0%"));
-    assert_eq!(e.bounds.size, RUANG, "kotaknya datang dari hasil layout");
+    assert_eq!(e.bounds.size, SPACE, "its box comes from the layout result");
 
     // The position is announced too, and the number matches what is drawn.
     let mut router = InputRouter::new();
-    gulir(&mut tree, &mut router, -800.0, ScrollPhase::Wheel, 0);
-    selesaikan(&mut tree);
+    scroll_by(&mut tree, &mut router, -800.0, ScrollPhase::Wheel, 0);
+    finish(&mut tree);
     let a11y = tree.access_tree(None);
     assert_eq!(
-        a11y.find_label("Daftar transaksi")
+        a11y.find_label("Transaction list")
             .and_then(|e| e.node.value.clone())
             .as_deref(),
         Some("100%")
@@ -614,72 +641,69 @@ fn node_a11y_menyebut_peran_aksi_dan_posisinya() {
 }
 
 #[test]
-fn aksi_scroll_dari_teknologi_bantu_benar_benar_menggulir() {
-    let t = tema();
-    let mut tree = pohon_gulir(&t);
+fn scroll_action_from_assistive_technology_really_scrolls() {
+    let t = theme();
+    let mut tree = scroll_tree(&t);
     let sv_id = id(&tree);
 
-    let minta = |aksi: AccessAction| AccessActionRequest {
+    let ask = |action: AccessAction| AccessActionRequest {
         target: sv_id,
-        action: aksi,
+        action,
         value: None,
     };
 
     assert!(handle_access_action(
         &mut tree,
-        &minta(AccessAction::ScrollDown)
+        &ask(AccessAction::ScrollDown)
     ));
     tree.flush_layout();
     assert!(sv(&tree).target() > 0.0, "{:?}", sv(&tree));
-    selesaikan(&mut tree);
-    let sesudah_turun = sv(&tree).offset();
+    finish(&mut tree);
+    let after_down = sv(&tree).offset();
 
     assert!(handle_access_action(
         &mut tree,
-        &minta(AccessAction::ScrollUp)
+        &ask(AccessAction::ScrollUp)
     ));
-    selesaikan(&mut tree);
-    assert!(sv(&tree).offset() < sesudah_turun);
+    finish(&mut tree);
+    assert!(sv(&tree).offset() < after_down);
 
     // Directions that do not match the axis are refused, not guessed at.
     assert!(!handle_access_action(
         &mut tree,
-        &minta(AccessAction::ScrollRight)
+        &ask(AccessAction::ScrollRight)
     ));
-    assert!(!handle_access_action(
-        &mut tree,
-        &minta(AccessAction::Click)
-    ));
+    assert!(!handle_access_action(&mut tree, &ask(AccessAction::Click)));
 }
 
 #[test]
-fn scroll_into_view_menemukan_wadah_terdekat() {
-    let t = tema();
-    let mut tree = pohon(scroll_view_in(
+fn scroll_into_view_finds_the_nearest_container() {
+    let t = theme();
+    let mut tree = sample_tree(scroll_view_in(
         &t,
         column((0..20).map(|_| fixed(320.0, 60.0))).spacing(0.0),
     ));
-    let kolom = tree.children(id(&tree))[0];
-    let baris_ke_15 = tree.children(kolom)[15];
+    let column_view = tree.children(id(&tree))[0];
+    let row_15 = tree.children(column_view)[15];
     assert!(
-        tree.global_offset(baris_ke_15).y > RUANG.height,
-        "baris itu memang di luar layar"
+        tree.global_offset(row_15).y > SPACE.height,
+        "that row really is off screen"
     );
 
-    assert!(scroll_into_view(&mut tree, baris_ke_15, 8.0));
-    selesaikan(&mut tree);
-    let atas = tree.global_offset(baris_ke_15).y;
+    assert!(scroll_into_view(&mut tree, row_15, 8.0));
+    finish(&mut tree);
+    let top = tree.global_offset(row_15).y;
     assert!(
-        atas >= 0.0 && atas + 60.0 <= RUANG.height + 0.5,
-        "baris harus terlihat penuh: {atas}"
+        top >= 0.0 && top + 60.0 <= SPACE.height + 0.5,
+        "the row must be fully visible: {top}"
     );
 
     // Already visible = no further movement (focus moving between items that
     // are both on screen must not jump).
-    assert!(!scroll_into_view(&mut tree, baris_ke_15, 8.0));
+    assert!(!scroll_into_view(&mut tree, row_15, 8.0));
     // A node outside every scroll container is refused quietly.
-    let akar = tree.root();
-    assert!(!scroll_into_view(&mut tree, akar, 0.0));
+    let root = tree.root();
+    assert!(!scroll_into_view(&mut tree, root, 0.0));
 }
 
 // ---------------------------------------------------------------------------
@@ -687,26 +711,26 @@ fn scroll_into_view_menemukan_wadah_terdekat() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn scroll_terkendali_hanya_berlaku_saat_angkanya_berubah() {
-    let t = tema();
+fn controlled_scroll_applies_only_when_its_number_changes() {
+    let t = theme();
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
-        scroll_view_in(&t, fixed(320.0, TINGGI_ISI)).scroll(0.0),
+        scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)).scroll(0.0),
     );
-    tree.layout(BoxConstraints::tight(RUANG));
+    tree.layout(BoxConstraints::tight(SPACE));
 
     // The user scrolls on their own…
     let mut router = InputRouter::new();
-    gulir(&mut tree, &mut router, -300.0, ScrollPhase::Wheel, 0);
-    selesaikan(&mut tree);
+    scroll_by(&mut tree, &mut router, -300.0, ScrollPhase::Wheel, 0);
+    finish(&mut tree);
     assert_eq!(sv(&tree).offset(), 300.0);
 
     // …then some other signal rebuilds the page with the **same** prop value.
     // The position must not be thrown back to the top.
     reconcile(
         &mut tree,
-        scroll_view_in(&t, fixed(320.0, TINGGI_ISI)).scroll(0.0),
+        scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)).scroll(0.0),
     );
     tree.flush_layout();
     assert_eq!(sv(&tree).offset(), 300.0, "bug controlled component");
@@ -715,46 +739,50 @@ fn scroll_terkendali_hanya_berlaku_saat_angkanya_berubah() {
     // animation — not a jump.
     reconcile(
         &mut tree,
-        scroll_view_in(&t, fixed(320.0, TINGGI_ISI)).scroll(600.0),
+        scroll_view_in(&t, fixed(320.0, CONTENT_HEIGHT)).scroll(600.0),
     );
     tree.flush_layout();
     assert_eq!(sv(&tree).target(), 600.0);
     assert!(sv(&tree).is_animating());
-    selesaikan(&mut tree);
+    finish(&mut tree);
     assert_eq!(sv(&tree).offset(), 600.0);
 }
 
 #[test]
-fn wadah_mendatar_memakai_sumbu_yang_benar() {
-    let t = tema();
-    let mut tree = pohon(scroll_view_in(&t, fixed(1200.0, 400.0)).horizontal());
+fn horizontal_container_uses_the_right_axis() {
+    let t = theme();
+    let mut tree = sample_tree(scroll_view_in(&t, fixed(1200.0, 400.0)).horizontal());
     let mut router = InputRouter::new();
-    assert_eq!(sv(&tree).max_scroll(), 1200.0 - RUANG.width);
+    assert_eq!(sv(&tree).max_scroll(), 1200.0 - SPACE.width);
 
     // A vertical wheel over a horizontal list still scrolls it — the only way
     // to use an ordinary mouse there.
-    gulir(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 0);
-    selesaikan(&mut tree);
-    assert_eq!(tree.offset(isi(&tree)), Point::new(-120.0, 0.0));
+    scroll_by(&mut tree, &mut router, -120.0, ScrollPhase::Wheel, 0);
+    finish(&mut tree);
+    assert_eq!(tree.offset(content(&tree)), Point::new(-120.0, 0.0));
 
     // Horizontal arrows apply; vertical arrows bubble.
     let mut router = InputRouter::new();
-    tekan(&mut tree, &mut router, NamedKey::Tab, 0);
-    assert!(tekan(&mut tree, &mut router, NamedKey::ArrowRight, 10).handled);
-    assert!(!tekan(&mut tree, &mut router, NamedKey::ArrowDown, 20).handled);
+    press(&mut tree, &mut router, NamedKey::Tab, 0);
+    assert!(press(&mut tree, &mut router, NamedKey::ArrowRight, 10).handled);
+    assert!(!press(&mut tree, &mut router, NamedKey::ArrowDown, 20).handled);
 }
 
 #[test]
-fn scroll_view_adalah_relayout_boundary_dan_memotong_isinya() {
-    let t = tema();
-    let tree = pohon_gulir(&t);
+fn scroll_view_is_a_relayout_boundary_and_clips_its_content() {
+    let t = theme();
+    let tree = scroll_tree(&t);
     let sv_id = id(&tree);
     assert!(tree.is_relayout_boundary(sv_id));
     assert!(tree
         .render(sv_id)
         .expect("the node is alive")
         .clips_children());
-    assert_eq!(tree.size(sv_id), RUANG, "ukurannya milik induk sepenuhnya");
+    assert_eq!(
+        tree.size(sv_id),
+        SPACE,
+        "its size belongs entirely to the parent"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -762,61 +790,58 @@ fn scroll_view_adalah_relayout_boundary_dan_memotong_isinya() {
 // ---------------------------------------------------------------------------
 
 /// The tree above, laid out right-to-left.
-fn pohon_gulir_rtl(t: &Theme) -> RenderTree {
+fn rtl_scroll_tree(t: &Theme) -> RenderTree {
     let mut tree = RenderTree::new();
-    reconcile(&mut tree, scroll_view_in(t, fixed(320.0, TINGGI_ISI)));
+    reconcile(&mut tree, scroll_view_in(t, fixed(320.0, CONTENT_HEIGHT)));
     tree.set_direction(silka_core::tree::TextDirection::Rtl);
-    tree.layout(BoxConstraints::tight(RUANG));
+    tree.layout(BoxConstraints::tight(SPACE));
     tree
 }
 
 #[test]
-fn scrollbar_vertikal_pindah_sisi_di_rtl() {
-    let t = tema();
+fn vertical_scrollbar_changes_sides_in_rtl() {
+    let t = theme();
 
-    let ltr = pohon_gulir(&t);
-    let kanan = sv(&ltr).bar_region();
+    let ltr = scroll_tree(&t);
+    let right = sv(&ltr).bar_region();
     assert!(
-        kanan.origin.x > RUANG.width / 2.0,
-        "di LTR scrollbar ada di kanan: {kanan:?}"
+        right.origin.x > SPACE.width / 2.0,
+        "in LTR the scrollbar is on the right: {right:?}"
     );
 
-    let rtl = pohon_gulir_rtl(&t);
-    let kiri = sv(&rtl).bar_region();
+    let rtl = rtl_scroll_tree(&t);
+    let left = sv(&rtl).bar_region();
     assert_eq!(
-        kiri.origin.x, 0.0,
-        "di RTL scrollbar wajib pindah ke tepi awal baca"
+        left.origin.x, 0.0,
+        "in RTL the scrollbar must move to the leading edge"
     );
-    assert_eq!(
-        kiri.size, kanan.size,
-        "hanya sisinya yang berubah, bukan ukurannya"
-    );
+    assert_eq!(left.size, right.size, "only its side changes, not its size");
 }
 
 #[test]
-fn thumb_dan_jalur_ikut_pindah_di_rtl() {
-    let t = tema();
-    let rtl = pohon_gulir_rtl(&t);
+fn thumb_and_track_move_too_in_rtl() {
+    let t = theme();
+    let rtl = rtl_scroll_tree(&t);
     let node = sv(&rtl);
 
-    let jalur = node.bar_track_rect();
-    assert_eq!(jalur.origin.x, 0.0);
+    let path = node.bar_track_rect();
+    assert_eq!(path.origin.x, 0.0);
 
-    let thumb = physics::thumb(RUANG.height, TINGGI_ISI, 0.0, 24.0).expect("ada thumb");
-    let kotak = node.thumb_rect(thumb);
+    let thumb = physics::thumb(SPACE.height, CONTENT_HEIGHT, 0.0, 24.0).expect("there is a thumb");
+    let bounds = node.thumb_rect(thumb);
     assert!(
-        kotak.origin.x < RUANG.width / 2.0,
-        "thumb harus digambar di sisi yang sama dengan jalurnya: {kotak:?}"
+        bounds.origin.x < SPACE.width / 2.0,
+        "the thumb must be drawn on the same side as its track: {bounds:?}"
     );
     // Inside the track, not flush against the window edge: the margin is what
     // keeps a macOS scrollbar from touching the frame.
-    assert!(kotak.origin.x >= node.bar.margin - f32::EPSILON);
+    assert!(bounds.origin.x >= node.bar.margin - f32::EPSILON);
 }
 
 #[test]
-fn hit_test_scrollbar_mengikuti_sisi_di_rtl() {
-    let t = tema();
-    let rtl = pohon_gulir_rtl(&t);
+fn scrollbar_hit_test_follows_its_side_in_rtl() {
+    let t = theme();
+    let rtl = rtl_scroll_tree(&t);
     let node = sv(&rtl);
     let bar = node.bar_region();
 
@@ -824,23 +849,23 @@ fn hit_test_scrollbar_mengikuti_sisi_di_rtl() {
     assert!(bar.contains(Point::new(2.0, 100.0)));
     // …and one on the right edge does not, which is the bug this closes: before
     // it, an RTL user grabbing the visible bar hit the content instead.
-    assert!(!bar.contains(Point::new(RUANG.width - 2.0, 100.0)));
+    assert!(!bar.contains(Point::new(SPACE.width - 2.0, 100.0)));
 }
 
 /// A horizontal container 1200pt wide inside a 320pt window, in one direction.
-fn pohon_mendatar(t: &Theme, direction: silka_core::tree::TextDirection) -> RenderTree {
+fn horizontal_tree(t: &Theme, direction: silka_core::tree::TextDirection) -> RenderTree {
     let mut tree = RenderTree::new();
     reconcile(
         &mut tree,
         scroll_view_in(t, fixed(1200.0, 400.0)).horizontal(),
     );
     tree.set_direction(direction);
-    tree.layout(BoxConstraints::tight(RUANG));
+    tree.layout(BoxConstraints::tight(SPACE));
     tree
 }
 
 /// A horizontal scroll event (a trackpad swipe, not a wheel).
-fn gulir_x(
+fn scroll_x(
     tree: &mut RenderTree,
     router: &mut InputRouter,
     dx: f32,
@@ -855,20 +880,20 @@ fn gulir_x(
         modifiers: Modifiers::NONE,
         time: Duration::from_millis(ms),
     };
-    let hasil = router.dispatch(tree, &Event::Scroll(e));
+    let result = router.dispatch(tree, &Event::Scroll(e));
     tree.flush_layout();
-    hasil
+    result
 }
 
 #[test]
-fn isi_mendatar_bertumpu_di_tepi_awal_baca() {
+fn horizontal_content_rests_on_the_leading_edge() {
     // The whole reason a horizontal container needs RTL at all: at offset 0 a
     // reader must see the **beginning** of the content, and in a right-to-left
     // document the beginning is on the right. Anchoring it to the left instead
     // opens a horizontal list on its last item.
-    let t = tema();
-    let ltr = pohon_mendatar(&t, silka_core::tree::TextDirection::Ltr);
-    let rtl = pohon_mendatar(&t, silka_core::tree::TextDirection::Rtl);
+    let t = theme();
+    let ltr = horizontal_tree(&t, silka_core::tree::TextDirection::Ltr);
+    let rtl = horizontal_tree(&t, silka_core::tree::TextDirection::Rtl);
     assert!(sv(&ltr).max_scroll() > 0.0);
     assert!(!sv(&ltr).is_mirrored());
     assert!(sv(&rtl).is_mirrored());
@@ -882,7 +907,7 @@ fn isi_mendatar_bertumpu_di_tepi_awal_baca() {
     );
     assert_eq!(
         tree_x(&mut rtl),
-        RUANG.width - 1200.0,
+        SPACE.width - 1200.0,
         "RTL: its right end is flush with the container's right edge"
     );
 }
@@ -897,23 +922,23 @@ fn isi_mendatar_bertumpu_di_tepi_awal_baca() {
 fn tree_x(tree: &mut RenderTree) -> f32 {
     let sv_id = id(tree);
     tree.mark_needs_layout(sv_id);
-    tree.layout(BoxConstraints::tight(RUANG));
-    tree.offset(isi(tree)).x
+    tree.layout(BoxConstraints::tight(SPACE));
+    tree.offset(content(tree)).x
 }
 
 #[test]
-fn geser_mendatar_berjalan_ke_arah_baca() {
-    let t = tema();
-    let mut ltr = pohon_mendatar(&t, silka_core::tree::TextDirection::Ltr);
-    let mut rtl = pohon_mendatar(&t, silka_core::tree::TextDirection::Rtl);
+fn horizontal_drag_runs_in_the_reading_direction() {
+    let t = theme();
+    let mut ltr = horizontal_tree(&t, silka_core::tree::TextDirection::Ltr);
+    let mut rtl = horizontal_tree(&t, silka_core::tree::TextDirection::Rtl);
     let mut router = InputRouter::new();
 
     // One and the same physical gesture — fingers moving the content leftward.
-    gulir_x(&mut ltr, &mut router, -100.0, ScrollPhase::Changed, 0);
+    scroll_x(&mut ltr, &mut router, -100.0, ScrollPhase::Changed, 0);
     let mut router = InputRouter::new();
-    gulir_x(&mut rtl, &mut router, -100.0, ScrollPhase::Changed, 0);
-    selesaikan(&mut ltr);
-    selesaikan(&mut rtl);
+    scroll_x(&mut rtl, &mut router, -100.0, ScrollPhase::Changed, 0);
+    finish(&mut ltr);
+    finish(&mut rtl);
 
     assert_eq!(
         sv(&ltr).offset(),
@@ -929,89 +954,92 @@ fn geser_mendatar_berjalan_ke_arah_baca() {
     // Put it back on the start line before measuring the mirrored gesture.
     let id_rtl = id(&rtl);
     scroll_to(&mut rtl, id_rtl, 0.0);
-    selesaikan(&mut rtl);
+    finish(&mut rtl);
 
     // The mirrored gesture advances the mirrored container by exactly as much.
     let mut router = InputRouter::new();
-    gulir_x(&mut rtl, &mut router, 100.0, ScrollPhase::Changed, 20);
-    selesaikan(&mut rtl);
+    scroll_x(&mut rtl, &mut router, 100.0, ScrollPhase::Changed, 20);
+    finish(&mut rtl);
     assert_eq!(sv(&rtl).offset(), 100.0);
     // …and the content moved to the *right*, not to the left.
-    assert_eq!(tree_x(&mut rtl), RUANG.width - 1200.0 + 100.0);
+    assert_eq!(tree_x(&mut rtl), SPACE.width - 1200.0 + 100.0);
     assert_eq!(tree_x(&mut ltr), -100.0);
 }
 
 #[test]
-fn panah_mendatar_bertukar_di_rtl() {
-    let t = tema();
-    let mut rtl = pohon_mendatar(&t, silka_core::tree::TextDirection::Rtl);
+fn horizontal_arrows_swap_in_rtl() {
+    let t = theme();
+    let mut rtl = horizontal_tree(&t, silka_core::tree::TextDirection::Rtl);
     let mut router = InputRouter::new();
-    tekan(&mut rtl, &mut router, NamedKey::Tab, 0);
+    press(&mut rtl, &mut router, NamedKey::Tab, 0);
 
     // Left is "onward" in a document that reads right-to-left…
-    assert!(tekan(&mut rtl, &mut router, NamedKey::ArrowLeft, 10).handled);
-    selesaikan(&mut rtl);
-    let maju = sv(&rtl).offset();
-    assert!(maju > 0.0, "ArrowLeft harus masuk ke dalam isi: {maju}");
+    assert!(press(&mut rtl, &mut router, NamedKey::ArrowLeft, 10).handled);
+    finish(&mut rtl);
+    let forward = sv(&rtl).offset();
+    assert!(
+        forward > 0.0,
+        "ArrowLeft must move into the content: {forward}"
+    );
 
     // …and right walks back out of it.
-    assert!(tekan(&mut rtl, &mut router, NamedKey::ArrowRight, 20).handled);
-    selesaikan(&mut rtl);
+    assert!(press(&mut rtl, &mut router, NamedKey::ArrowRight, 20).handled);
+    finish(&mut rtl);
     assert_eq!(sv(&rtl).offset(), 0.0);
 
     // Home and End are named after the content's ends, not after screen edges,
     // so they do not swap.
-    assert!(tekan(&mut rtl, &mut router, NamedKey::End, 30).handled);
-    selesaikan(&mut rtl);
+    assert!(press(&mut rtl, &mut router, NamedKey::End, 30).handled);
+    finish(&mut rtl);
     assert_eq!(sv(&rtl).offset(), sv(&rtl).max_scroll());
     assert_eq!(tree_x(&mut rtl), 0.0, "the far end sits flush left");
 
     // The same two arrows mean the opposite in an LTR container.
-    let mut ltr = pohon_mendatar(&t, silka_core::tree::TextDirection::Ltr);
+    let mut ltr = horizontal_tree(&t, silka_core::tree::TextDirection::Ltr);
     let mut router = InputRouter::new();
-    tekan(&mut ltr, &mut router, NamedKey::Tab, 0);
-    assert!(tekan(&mut ltr, &mut router, NamedKey::ArrowRight, 10).handled);
-    selesaikan(&mut ltr);
-    assert_eq!(sv(&ltr).offset(), maju);
+    press(&mut ltr, &mut router, NamedKey::Tab, 0);
+    assert!(press(&mut ltr, &mut router, NamedKey::ArrowRight, 10).handled);
+    finish(&mut ltr);
+    assert_eq!(sv(&ltr).offset(), forward);
 }
 
 #[test]
-fn thumb_mendatar_dan_hit_test_nya_bercermin() {
-    let t = tema();
-    let ltr = pohon_mendatar(&t, silka_core::tree::TextDirection::Ltr);
-    let rtl = pohon_mendatar(&t, silka_core::tree::TextDirection::Rtl);
+fn horizontal_thumb_and_its_hit_test_are_mirrored() {
+    let t = theme();
+    let ltr = horizontal_tree(&t, silka_core::tree::TextDirection::Ltr);
+    let rtl = horizontal_tree(&t, silka_core::tree::TextDirection::Rtl);
 
     // At rest the thumb sits at the start of the track: left in LTR, right in
     // RTL. A thumb that stayed left would say "you are at the end" on a list
     // that has not been scrolled at all.
-    let t_ltr = sv(&ltr).thumb().expect("ada thumb");
-    let t_rtl = sv(&rtl).thumb().expect("ada thumb");
+    let t_ltr = sv(&ltr).thumb().expect("there is a thumb");
+    let t_rtl = sv(&rtl).thumb().expect("there is a thumb");
     assert_eq!(t_ltr, t_rtl, "the logical thumb is direction-free");
 
-    let kotak_ltr = sv(&ltr).thumb_rect(t_ltr);
-    let kotak_rtl = sv(&rtl).thumb_rect(t_rtl);
-    assert_eq!(kotak_ltr.origin.x, 0.0);
-    assert_eq!(kotak_rtl.max_x(), RUANG.width);
-    assert_eq!(kotak_ltr.size, kotak_rtl.size);
+    let ltr_box = sv(&ltr).thumb_rect(t_ltr);
+    let rtl_box = sv(&rtl).thumb_rect(t_rtl);
+    assert_eq!(ltr_box.origin.x, 0.0);
+    assert_eq!(rtl_box.max_x(), SPACE.width);
+    assert_eq!(ltr_box.size, rtl_box.size);
     // The bar itself keeps the bottom edge: RTL does not mirror "bottom".
-    assert_eq!(kotak_ltr.origin.y, kotak_rtl.origin.y);
+    assert_eq!(ltr_box.origin.y, rtl_box.origin.y);
 
     // And a press is measured from the same end the thumb was drawn from, so
     // grabbing the visible thumb really grabs it.
-    assert!(sv(&rtl).main_of_point(Point::new(RUANG.width - 2.0, 0.0)) < 4.0);
-    assert!(sv(&ltr).main_of_point(Point::new(RUANG.width - 2.0, 0.0)) > RUANG.width - 4.0);
+    assert!(sv(&rtl).main_of_point(Point::new(SPACE.width - 2.0, 0.0)) < 4.0);
+    assert!(sv(&ltr).main_of_point(Point::new(SPACE.width - 2.0, 0.0)) > SPACE.width - 4.0);
 }
 
 #[test]
-fn roda_tegak_di_wadah_mendatar_tidak_ikut_bercermin() {
+fn vertical_wheel_in_a_horizontal_container_is_not_mirrored() {
     // The fallback that lets an ordinary mouse scroll a horizontal list: a
     // wheel rolled away from the reader means "onward" in every document, so
     // this is the one input that must NOT swap.
-    let t = tema();
-    let mut rtl = pohon_mendatar(&t, silka_core::tree::TextDirection::Rtl);
+    let t = theme();
+    let mut rtl = horizontal_tree(&t, silka_core::tree::TextDirection::Rtl);
     let mut router = InputRouter::new();
-    gulir(&mut rtl, &mut router, -120.0, ScrollPhase::Wheel, 0);
-    selesaikan(&mut rtl);
+    scroll_by(&mut rtl, &mut router, -120.0, ScrollPhase::Wheel, 0);
+    finish(&mut rtl);
     assert_eq!(sv(&rtl).offset(), 120.0);
 }
 
@@ -1024,15 +1052,15 @@ fn roda_tegak_di_wadah_mendatar_tidak_ikut_bercermin() {
 #[test]
 fn default_is_blank() {
     let s = ScrollView::default();
-    for (nama, nilai) in [
+    for (name, value) in [
         ("line_height", s.line_height),
         ("bar.thickness", s.bar.thickness),
         ("bar.thickness_hover", s.bar.thickness_hover),
         ("bar.margin", s.bar.margin),
     ] {
         assert_eq!(
-            nilai, 0.0,
-            "ScrollView::default().{nama} must not be a raw number"
+            value, 0.0,
+            "ScrollView::default().{name} must not be a raw number"
         );
     }
 }
@@ -1041,17 +1069,17 @@ fn default_is_blank() {
 /// only the number the scrollbar is drawn from.
 #[test]
 fn trackpad_moves_the_content_in_the_same_frame() {
-    let mut tree = pohon_gulir(&tema());
+    let mut tree = scroll_tree(&theme());
     let mut router = InputRouter::new();
     for step in 1..=5u8 {
-        gulir(
+        scroll_by(
             &mut tree,
             &mut router,
             -10.0,
             ScrollPhase::Changed,
             u64::from(step) * 8,
         );
-        assert_eq!(tree.offset(isi(&tree)).y, -10.0 * f32::from(step));
+        assert_eq!(tree.offset(content(&tree)).y, -10.0 * f32::from(step));
     }
 }
 
@@ -1063,14 +1091,14 @@ fn wheel_is_quicker_than_scroll_to() {
     let frames_to_arrive = |tree: &mut RenderTree| {
         let mut frames = 0;
         while (sv(tree).offset() - sv(tree).target()).abs() > 1.0 {
-            maju(tree, 1, Motion::Full);
+            forward(tree, 1, Motion::Full);
             frames += 1;
             assert!(frames < 600, "never arrived");
         }
         frames
     };
-    let mut tree = pohon_gulir(&tema());
-    gulir(
+    let mut tree = scroll_tree(&theme());
+    scroll_by(
         &mut tree,
         &mut InputRouter::new(),
         -120.0,

@@ -488,7 +488,7 @@ impl ImageAtlas {
         let entries = core::mem::take(&mut self.entries);
         self.placements.clear();
         self.resize(side);
-        let mut semua_masuk = true;
+        let mut all_inside = true;
         for entry in &entries {
             match self.pack(entry.width, entry.height) {
                 Some(region) => {
@@ -496,7 +496,7 @@ impl ImageAtlas {
                     self.placements.insert(entry.id, region);
                 }
                 None => {
-                    semua_masuk = false;
+                    all_inside = false;
                     break;
                 }
             }
@@ -504,7 +504,7 @@ impl ImageAtlas {
         // The entries are handed back whatever happened: the caller decides what
         // to do about a failure, and it needs the list to do it.
         self.entries = entries;
-        semua_masuk
+        all_inside
     }
 
     /// Shelf packing: fill a row left to right, then start a new row.
@@ -605,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn atlas_kosong_tidak_mengalokasikan_apa_pun() {
+    fn an_empty_atlas_allocates_nothing() {
         let mut atlas = ImageAtlas::new();
         assert_eq!(atlas.atlas_size(), 0);
         assert!(atlas.atlas_pixels().is_empty());
@@ -614,14 +614,14 @@ mod tests {
     }
 
     #[test]
-    fn insert_pertama_mengalokasikan_dan_menandai_seluruh_atlas() {
+    fn first_insert_allocates_and_marks_the_whole_atlas() {
         let mut atlas = ImageAtlas::new();
-        let id = atlas.insert_mask(4, 4, &mask(4, 255)).expect("masuk");
+        let id = atlas.insert_mask(4, 4, &mask(4, 255)).expect("goes in");
         assert_eq!(atlas.len(), 1);
         assert_eq!(atlas.atlas_size(), 256);
-        let kotor = atlas.take_dirty().expect("harus kotor");
-        assert_eq!(kotor, AtlasRegion::new(0, 0, 256, 256));
-        assert!(atlas.take_dirty().is_none(), "frame bersih = nol byte");
+        let dirty = atlas.take_dirty().expect("must be dirty");
+        assert_eq!(dirty, AtlasRegion::new(0, 0, 256, 256));
+        assert!(atlas.take_dirty().is_none(), "clean frame = zero bytes");
         assert_eq!(
             atlas.placement(id).map(|r| (r.width, r.height)),
             Some((4, 4))
@@ -629,7 +629,7 @@ mod tests {
     }
 
     #[test]
-    fn mask_menjadi_putih_dengan_cakupan_di_alpha() {
+    fn mask_becomes_white_with_coverage_in_alpha() {
         // The reason there is no second atlas: an icon is coverage, and the
         // token colours it at draw time.
         let mut atlas = ImageAtlas::new();
@@ -647,18 +647,18 @@ mod tests {
     }
 
     #[test]
-    fn rgba_disalin_apa_adanya() {
+    fn rgba_is_copied_verbatim() {
         let mut atlas = ImageAtlas::new();
-        let piksel = [1, 2, 3, 4, 5, 6, 7, 8];
-        let id = atlas.insert_rgba(2, 1, &piksel).unwrap();
+        let pixels = [1, 2, 3, 4, 5, 6, 7, 8];
+        let id = atlas.insert_rgba(2, 1, &pixels).unwrap();
         let r = atlas.placement(id).unwrap();
         let side = atlas.atlas_size();
         let i = ((r.y * side + r.x) * 4) as usize;
-        assert_eq!(&atlas.atlas_pixels()[i..i + 8], &piksel);
+        assert_eq!(&atlas.atlas_pixels()[i..i + 8], &pixels);
     }
 
     #[test]
-    fn bitmap_cacat_ditolak_bukan_panik() {
+    fn a_malformed_bitmap_is_rejected_not_a_panic() {
         let mut atlas = ImageAtlas::new();
         assert!(atlas.insert_rgba(0, 4, &[]).is_none());
         assert!(atlas.insert_rgba(4, 0, &[]).is_none());
@@ -670,24 +670,24 @@ mod tests {
     }
 
     #[test]
-    fn entri_tidak_pernah_bertumpang_tindih() {
+    fn entries_never_overlap() {
         let mut atlas = ImageAtlas::new();
-        let mut daerah = Vec::new();
+        let mut region = Vec::new();
         for i in 0..40u8 {
             let id = atlas.insert_mask(16, 16, &mask(16, i)).unwrap();
-            daerah.push(atlas.placement(id).unwrap());
+            region.push(atlas.placement(id).unwrap());
         }
-        for (i, a) in daerah.iter().enumerate() {
-            for b in &daerah[i + 1..] {
-                let terpisah =
+        for (i, a) in region.iter().enumerate() {
+            for b in &region[i + 1..] {
+                let separate =
                     a.max_x() <= b.x || b.max_x() <= a.x || a.max_y() <= b.y || b.max_y() <= a.y;
-                assert!(terpisah, "{a:?} menabrak {b:?}");
+                assert!(separate, "{a:?} collides with {b:?}");
             }
         }
     }
 
     #[test]
-    fn atlas_tumbuh_dan_semua_id_lama_tetap_berlaku() {
+    fn the_atlas_grows_and_every_old_id_stays_valid() {
         // The point of keeping the source bitmaps: growing must not invalidate
         // ids, or every widget would have to re-decode its image.
         let mut atlas = ImageAtlas::new();
@@ -697,20 +697,20 @@ mod tests {
         for i in 0..80u8 {
             ids.push(atlas.insert_mask(30, 30, &mask(30, i)).unwrap());
         }
-        assert!(atlas.atlas_size() > 256, "harus tumbuh");
+        assert!(atlas.atlas_size() > 256, "must grow");
         for id in &ids {
             assert!(
                 atlas.placement(*id).is_some(),
-                "{id:?} hilang setelah tumbuh"
+                "{id:?} is missing after growing"
             );
         }
         // And after growing, the whole atlas is dirty — the old contents moved.
-        let kotor = atlas.take_dirty().unwrap();
-        assert_eq!(kotor.width, atlas.atlas_size());
+        let dirty = atlas.take_dirty().unwrap();
+        assert_eq!(dirty.width, atlas.atlas_size());
     }
 
     #[test]
-    fn bitmap_lebih_besar_dari_atlas_maksimum_ditolak() {
+    fn a_bitmap_larger_than_the_maximum_atlas_is_rejected() {
         let mut atlas = ImageAtlas::new();
         assert!(atlas
             .insert_rgba(MAX_SIDE, 1, &vec![0; (MAX_SIDE as usize) * 4])
@@ -718,30 +718,30 @@ mod tests {
     }
 
     #[test]
-    fn clear_membuat_id_lama_hangus() {
+    fn clear_invalidates_old_ids() {
         let mut atlas = ImageAtlas::new();
         let id = atlas.insert_mask(8, 8, &mask(8, 255)).unwrap();
         atlas.clear();
         assert!(atlas.is_empty());
         assert!(
             atlas.placement(id).is_none(),
-            "id hangus harus None, bukan piksel orang lain"
+            "an expired id must be None, not someone else's pixels"
         );
     }
 
     #[test]
-    fn dirty_beberapa_insert_menjadi_satu_unggahan() {
+    fn dirty_from_several_inserts_becomes_one_upload() {
         let mut atlas = ImageAtlas::new();
         atlas.insert_mask(4, 4, &mask(4, 1)).unwrap();
         atlas.take_dirty();
         atlas.insert_mask(4, 4, &mask(4, 2)).unwrap();
         atlas.insert_mask(4, 4, &mask(4, 3)).unwrap();
-        let kotor = atlas.take_dirty().expect("dua insert = satu kotak");
-        assert!(kotor.width >= 8, "{kotor:?}");
+        let dirty = atlas.take_dirty().expect("two inserts = one box");
+        assert!(dirty.width >= 8, "{dirty:?}");
     }
 
     #[test]
-    fn union_menggabungkan_dua_kotak() {
+    fn union_merges_two_boxes() {
         assert_eq!(
             union(AtlasRegion::new(0, 0, 4, 4), AtlasRegion::new(8, 8, 2, 2)),
             AtlasRegion::new(0, 0, 10, 10)
@@ -755,7 +755,7 @@ mod tests {
     // ---- ImageQuad -------------------------------------------------------
 
     #[test]
-    fn image_quad_default_menggambar_bitmap_apa_adanya() {
+    fn default_image_quad_draws_the_bitmap_as_is() {
         let q = ImageQuad::new(Rect::new(0.0, 0.0, 10.0, 10.0), ImageId::from_raw(3));
         assert_eq!(q.tint, Color::WHITE);
         assert_eq!(q.source_uv, FULL_UV);
@@ -763,7 +763,7 @@ mod tests {
     }
 
     #[test]
-    fn opacity_mengalikan_alpha_tint() {
+    fn opacity_multiplies_the_tint_alpha() {
         let q = ImageQuad::new(Rect::new(0.0, 0.0, 4.0, 4.0), ImageId::from_raw(1))
             .tint(Color::WHITE.with_alpha(0.5))
             .opacity(0.5);
@@ -772,19 +772,19 @@ mod tests {
     }
 
     #[test]
-    fn source_uv_dijepit_dan_diurutkan() {
+    fn source_uv_is_clamped_and_ordered() {
         let q = ImageQuad::new(Rect::new(0.0, 0.0, 4.0, 4.0), ImageId::from_raw(1))
             .source_uv(1.5, 0.8, -1.0, 0.2);
         assert_eq!(q.source_uv, [0.0, 0.2, 1.0, 0.8]);
         // A collapsed source rect draws nothing rather than dividing by zero in
         // the shader.
-        let kosong = ImageQuad::new(Rect::new(0.0, 0.0, 4.0, 4.0), ImageId::from_raw(1))
+        let empty = ImageQuad::new(Rect::new(0.0, 0.0, 4.0, 4.0), ImageId::from_raw(1))
             .source_uv(0.5, 0.5, 0.5, 0.5);
-        assert!(!kosong.is_visible());
+        assert!(!empty.is_visible());
     }
 
     #[test]
-    fn normalized_menjepit_radius_ke_kotak() {
+    fn normalized_clamps_the_radius_to_the_box() {
         let q = ImageQuad::new(Rect::new(0.0, 0.0, 32.0, 32.0), ImageId::from_raw(1))
             .corners(Corners::uniform(9999.0, CornerStyle::squircle()))
             .normalized();
@@ -793,7 +793,7 @@ mod tests {
     }
 
     #[test]
-    fn kotak_kosong_tidak_terlihat() {
+    fn an_empty_box_is_invisible() {
         assert!(!ImageQuad::new(Rect::new(0.0, 0.0, 0.0, 10.0), ImageId::from_raw(1)).is_visible());
     }
 }

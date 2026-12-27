@@ -22,10 +22,10 @@
 //! ## Kept on purpose: this is the "before" picture
 //!
 //! Everything here is assembled by hand — the `Scene`, and the grid arithmetic
-//! in [`kartu_kartu`] (`(width - padding * 2 - gap) * 0.5`, one multiplication
+//! in [`cards`] (`(width - padding * 2 - gap) * 0.5`, one multiplication
 //! per cell). It predates both the widget layer and the utility vocabulary, and
 //! it is deliberately **not** being rewritten: it is the reference the newer
-//! path is measured against, and it stays reachable through `--page kartu`.
+//! path is measured against, and it stays reachable through `--page card`.
 //!
 //! The same picture through the framework is [`crate::reactive`]: no scene, no
 //! arithmetic, no theme lookups in the styling, and hover/press/focus on top —
@@ -36,11 +36,11 @@ use silka_paint::{CornerStyle, Corners, Quad, Rect, Scene, ShadowPair, Size};
 use silka_theme::Theme;
 
 /// How many cards per column (one row = one radius + one elevation).
-const BARIS: usize = 4;
+const ROW: usize = 4;
 
 /// A single demo card, reduced to pure geometry.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Kartu {
+pub struct Card {
     /// The card's rectangle in logical points.
     pub rect: Rect,
     /// The corner geometry being shown off.
@@ -55,13 +55,13 @@ pub fn scene(theme: &Theme, size: Size) -> Scene {
     // The hairline follows the spacing scale (0.25 steps = 1pt), not a loose
     // magic number.
     let border = theme.space(0.25);
-    for kartu in kartu_kartu(theme, size) {
+    for card in cards(theme, size) {
         scene.push_shadowed(
-            Quad::new(kartu.rect)
+            Quad::new(card.rect)
                 .background(theme.color.surface)
-                .corners(kartu.corners)
+                .corners(card.corners)
                 .border(border, theme.color.separator),
-            kartu.shadow,
+            card.shadow,
         );
     }
     scene
@@ -69,34 +69,34 @@ pub fn scene(theme: &Theme, size: Size) -> Scene {
 
 /// Grid layout — pure logic, tested without a GPU.
 ///
-/// Two columns (squircle on the left, arc on the right) × `BARIS` rows. If
+/// Two columns (squircle on the left, arc on the right) × `ROW` rows. If
 /// the window is too narrow to fit the padding and gaps, the grid shrinks to
 /// zero and never produces a card with a negative size.
-pub fn kartu_kartu(theme: &Theme, size: Size) -> Vec<Kartu> {
+pub fn cards(theme: &Theme, size: Size) -> Vec<Card> {
     let padding = theme.space(6.0);
     let gap = theme.space(4.0);
 
-    let lebar_kolom = ((size.width - padding * 2.0 - gap) * 0.5).max(0.0);
-    let tinggi_baris =
-        ((size.height - padding * 2.0 - gap * (BARIS as f32 - 1.0)) / BARIS as f32).max(0.0);
+    let column_width = ((size.width - padding * 2.0 - gap) * 0.5).max(0.0);
+    let row_height =
+        ((size.height - padding * 2.0 - gap * (ROW as f32 - 1.0)) / ROW as f32).max(0.0);
 
     // The radius grows per row; the elevation grows with it so the layered
     // shadows are seen developing alongside the shape.
-    let baris = [
+    let row = [
         (theme.radius.sm, theme.shadow.sm),
         (theme.radius.md, theme.shadow.sm),
         (theme.radius.lg, theme.shadow.md),
         (theme.radius.xl, theme.shadow.lg),
     ];
-    let kolom = [CornerStyle::squircle(), CornerStyle::Arc];
+    let column = [CornerStyle::squircle(), CornerStyle::Arc];
 
-    let mut out = Vec::with_capacity(BARIS * kolom.len());
-    for (i, (radius, shadow)) in baris.into_iter().enumerate() {
-        let y = padding + (tinggi_baris + gap) * i as f32;
-        for (j, style) in kolom.into_iter().enumerate() {
-            let x = padding + (lebar_kolom + gap) * j as f32;
-            let rect = Rect::new(x, y, lebar_kolom, tinggi_baris);
-            out.push(Kartu {
+    let mut out = Vec::with_capacity(ROW * column.len());
+    for (i, (radius, shadow)) in row.into_iter().enumerate() {
+        let y = padding + (row_height + gap) * i as f32;
+        for (j, style) in column.into_iter().enumerate() {
+            let x = padding + (column_width + gap) * j as f32;
+            let rect = Rect::new(x, y, column_width, row_height);
+            out.push(Card {
                 rect,
                 // The nominal radius is identical in both columns: what is
                 // being compared is the shape, not the size.
@@ -116,33 +116,33 @@ mod tests {
 
     const VIEWPORT: Size = Size::new(1024.0, 720.0);
 
-    fn tema() -> Theme {
+    fn theme() -> Theme {
         Theme::cupertino(Appearance::Dark)
     }
 
     #[test]
-    fn grid_dua_kolom_empat_baris() {
-        assert_eq!(kartu_kartu(&tema(), VIEWPORT).len(), BARIS * 2);
+    fn a_grid_of_two_columns_and_four_rows() {
+        assert_eq!(cards(&theme(), VIEWPORT).len(), ROW * 2);
     }
 
     #[test]
-    fn kolom_kiri_squircle_kolom_kanan_arc() {
-        for pasangan in kartu_kartu(&tema(), VIEWPORT).chunks(2) {
-            assert_eq!(pasangan[0].corners.style, CornerStyle::squircle());
-            assert_eq!(pasangan[1].corners.style, CornerStyle::Arc);
+    fn the_left_column_is_squircle_and_the_right_column_is_arc() {
+        for pair in cards(&theme(), VIEWPORT).chunks(2) {
+            assert_eq!(pair[0].corners.style, CornerStyle::squircle());
+            assert_eq!(pair[1].corners.style, CornerStyle::Arc);
             // The nominal radii must match exactly — otherwise the visual
             // comparison means nothing.
-            assert_eq!(pasangan[0].corners.radii, pasangan[1].corners.radii);
-            assert!(pasangan[0].rect.min_x() < pasangan[1].rect.min_x());
+            assert_eq!(pair[0].corners.radii, pair[1].corners.radii);
+            assert!(pair[0].rect.min_x() < pair[1].rect.min_x());
         }
     }
 
     #[test]
-    fn perbandingan_tetap_berlaku_di_preset_tailwind() {
+    fn the_comparison_still_holds_in_the_tailwind_preset() {
         // This page deliberately ignores `theme.radius.style` — in any preset
         // it must still show off both shapes.
         let t = Theme::tailwind(Appearance::Light);
-        let k = kartu_kartu(&t, VIEWPORT);
+        let k = cards(&t, VIEWPORT);
         assert_eq!(k[0].corners.style, CornerStyle::squircle());
         assert_eq!(k[1].corners.style, CornerStyle::Arc);
         // …but the numbers still come from that preset's tokens
@@ -151,9 +151,9 @@ mod tests {
     }
 
     #[test]
-    fn radius_naik_setiap_baris() {
-        let t = tema();
-        let k = kartu_kartu(&t, VIEWPORT);
+    fn the_radius_rises_with_every_row() {
+        let t = theme();
+        let k = cards(&t, VIEWPORT);
         let radius: Vec<f32> = k.chunks(2).map(|b| b[0].corners.radii.max()).collect();
         assert_eq!(
             radius,
@@ -163,76 +163,76 @@ mod tests {
     }
 
     #[test]
-    fn elevasi_naik_sampai_baris_terakhir() {
-        let t = tema();
-        let k = kartu_kartu(&t, VIEWPORT);
-        let pertama = k[0].shadow.ambient.blur;
-        let terakhir = k[k.len() - 1].shadow.ambient.blur;
-        assert!(terakhir > pertama, "{pertama} → {terakhir}");
+    fn the_elevation_rises_up_to_the_last_row() {
+        let t = theme();
+        let k = cards(&t, VIEWPORT);
+        let first = k[0].shadow.ambient.blur;
+        let last = k[k.len() - 1].shadow.ambient.blur;
+        assert!(last > first, "{first} → {last}");
     }
 
     #[test]
-    fn semua_kartu_berada_di_dalam_viewport() {
-        for kartu in kartu_kartu(&tema(), VIEWPORT) {
+    fn every_card_is_inside_the_viewport() {
+        for card in cards(&theme(), VIEWPORT) {
             assert!(
-                kartu.rect.min_x() >= 0.0 && kartu.rect.min_y() >= 0.0,
-                "{kartu:?}"
+                card.rect.min_x() >= 0.0 && card.rect.min_y() >= 0.0,
+                "{card:?}"
             );
-            assert!(kartu.rect.max_x() <= VIEWPORT.width + 1e-3, "{kartu:?}");
-            assert!(kartu.rect.max_y() <= VIEWPORT.height + 1e-3, "{kartu:?}");
-            assert!(!kartu.rect.size.is_empty(), "{kartu:?}");
+            assert!(card.rect.max_x() <= VIEWPORT.width + 1e-3, "{card:?}");
+            assert!(card.rect.max_y() <= VIEWPORT.height + 1e-3, "{card:?}");
+            assert!(!card.rect.size.is_empty(), "{card:?}");
         }
     }
 
     #[test]
-    fn kartu_tidak_saling_menimpa() {
-        let k = kartu_kartu(&tema(), VIEWPORT);
-        for pasangan in k.chunks(2) {
-            assert!(pasangan[0].rect.max_x() <= pasangan[1].rect.min_x());
+    fn cards_do_not_overlap_each_other() {
+        let k = cards(&theme(), VIEWPORT);
+        for pair in k.chunks(2) {
+            assert!(pair[0].rect.max_x() <= pair[1].rect.min_x());
         }
-        for baris in k.chunks(2).collect::<Vec<_>>().windows(2) {
-            assert!(baris[0][0].rect.max_y() <= baris[1][0].rect.min_y());
+        for row in k.chunks(2).collect::<Vec<_>>().windows(2) {
+            assert!(row[0][0].rect.max_y() <= row[1][0].rect.min_y());
         }
     }
 
     #[test]
-    fn window_terlalu_kecil_tidak_membuat_ukuran_negatif() {
+    fn a_window_that_is_too_small_produces_no_negative_sizes() {
         for size in [Size::ZERO, Size::new(10.0, 10.0), Size::new(0.0, 720.0)] {
-            for kartu in kartu_kartu(&tema(), size) {
-                assert!(kartu.rect.size.width >= 0.0, "{size:?}");
-                assert!(kartu.rect.size.height >= 0.0, "{size:?}");
+            for card in cards(&theme(), size) {
+                assert!(card.rect.size.width >= 0.0, "{size:?}");
+                assert!(card.rect.size.height >= 0.0, "{size:?}");
             }
         }
     }
 
     #[test]
-    fn radius_dibatasi_terhadap_kartu_yang_gepeng() {
+    fn the_radius_is_clamped_for_a_flat_card() {
         // Short window: the `xl` token must not exceed half the card height.
-        let sempit = Size::new(400.0, 200.0);
-        for kartu in kartu_kartu(&tema(), sempit) {
-            let batas = kartu.rect.size.min_side() * 0.5;
-            assert!(kartu.corners.radii.max() <= batas + 1e-3, "{kartu:?}");
+        let narrow = Size::new(400.0, 200.0);
+        for card in cards(&theme(), narrow) {
+            let limit = card.rect.size.min_side() * 0.5;
+            assert!(card.corners.radii.max() <= limit + 1e-3, "{card:?}");
         }
     }
 
     #[test]
-    fn setiap_kartu_menjadi_dua_bayangan_plus_satu_kotak() {
-        let s = scene(&tema(), VIEWPORT);
-        assert_eq!(s.len(), BARIS * 2 * 3);
+    fn every_card_becomes_two_shadows_plus_one_box() {
+        let s = scene(&theme(), VIEWPORT);
+        assert_eq!(s.len(), ROW * 2 * 3);
         match s.commands() {
             [Command::Shadow(_), Command::Shadow(_), Command::Quad(_), ..] => {}
-            lain => panic!("urutan perintah salah: {:?}", &lain[..3.min(lain.len())]),
+            other => panic!("wrong command order: {:?}", &other[..3.min(other.len())]),
         }
     }
 
     #[test]
-    fn warna_selalu_datang_dari_token() {
+    fn colors_always_come_from_tokens() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let s = scene(&t, VIEWPORT);
                 assert_eq!(s.clear_color(), t.color.background);
-                let kotak: Vec<_> = s
+                let bounds: Vec<_> = s
                     .commands()
                     .iter()
                     .filter_map(|c| match c {
@@ -240,11 +240,11 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                assert!(!kotak.is_empty());
-                for q in kotak {
+                assert!(!bounds.is_empty());
+                for q in bounds {
                     assert_eq!(q.background, t.color.surface, "{preset:?} {appearance:?}");
                     assert_eq!(q.border_color, t.color.separator);
-                    assert_eq!(q.border_width, 1.0, "hairline = 0.25 langkah spacing");
+                    assert_eq!(q.border_width, 1.0, "hairline = 0.25 spacing step");
                 }
             }
         }

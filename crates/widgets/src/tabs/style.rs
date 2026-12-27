@@ -134,12 +134,12 @@ impl TabsStyle {
     /// [`Theme`], so both presets are automatically correct and dark mode
     /// follows without an `if` branch.
     pub fn from_theme(theme: &Theme, variant: TabsVariant) -> Self {
-        let rambut = theme.space_of(SpaceToken::Px);
-        let dasar = Self {
+        let hairline = theme.space_of(SpaceToken::Px);
+        let base = Self {
             variant,
             track: Decoration::NONE,
             rail: None,
-            rail_thickness: rambut,
+            rail_thickness: hairline,
             indicator: Decoration::NONE,
             indicator_inset: Insets::ZERO,
             indicator_thickness: theme.space(0.5),
@@ -163,22 +163,22 @@ impl TabsStyle {
 
         match variant {
             TabsVariant::Segmented => {
-                let sumur = theme.space(0.5);
-                let dalam = (theme.radius.md - sumur).max(0.0);
+                let well = theme.space(0.5);
+                let inner = (theme.radius.md - well).max(0.0);
                 Self {
                     track: Decoration::fill(theme.color.surface_sunken)
                         .corners(theme.corners(theme.radius.md))
-                        .border(rambut, theme.color.separator),
+                        .border(hairline, theme.color.separator),
                     indicator: Decoration::fill(theme.color.surface_elevated)
-                        .corners(theme.corners(dalam))
-                        .border(rambut, theme.color.separator)
+                        .corners(theme.corners(inner))
+                        .border(hairline, theme.color.separator)
                         .shadows(theme.shadow.sm),
-                    tab_corners: theme.corners(dalam),
-                    padding: Insets::all(sumur),
+                    tab_corners: theme.corners(inner),
+                    padding: Insets::all(well),
                     spacing: 0.0,
                     equal_widths: true,
                     drawn_height: theme.drawn_height_of(ControlToken::Md),
-                    ..dasar
+                    ..base
                 }
             }
             TabsVariant::Underline => Self {
@@ -186,7 +186,7 @@ impl TabsStyle {
                 indicator: Decoration::fill(theme.color.accent)
                     .corners(theme.corners(theme.space(0.25))),
                 spacing: theme.space(1.0),
-                ..dasar
+                ..base
             },
             TabsVariant::Enclosed => Self {
                 rail: Some(theme.color.separator),
@@ -200,9 +200,9 @@ impl TabsStyle {
                         },
                         theme.radius.style,
                     ))
-                    .border(rambut, theme.color.separator),
+                    .border(hairline, theme.color.separator),
                 spacing: theme.space(0.5),
-                ..dasar
+                ..base
             },
         }
     }
@@ -245,16 +245,16 @@ impl TabsStyle {
     /// and because it is a pure function, all of that difference can be tested
     /// without touching a render tree.
     pub fn indicator_rect(&self, tab: Rect) -> Rect {
-        let kotak = tab.deflate(self.indicator_inset);
+        let bounds = tab.deflate(self.indicator_inset);
         match self.variant {
-            TabsVariant::Segmented | TabsVariant::Enclosed => kotak,
+            TabsVariant::Segmented | TabsVariant::Enclosed => bounds,
             TabsVariant::Underline => {
-                let tebal = self.indicator_thickness.min(kotak.size.height);
+                let thickness = self.indicator_thickness.min(bounds.size.height);
                 Rect::new(
-                    kotak.min_x(),
-                    kotak.max_y() - tebal,
-                    kotak.size.width,
-                    tebal,
+                    bounds.min_x(),
+                    bounds.max_y() - thickness,
+                    bounds.size.width,
+                    thickness,
                 )
             }
         }

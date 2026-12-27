@@ -95,7 +95,7 @@ impl EditorStyle {
     /// Resolve the editor's whole visual vocabulary from the theme.
     pub fn from_theme(theme: &Theme) -> Self {
         let t = theme;
-        let gaya = |s: silka_theme::TypeStyle| {
+        let style_of = |s: silka_theme::TypeStyle| {
             TextStyle::new()
                 .size(s.size)
                 .line_height(s.line_height)
@@ -107,9 +107,9 @@ impl EditorStyle {
                 .size(t.typography.body_size)
                 .line_height(t.typography.body_line_height),
             headings: [
-                gaya(t.typography.title1),
-                gaya(t.typography.title2),
-                gaya(t.typography.title3),
+                style_of(t.typography.title1),
+                style_of(t.typography.title2),
+                style_of(t.typography.title3),
             ],
             mono: TextStyle::new()
                 .family(FontFamily::Monospace)
@@ -295,8 +295,8 @@ impl BlockLayout {
         }
         for seg in &l.segments {
             if x < seg.x + seg.width {
-                let lokal = Point::new((x - seg.x).max(0.0), l.height * 0.5);
-                return seg.range.start + seg.layout.hit(lokal).min(seg.range.len());
+                let local = Point::new((x - seg.x).max(0.0), l.height * 0.5);
+                return seg.range.start + seg.layout.hit(local).min(seg.range.len());
             }
         }
         l.end
@@ -388,14 +388,14 @@ impl DocLayout {
         if self.blocks.is_empty() {
             return DocPos::START;
         }
-        let mut pilih = 0;
+        let mut select = 0;
         for (i, b) in self.blocks.iter().enumerate() {
-            pilih = i;
+            select = i;
             if point.y < b.top + b.height {
                 break;
             }
         }
-        let b = &self.blocks[pilih];
+        let b = &self.blocks[select];
         let y = point.y - b.top - b.content_y;
         let mut line = 0;
         for (i, l) in b.lines.iter().enumerate() {
@@ -404,14 +404,14 @@ impl DocLayout {
                 break;
             }
         }
-        DocPos::new(pilih, b.offset_at(line, point.x - b.content_x))
+        DocPos::new(select, b.offset_at(line, point.x - b.content_x))
     }
 
     /// The position on flat line `index` nearest the x coordinate `x`
     /// (document coordinates) — what ↑/↓ use with the goal column.
     pub fn position_on_line(&self, index: usize, x: f32) -> DocPos {
-        let baris = self.flat_lines();
-        let Some(f) = baris.get(index) else {
+        let row = self.flat_lines();
+        let Some(f) = row.get(index) else {
             return DocPos::START;
         };
         let b = &self.blocks[f.block];
@@ -443,19 +443,19 @@ impl DocLayout {
             if bi < range.start.block || bi > range.end.block {
                 continue;
             }
-            let mulai = if bi == range.start.block {
+            let start = if bi == range.start.block {
                 range.start.offset
             } else {
                 0
             };
-            let akhir = if bi == range.end.block {
+            let end = if bi == range.end.block {
                 range.end.offset
             } else {
                 usize::MAX
             };
             for l in &b.lines {
-                let a = mulai.max(l.start);
-                let z = akhir.min(l.end);
+                let a = start.max(l.start);
+                let z = end.min(l.end);
                 if z <= a && !(a == z && bi < range.end.block && l.end == a) {
                     // Nothing of this line is selected — except for the line
                     // break itself, handled just below.
@@ -484,12 +484,12 @@ impl DocLayout {
                 // A selection that continues into the next block covers the
                 // break: without this the reader sees a gap where the paragraph
                 // ended, and every editor draws it.
-                if bi < range.end.block && l.end >= z && akhir == usize::MAX {
-                    let kiri = b.content_x + b.caret_x(l.end);
+                if bi < range.end.block && l.end >= z && end == usize::MAX {
+                    let left = b.content_x + b.caret_x(l.end);
                     out.push(Rect::new(
-                        kiri,
+                        left,
                         b.top + b.content_y + l.top,
-                        (b.content_width - (kiri - b.content_x)).clamp(0.0, 8.0),
+                        (b.content_width - (left - b.content_x)).clamp(0.0, 8.0),
                         l.height,
                     ));
                 }
@@ -526,7 +526,7 @@ pub fn build(
     width: f32,
     disabled: bool,
 ) -> DocLayout {
-    let mut hasil = DocLayout {
+    let mut result = DocLayout {
         blocks: Vec::with_capacity(blocks.len()),
         keys: blocks.iter().map(|b| block_key(b, disabled)).collect(),
         width,
@@ -539,10 +539,10 @@ pub fn build(
         }
         let b = layout_one(engine, input, style, width, disabled, y);
         y += b.height;
-        hasil.blocks.push(b);
+        result.blocks.push(b);
     }
-    hasil.size = Size::new(width, y);
-    hasil
+    result.size = Size::new(width, y);
+    result
 }
 
 /// Lay out a whole document, **reusing every block that did not change**.
@@ -596,7 +596,7 @@ pub fn rebuild(
         }
     }
 
-    let mut hasil = DocLayout {
+    let mut result = DocLayout {
         blocks: Vec::with_capacity(blocks.len()),
         keys,
         width,
@@ -608,7 +608,7 @@ pub fn rebuild(
             y += style.block_gap;
         }
         let reused = spare
-            .get_mut(&hasil.keys[i])
+            .get_mut(&result.keys[i])
             .and_then(VecDeque::pop_front)
             .and_then(|index| old.get_mut(index).and_then(Option::take));
         let b = match reused {
@@ -630,10 +630,10 @@ pub fn rebuild(
             }
         };
         y += b.height;
-        hasil.blocks.push(b);
+        result.blocks.push(b);
     }
-    hasil.size = Size::new(width, y);
-    hasil
+    result.size = Size::new(width, y);
+    result
 }
 
 /// Everything about one block that decides the glyphs it produces.
@@ -682,12 +682,12 @@ fn layout_one(
     };
     let content_width = (width - indent - padding.right).max(1.0);
     let lines = layout_block(engine, input, style, content_width, disabled);
-    let tinggi_isi: f32 = lines.iter().map(|l| l.height).sum();
+    let content_height: f32 = lines.iter().map(|l| l.height).sum();
     let marker = build_marker(engine, input, style, indent, disabled);
     BlockLayout {
         kind: input.kind,
         top: y,
-        height: tinggi_isi + padding.vertical(),
+        height: content_height + padding.vertical(),
         content_x: indent,
         content_y: padding.top,
         content_width,
@@ -711,9 +711,9 @@ fn shift_block(block: &mut BlockLayout, dy: f32) {
 
 /// Move one freshly shaped block's glyphs into node coordinates.
 fn place_block(block: &mut BlockLayout, origin: Point) {
-    let atas = origin.y + block.top;
+    let top = origin.y + block.top;
     if let Some(m) = &mut block.marker {
-        translate_run(&mut m.run, Point::new(origin.x, atas + block.content_y));
+        translate_run(&mut m.run, Point::new(origin.x, top + block.content_y));
     }
     for line in &mut block.lines {
         for seg in &mut line.segments {
@@ -721,7 +721,7 @@ fn place_block(block: &mut BlockLayout, origin: Point) {
                 &mut seg.run,
                 Point::new(
                     origin.x + block.content_x + seg.x,
-                    atas + block.content_y + line.top,
+                    top + block.content_y + line.top,
                 ),
             );
         }
@@ -746,12 +746,12 @@ fn layout_block(
     width: f32,
     disabled: bool,
 ) -> Vec<VisualLine> {
-    let gaya: Vec<TextStyle> = input
+    let style_of: Vec<TextStyle> = input
         .spans
         .iter()
         .map(|s| style.text_style(input.kind, &s.style))
         .collect();
-    let tinggi_kosong = gaya
+    let empty_height = style_of
         .first()
         .cloned()
         .unwrap_or_else(|| style.text_style(input.kind, &InlineStyle::plain()))
@@ -759,55 +759,53 @@ fn layout_block(
 
     // 1. Cut the block into chunks, keeping each chunk inside one span.
     let mut chunks: Vec<Chunk> = Vec::new();
-    let mut dasar = 0usize;
+    let mut base = 0usize;
     for (i, span) in input.spans.iter().enumerate() {
         for r in word_chunks(&span.text) {
-            let teks = &span.text[r.clone()];
-            let potong = teks.trim_end();
-            let lebar = engine.measure_line(teks, &gaya[i]).width;
-            let fit = if potong.len() == teks.len() {
-                lebar
+            let text = &span.text[r.clone()];
+            let cut = text.trim_end();
+            let span_width = engine.measure_line(text, &style_of[i]).width;
+            let fit = if cut.len() == text.len() {
+                span_width
             } else {
-                engine.measure_line(potong, &gaya[i]).width
+                engine.measure_line(cut, &style_of[i]).width
             };
             chunks.push(Chunk {
                 span: i,
-                range: dasar + r.start..dasar + r.end,
-                text: teks.to_string(),
-                width: lebar,
+                range: base + r.start..base + r.end,
+                text: text.to_string(),
+                width: span_width,
                 fit_width: fit,
             });
         }
-        dasar += span.text.len();
+        base += span.text.len();
     }
 
     // 2. Greedy fill. A chunk that cannot fit a line of its own is handed to
     //    the engine, which knows where a long word may be broken.
-    let mut baris: Vec<Vec<Chunk>> = vec![Vec::new()];
+    let mut row: Vec<Vec<Chunk>> = vec![Vec::new()];
     let mut x = 0.0f32;
     for chunk in chunks {
-        let muat_sendiri = chunk.fit_width <= width;
-        if !muat_sendiri {
-            for pecahan in break_chunk(engine, &chunk, &gaya[chunk.span], width, x) {
-                if x > 0.0 && x + pecahan.fit_width > width {
-                    baris.push(Vec::new());
+        let load_itself = chunk.fit_width <= width;
+        if !load_itself {
+            for fraction in break_chunk(engine, &chunk, &style_of[chunk.span], width, x) {
+                if x > 0.0 && x + fraction.fit_width > width {
+                    row.push(Vec::new());
                     x = 0.0;
                 }
-                x += pecahan.width;
-                baris
-                    .last_mut()
+                x += fraction.width;
+                row.last_mut()
                     .expect("there is always at least one line")
-                    .push(pecahan);
+                    .push(fraction);
             }
             continue;
         }
         if x > 0.0 && x + chunk.fit_width > width {
-            baris.push(Vec::new());
+            row.push(Vec::new());
             x = 0.0;
         }
         x += chunk.width;
-        baris
-            .last_mut()
+        row.last_mut()
             .expect("there is always at least one line")
             .push(chunk);
     }
@@ -816,53 +814,53 @@ fn layout_block(
     //    segment, so shaping happens per style run and not per word.
     let mut out: Vec<VisualLine> = Vec::new();
     let mut top = 0.0f32;
-    for isi in baris {
+    for content in row {
         let mut line = VisualLine {
             top,
-            height: tinggi_kosong,
-            baseline: tinggi_kosong * 0.8,
-            start: isi.first().map_or(0, |c| c.range.start),
-            end: isi.last().map_or(0, |c| c.range.end),
+            height: empty_height,
+            baseline: empty_height * 0.8,
+            start: content.first().map_or(0, |c| c.range.start),
+            end: content.last().map_or(0, |c| c.range.end),
             segments: Vec::new(),
         };
-        if isi.is_empty() && !out.is_empty() {
+        if content.is_empty() && !out.is_empty() {
             // Only the first line of an empty block exists.
             break;
         }
         let mut x = 0.0f32;
         let mut i = 0;
-        while i < isi.len() {
-            let span = isi[i].span;
+        while i < content.len() {
+            let span = content[i].span;
             let mut j = i;
-            let mut teks = String::new();
-            let mut mulai = isi[i].range.start;
-            let mut akhir = isi[i].range.end;
-            while j < isi.len() && isi[j].span == span {
-                teks.push_str(&isi[j].text);
-                akhir = isi[j].range.end;
+            let mut text = String::new();
+            let mut start = content[i].range.start;
+            let mut end = content[i].range.end;
+            while j < content.len() && content[j].span == span {
+                text.push_str(&content[j].text);
+                end = content[j].range.end;
                 j += 1;
             }
-            let gaya_seg = &gaya[span];
-            let tata = engine.layout(&teks, gaya_seg, TextConstraints::UNBOUNDED);
-            let ukur = tata.measure();
-            let warna = style.color(&input.spans[span].style, disabled);
-            let run = engine.rasterize(&tata, Point::ZERO, warna);
-            line.height = line.height.max(ukur.line_height);
-            if let Some(m) = tata.lines().first() {
+            let seg_style = &style_of[span];
+            let lay_out = engine.layout(&text, seg_style, TextConstraints::UNBOUNDED);
+            let measure = lay_out.measure();
+            let color = style.color(&input.spans[span].style, disabled);
+            let run = engine.rasterize(&lay_out, Point::ZERO, color);
+            line.height = line.height.max(measure.line_height);
+            if let Some(m) = lay_out.lines().first() {
                 line.baseline = line.baseline.max(m.baseline);
             }
             line.segments.push(Segment {
-                range: mulai..akhir,
+                range: start..end,
                 x,
-                width: ukur.content_size.width,
+                width: measure.content_size.width,
                 style: input.spans[span].style.clone(),
-                color: warna,
-                layout: tata,
+                color,
+                layout: lay_out,
                 run,
             });
-            x += ukur.content_size.width;
-            mulai = akhir;
-            let _ = mulai;
+            x += measure.content_size.width;
+            start = end;
+            let _ = start;
             i = j;
         }
         if let (Some(first), Some(last)) = (line.segments.first(), line.segments.last()) {
@@ -875,8 +873,8 @@ fn layout_block(
     if out.is_empty() {
         out.push(VisualLine {
             top: 0.0,
-            height: tinggi_kosong,
-            baseline: tinggi_kosong * 0.8,
+            height: empty_height,
+            baseline: empty_height * 0.8,
             start: 0,
             end: 0,
             segments: Vec::new(),
@@ -907,19 +905,19 @@ pub fn place_runs(layout: &mut DocLayout, origin: Point) {
 /// Split a string into chunks of "word + trailing spaces".
 fn word_chunks(text: &str) -> Vec<Range<usize>> {
     let mut out = Vec::new();
-    let mut mulai = 0usize;
-    let mut melihat_spasi = false;
+    let mut start = 0usize;
+    let mut sees_space = false;
     for (i, c) in text.char_indices() {
         if c.is_whitespace() {
-            melihat_spasi = true;
-        } else if melihat_spasi {
-            out.push(mulai..i);
-            mulai = i;
-            melihat_spasi = false;
+            sees_space = true;
+        } else if sees_space {
+            out.push(start..i);
+            start = i;
+            sees_space = false;
         }
     }
-    if mulai < text.len() {
-        out.push(mulai..text.len());
+    if start < text.len() {
+        out.push(start..text.len());
     }
     out
 }
@@ -933,12 +931,12 @@ fn break_chunk(
     width: f32,
     used: f32,
 ) -> Vec<Chunk> {
-    let mut gaya = style.clone();
-    gaya.wrap = silka_text::TextWrap::WordOrGlyph;
-    let sisa = (width - used).max(width * 0.25);
-    let tata = engine.layout(&chunk.text, &gaya, TextConstraints::width(sisa));
-    let baris = tata.lines();
-    if baris.len() <= 1 {
+    let mut style_of = style.clone();
+    style_of.wrap = silka_text::TextWrap::WordOrGlyph;
+    let remaining = (width - used).max(width * 0.25);
+    let lay_out = engine.layout(&chunk.text, &style_of, TextConstraints::width(remaining));
+    let row = lay_out.lines();
+    if row.len() <= 1 {
         return vec![Chunk {
             span: chunk.span,
             range: chunk.range.clone(),
@@ -947,19 +945,18 @@ fn break_chunk(
             fit_width: chunk.fit_width,
         }];
     }
-    baris
-        .iter()
+    row.iter()
         .filter(|m| m.end > m.start)
         .map(|m| {
-            let teks =
+            let text =
                 chunk.text[m.start.min(chunk.text.len())..m.end.min(chunk.text.len())].to_string();
-            let lebar = engine.measure_line(&teks, style).width;
+            let span_width = engine.measure_line(&text, style).width;
             Chunk {
                 span: chunk.span,
                 range: chunk.range.start + m.start..chunk.range.start + m.end,
-                text: teks,
-                width: lebar,
-                fit_width: lebar,
+                text,
+                width: span_width,
+                fit_width: span_width,
             }
         })
         .collect()
@@ -973,22 +970,22 @@ fn build_marker(
     indent: f32,
     disabled: bool,
 ) -> Option<Marker> {
-    let teks = match input.kind {
+    let text = match input.kind {
         BlockKind::Bullet => "•".to_string(),
         BlockKind::Numbered => format!("{}.", input.number.max(1)),
         _ => return None,
     };
-    let gaya = style.text_style(input.kind, &InlineStyle::plain());
-    let tata = engine.layout(&teks, &gaya, TextConstraints::UNBOUNDED);
-    let lebar = tata.measure().content_size.width;
-    let warna = if disabled {
+    let style_of = style.text_style(input.kind, &InlineStyle::plain());
+    let lay_out = engine.layout(&text, &style_of, TextConstraints::UNBOUNDED);
+    let span_width = lay_out.measure().content_size.width;
+    let color = if disabled {
         style.disabled
     } else {
         style.marker
     };
     // Right-aligned against the text edge, the way every editor sets a list.
-    let origin = Point::new((indent - lebar - style.rule * 4.0).max(0.0), 0.0);
-    let run = engine.rasterize(&tata, origin, warna);
+    let origin = Point::new((indent - span_width - style.rule * 4.0).max(0.0), 0.0);
+    let run = engine.rasterize(&lay_out, origin, color);
     Some(Marker { origin, run })
 }
 
@@ -998,88 +995,91 @@ mod tests {
     use crate::wysiwyg::document::{InlineStyle, Marks, Span};
     use silka_theme::{Appearance, Theme};
 
-    fn mesin() -> TextEngine {
+    fn engine() -> TextEngine {
         TextEngine::bundled_only()
     }
 
-    fn gaya() -> EditorStyle {
+    fn style_of() -> EditorStyle {
         EditorStyle::from_theme(&Theme::cupertino(Appearance::Dark))
     }
 
     #[test]
-    fn potongan_kata_mengikutkan_spasi_di_belakangnya() {
-        let r = word_chunks("satu dua  tiga");
-        let teks: Vec<&str> = r.iter().map(|r| &"satu dua  tiga"[r.clone()]).collect();
-        assert_eq!(teks, vec!["satu ", "dua  ", "tiga"]);
+    fn a_word_piece_includes_the_spaces_after_it() {
+        let r = word_chunks("one two  three");
+        let text: Vec<&str> = r.iter().map(|r| &"one two  three"[r.clone()]).collect();
+        assert_eq!(text, vec!["one ", "two  ", "three"]);
     }
 
     #[test]
-    fn gaya_berbeda_jadi_segmen_berbeda_di_satu_baris() {
-        let mut m = mesin();
-        let s = gaya();
+    fn different_styles_become_different_segments_on_one_line() {
+        let mut m = engine();
+        let s = style_of();
         let spans = vec![
-            Span::plain("halo "),
-            Span::new("dunia", InlineStyle::with_marks(Marks::BOLD)),
+            Span::plain("good "),
+            Span::new("world", InlineStyle::with_marks(Marks::BOLD)),
         ];
-        let blok = BlockInput {
+        let block = BlockInput {
             kind: BlockKind::Paragraph,
             spans: &spans,
             number: 0,
         };
-        let l = build(&mut m, &[blok], &s, 400.0, false);
+        let l = build(&mut m, &[block], &s, 400.0, false);
         assert_eq!(l.blocks.len(), 1);
-        assert_eq!(l.blocks[0].lines.len(), 1, "cukup lebar untuk satu baris");
+        assert_eq!(l.blocks[0].lines.len(), 1, "wide enough for one line");
         assert_eq!(
             l.blocks[0].lines[0].segments.len(),
             2,
-            "dua gaya = dua segmen"
+            "two styles = two segments"
         );
         let seg = &l.blocks[0].lines[0].segments[1];
-        assert!(seg.x > 0.0, "segmen kedua berdiri setelah yang pertama");
+        assert!(seg.x > 0.0, "the second segment stands after the first");
         assert_eq!(seg.range, 5..10);
     }
 
     #[test]
-    fn teks_panjang_melipat_dan_tetap_bisa_dihit_test() {
-        let mut m = mesin();
-        let s = gaya();
+    fn long_text_wraps_and_can_still_be_hit_tested() {
+        let mut m = engine();
+        let s = style_of();
         let spans = vec![Span::plain(
-            "kalimat yang cukup panjang sehingga harus melipat ke baris berikutnya",
+            "a sentence that is long enough that it has to wrap onto the following line",
         )];
-        let blok = BlockInput {
+        let block = BlockInput {
             kind: BlockKind::Paragraph,
             spans: &spans,
             number: 0,
         };
-        let l = build(&mut m, &[blok], &s, 160.0, false);
-        assert!(l.blocks[0].lines.len() > 1, "harus melipat");
-        let baris_kedua = &l.blocks[0].lines[1];
-        let titik = Point::new(0.0, baris_kedua.top + baris_kedua.height * 0.5);
-        let pos = l.hit(titik);
-        assert_eq!(pos.offset, baris_kedua.start);
+        let l = build(&mut m, &[block], &s, 160.0, false);
+        assert!(l.blocks[0].lines.len() > 1, "must wrap");
+        let second_row = &l.blocks[0].lines[1];
+        let point = Point::new(0.0, second_row.top + second_row.height * 0.5);
+        let pos = l.hit(point);
+        assert_eq!(pos.offset, second_row.start);
     }
 
     #[test]
-    fn blok_kosong_tetap_punya_satu_baris_setinggi_teks() {
-        let mut m = mesin();
-        let s = gaya();
+    fn an_empty_block_still_has_one_line_of_text_height() {
+        let mut m = engine();
+        let s = style_of();
         let spans: Vec<Span> = Vec::new();
-        let blok = BlockInput {
+        let block = BlockInput {
             kind: BlockKind::Paragraph,
             spans: &spans,
             number: 0,
         };
-        let l = build(&mut m, &[blok], &s, 300.0, false);
+        let l = build(&mut m, &[block], &s, 300.0, false);
         assert_eq!(l.blocks[0].lines.len(), 1);
-        assert!(l.blocks[0].height > 0.0, "caret butuh tinggi untuk berdiri");
+        assert!(
+            l.blocks[0].height > 0.0,
+            "the caret needs a height to stand on"
+        );
     }
 
     #[test]
-    fn judul_lebih_tinggi_daripada_paragraf() {
-        let mut m = mesin();
-        let s = gaya();
-        let spans = vec![Span::plain("Judul")];
-        let judul = build(
+    fn a_heading_is_taller_than_a_paragraph() {
+        let mut m = engine();
+        let s = style_of();
+        let spans = vec![Span::plain("Title")];
+        let title = build(
             &mut m,
             &[BlockInput {
                 kind: BlockKind::Heading1,
@@ -1090,7 +1090,7 @@ mod tests {
             300.0,
             false,
         );
-        let paragraf = build(
+        let paragraph = build(
             &mut m,
             &[BlockInput {
                 kind: BlockKind::Paragraph,
@@ -1102,17 +1102,17 @@ mod tests {
             false,
         );
         assert!(
-            judul.size.height > paragraf.size.height,
-            "judul {} tidak lebih tinggi dari paragraf {}",
-            judul.size.height,
-            paragraf.size.height
+            title.size.height > paragraph.size.height,
+            "heading {} is not taller than paragraph {}",
+            title.size.height,
+            paragraph.size.height
         );
     }
 
     #[test]
-    fn daftar_bernomor_menggambar_penandanya() {
-        let mut m = mesin();
-        let s = gaya();
+    fn a_numbered_list_draws_its_markers() {
+        let mut m = engine();
+        let s = style_of();
         let spans = vec![Span::plain("item")];
         let l = build(
             &mut m,
@@ -1125,10 +1125,7 @@ mod tests {
             300.0,
             false,
         );
-        assert!(
-            l.blocks[0].marker.is_some(),
-            "daftar bernomor punya penanda"
-        );
-        assert!(l.blocks[0].content_x > 0.0, "isinya menjorok");
+        assert!(l.blocks[0].marker.is_some(), "a numbered list has a marker");
+        assert!(l.blocks[0].content_x > 0.0, "its content is indented");
     }
 }

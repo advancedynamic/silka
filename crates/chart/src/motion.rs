@@ -86,15 +86,15 @@ use crate::node::{walk, ChartBox};
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = Dirty::NONE;
     for id in walk(tree) {
-        let hasil = tree
+        let result = tree
             .node_mut_ref::<ChartBox>(id)
             .map(|c| (c.advance(tick), c.is_animating()));
-        if let Some((bergerak, belum_selesai)) = hasil {
-            if bergerak {
+        if let Some((moving, unfinished)) = result {
+            if moving {
                 tree.mark_needs_paint(id);
                 dirty |= Dirty::PAINT;
             }
-            if belum_selesai {
+            if unfinished {
                 dirty |= Dirty::ANIMATION;
             }
         }
@@ -204,7 +204,7 @@ mod tests {
     use silka_widgets::Fonts;
     use std::time::Duration;
 
-    fn pohon(animated: bool) -> RenderTree {
+    fn sample_tree(animated: bool) -> RenderTree {
         let f = Fonts::bundled_only();
         let t = Theme::cupertino(Appearance::Dark);
         let mut tree = RenderTree::new();
@@ -223,36 +223,36 @@ mod tests {
     }
 
     #[test]
-    fn chart_baru_tumbuh_dari_garis_dasar() {
+    fn a_new_chart_grows_from_the_baseline() {
         // Growth is what makes a chart feel like it arrived rather than blinked
         // into existence.
-        let mut tree = pohon(true);
+        let mut tree = sample_tree(true);
         assert!(is_animating(&tree));
         let d = advance(&mut tree, &tick());
         assert!(d.contains(Dirty::ANIMATION), "{d:?}");
         assert!(d.contains(Dirty::PAINT), "{d:?}");
         assert!(
             !d.contains(Dirty::LAYOUT),
-            "nilai bergerak bukan alasan layout ulang"
+            "a moving value is no reason for a relayout"
         );
     }
 
     #[test]
-    fn spring_akhirnya_diam_dan_gpu_boleh_tidur() {
-        let mut tree = pohon(true);
+    fn the_spring_finally_rests_and_the_gpu_may_sleep() {
+        let mut tree = sample_tree(true);
         let mut dirty = Dirty::ANIMATION;
         let mut frame = 0;
         while dirty.contains(Dirty::ANIMATION) && frame < 600 {
             dirty = advance(&mut tree, &tick());
             frame += 1;
         }
-        assert!(frame < 600, "spring tidak pernah selesai");
+        assert!(frame < 600, "the spring never finishes");
         assert!(!is_animating(&tree));
         assert_eq!(advance(&mut tree, &tick()), Dirty::NONE);
     }
 
     #[test]
-    fn nilai_sebesar_miliaran_tetap_bisa_selesai() {
+    fn values_in_the_billions_can_still_settle() {
         // The trap this crate walked into once and must not walk into again: a
         // `SpringValue` decides it has arrived by an **absolute** tolerance of
         // 1/512, which is a fraction of a pixel in logical points and a
@@ -274,7 +274,10 @@ mod tests {
             advance(&mut tree, &tick());
             frame += 1;
         }
-        assert!(frame < 600, "spring bernilai miliaran tidak pernah selesai");
+        assert!(
+            frame < 600,
+            "a spring with a value in the billions never finishes"
+        );
 
         // …and it arrived at the right place, not merely gave up.
         let id = tree.children(tree.root())[0];
@@ -287,22 +290,22 @@ mod tests {
     }
 
     #[test]
-    fn settle_menyelesaikan_seketika() {
-        let mut tree = pohon(true);
+    fn settle_finishes_immediately() {
+        let mut tree = sample_tree(true);
         settle(&mut tree);
         assert!(!is_animating(&tree));
         assert_eq!(advance(&mut tree, &tick()), Dirty::NONE);
     }
 
     #[test]
-    fn tanpa_animasi_tidak_ada_frame_yang_diminta() {
-        let mut tree = pohon(false);
+    fn without_animation_no_frame_is_requested() {
+        let mut tree = sample_tree(false);
         assert!(!is_animating(&tree));
         assert_eq!(advance(&mut tree, &tick()), Dirty::NONE);
     }
 
     #[test]
-    fn pohon_tanpa_chart_tidak_menuntut_apa_pun() {
+    fn a_tree_without_a_chart_demands_nothing() {
         let f = Fonts::bundled_only();
         let t = Theme::cupertino(Appearance::Light);
         let mut tree = RenderTree::new();

@@ -280,13 +280,13 @@ impl RenderNode for AvatarBox {
         // The content is inset by the ring, so a photograph is never clipped by
         // the very line meant to separate it from its neighbour.
         let ring = self.ring_width();
-        let dalam = (d - ring * 2.0).max(0.0);
-        let isi = ctx.layout_child(child, BoxConstraints::loose(Size::new(dalam, dalam)));
+        let inner = (d - ring * 2.0).max(0.0);
+        let content = ctx.layout_child(child, BoxConstraints::loose(Size::new(inner, inner)));
         ctx.place_child(
             child,
             Point::new(
-                (size.width - isi.width) * 0.5,
-                (size.height - isi.height) * 0.5,
+                (size.width - content.width) * 0.5,
+                (size.height - content.height) * 0.5,
             ),
         );
         size
@@ -645,26 +645,26 @@ impl From<Avatar> for View {
     fn from(a: Avatar) -> View {
         let style = a.style();
         let ring = style.ring_width.clamp(0.0, style.diameter * 0.25);
-        let dalam = (style.diameter - ring * 2.0).max(0.0);
+        let inner = (style.diameter - ring * 2.0).max(0.0);
 
-        let isi: Option<View> = match a.image {
+        let content: Option<View> = match a.image {
             Some(id) => Some(View::from(
                 image_in(&a.images, id)
                     .theme(&a.theme)
                     // `Cover` and not `Contain`: a portrait letterboxed inside a
                     // circle leaves two grey wedges, which is worse than a crop.
                     .fit(ImageFit::Cover)
-                    .size(dalam, dalam)
-                    .rounded_raw(style.corners.clamp_to(Size::new(dalam, dalam)))
+                    .size(inner, inner)
+                    .rounded_raw(style.corners.clamp_to(Size::new(inner, inner)))
                     // The disc carries the name; the bitmap inside it must not
                     // be announced a second time.
                     .decorative(),
             )),
             None => {
-                let huruf = a.initials();
-                (!huruf.is_empty()).then(|| {
+                let letter = a.initials();
+                (!letter.is_empty()).then(|| {
                     View::from(
-                        text_in(&a.fonts, huruf)
+                        text_in(&a.fonts, letter)
                             .size(style.diameter * INITIALS_RATIO)
                             .weight(FontWeight::SEMIBOLD)
                             .color(style.foreground)
@@ -681,8 +681,8 @@ impl From<Avatar> for View {
                 .filter(|l| !l.is_empty()),
             decorative: a.decorative,
         });
-        if let Some(isi) = isi {
-            builder = builder.child(isi);
+        if let Some(content) = content {
+            builder = builder.child(content);
         }
         if let Some(key) = a.key {
             builder = builder.key(key);
@@ -721,22 +721,19 @@ impl RenderNode for AvatarGroupBox {
             return constraints.constrain(Size::ZERO);
         }
         let rtl = ctx.direction().is_rtl();
-        let longgar = constraints.loosen();
-        let mut ukuran: Vec<Size> = Vec::with_capacity(n);
+        let loose = constraints.loosen();
+        let mut dims: Vec<Size> = Vec::with_capacity(n);
         for i in 0..n {
             let id = ctx.child(i);
-            ukuran.push(ctx.layout_child(id, longgar));
+            dims.push(ctx.layout_child(id, loose));
         }
-        let tinggi = ukuran
-            .iter()
-            .map(|s| s.height)
-            .fold(0.0f32, |a, b| a.max(b));
+        let height = dims.iter().map(|s| s.height).fold(0.0f32, |a, b| a.max(b));
         // The last avatar contributes its whole width; every earlier one only
         // contributes the step it pushed the next one along by.
-        let lebar = ukuran.last().map(|s| s.width).unwrap_or(0.0) + self.step * (n - 1) as f32;
-        let size = constraints.constrain(Size::new(lebar.max(0.0), tinggi));
+        let width = dims.last().map(|s| s.width).unwrap_or(0.0) + self.step * (n - 1) as f32;
+        let size = constraints.constrain(Size::new(width.max(0.0), height));
 
-        for (i, s) in ukuran.iter().enumerate() {
+        for (i, s) in dims.iter().enumerate() {
             let x = self.step * i as f32;
             let id = ctx.child(i);
             ctx.place_child(
@@ -966,7 +963,7 @@ impl From<AvatarGroup> for View {
             .unwrap_or((g.theme.space(0.5), g.theme.color_of(ColorToken::Surface)));
         let (shown, overflow) = g.plan();
 
-        let mut anak: Vec<View> = g
+        let mut child: Vec<View> = g
             .members
             .into_iter()
             .take(shown)
@@ -976,7 +973,7 @@ impl From<AvatarGroup> for View {
             // The counter is an avatar too, so it gets the same ring and the
             // same diameter for free — and it is named, because "+7" on its
             // own tells a screen reader nothing.
-            anak.push(View::from(
+            child.push(View::from(
                 avatar_in(&g.fonts, &g.images, &g.theme, format!("+{overflow}"))
                     .size_raw(d)
                     .ring(ring_w, ring_c)
@@ -991,7 +988,7 @@ impl From<AvatarGroup> for View {
             step: d * (1.0 - g.overlap.clamp(0.0, 0.9)),
             label: g.label,
         })
-        .children(anak);
+        .children(child);
         if let Some(key) = g.key {
             builder = builder.key(key);
         }
@@ -1100,7 +1097,7 @@ mod tests {
 
     #[test]
     fn different_names_land_in_different_slots_often_enough_to_be_useful() {
-        let nama = [
+        let name = [
             "Dian Permata",
             "Bagas Nugroho",
             "Sari Wulandari",
@@ -1108,7 +1105,7 @@ mod tests {
             "Putri Ayu",
             "Andi Saputra",
         ];
-        let mut slot: Vec<usize> = nama.iter().map(|n| avatar_slot(n, 8)).collect();
+        let mut slot: Vec<usize> = name.iter().map(|n| avatar_slot(n, 8)).collect();
         slot.sort_unstable();
         slot.dedup();
         assert!(
@@ -1325,12 +1322,12 @@ mod tests {
         rtl.set_direction(TextDirection::Rtl);
         rtl.layout(BoxConstraints::loose(BOX));
 
-        let ambil = |tree: &RenderTree| -> Vec<f32> {
+        let take = |tree: &RenderTree| -> Vec<f32> {
             let g = find::<AvatarGroupBox>(tree, tree.root()).unwrap();
             tree.children(g).iter().map(|c| tree.offset(*c).x).collect()
         };
-        let a = ambil(&ltr);
-        let b = ambil(&rtl);
+        let a = take(&ltr);
+        let b = take(&rtl);
         assert_ne!(a, b);
         // The first avatar leads, so in a mirrored document it sits on the
         // right-hand end of the row.

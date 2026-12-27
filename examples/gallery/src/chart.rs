@@ -45,16 +45,16 @@ use silka_widgets::{
 };
 
 /// The page title.
-pub const JUDUL: &str = "Chart";
+pub const TITLE: &str = "Chart";
 
 /// The line chart's name — also the anchor the a11y tests look for.
-pub const NAMA_GARIS: &str = "Daily cash flow";
+pub const LINE_NAME: &str = "Daily cash flow";
 /// The area chart's name.
-pub const NAMA_AREA: &str = "Cash balance";
+pub const AREA_NAME: &str = "Cash balance";
 /// The grouped bar chart's name.
-pub const NAMA_BATANG: &str = "Revenue per quarter";
+pub const BAR_NAME: &str = "Revenue per quarter";
 /// The stacked horizontal bar chart's name.
-pub const NAMA_TUMPUK: &str = "Cost breakdown";
+pub const STACK_NAME: &str = "Cost breakdown";
 
 /// The charts below the first four, in page order.
 pub const MORE_CHARTS: [&str; 12] = [
@@ -73,63 +73,63 @@ pub const MORE_CHARTS: [&str; 12] = [
 ];
 
 /// The button that regenerates the dataset.
-pub const TOMBOL_DATA: &str = "New data";
+pub const DATA_BUTTON: &str = "New data";
 /// The button that empties every chart.
-pub const TOMBOL_KOSONG: &str = "Clear";
+pub const EMPTY_BUTTON: &str = "Clear";
 /// The button that fills them again.
-pub const TOMBOL_ISI: &str = "Refill";
+pub const FILL_BUTTON: &str = "Refill";
 /// The button that cycles the locale.
-pub const TOMBOL_LOCALE: &str = "Switch locale";
+pub const LOCALE_BUTTON: &str = "Switch locale";
 
 /// The empty-state text.
-pub const KOSONG: &str = "No data for this period";
+pub const EMPTY: &str = "No data for this period";
 
 /// A chart's height, in spacing-scale steps (§2.6 — never a raw number).
-const TINGGI_LANGKAH: f32 = 72.0;
+const STEP_HEIGHT: f32 = 72.0;
 /// How many days the line chart covers.
-const HARI: usize = 120;
+const DAY: usize = 120;
 
 // ---------------------------------------------------------------------------
 // Data that looks like data
 // ---------------------------------------------------------------------------
 
 /// One day of cash flow.
-pub struct Hari {
+pub struct Day {
     /// Day number since 1970-01-01 — the vocabulary `silka-chart` speaks for
     /// time (see `silka_chart::date`).
-    pub tanggal: f64,
+    pub date: f64,
     /// Money in.
-    pub masuk: f64,
+    pub entering: f64,
     /// Money out.
-    pub keluar: f64,
+    pub leaving: f64,
 }
 
 /// One quarter.
-pub struct Kuartal {
+pub struct Quarter {
     /// Its name, e.g. "K1".
-    pub nama: String,
+    pub name: String,
     /// Revenue.
-    pub pendapatan: f64,
+    pub revenue: f64,
     /// Target.
     pub target: f64,
 }
 
 /// One cost category.
-pub struct Biaya {
+pub struct Cost {
     /// The category name.
-    pub nama: String,
+    pub name: String,
     /// Fixed cost.
-    pub tetap: f64,
+    pub fixed: f64,
     /// Variable cost.
-    pub variabel: f64,
+    pub variable: f64,
     /// One-off cost.
-    pub sekali: f64,
+    pub once: f64,
 }
 
 /// A deterministic pseudo-random stream — the same `seed` always produces the
 /// same data, so "New data" is reproducible and the tests below are not
 /// flaky.
-fn acak(seed: u64, i: u64) -> f64 {
+fn random(seed: u64, i: u64) -> f64 {
     let mut x = seed
         .wrapping_mul(6_364_136_223_846_793_005)
         .wrapping_add(i.wrapping_mul(1_442_695_040_888_963_407));
@@ -140,16 +140,16 @@ fn acak(seed: u64, i: u64) -> f64 {
 }
 
 /// The daily series.
-pub fn harian(seed: u64) -> Vec<Hari> {
-    let mulai = Date::new(2026, 4, 1).to_days();
-    (0..HARI)
+pub fn daily(seed: u64) -> Vec<Day> {
+    let start = Date::new(2026, 4, 1).to_days();
+    (0..DAY)
         .map(|i| {
             let n = i as u64;
-            let musim = ((i as f64) * 0.11).sin() * 0.35 + 1.0;
-            Hari {
-                tanggal: (mulai + i as i64) as f64,
-                masuk: (6.0e6 + acak(seed, n) * 4.0e6) * musim,
-                keluar: (4.2e6 + acak(seed, n + 977) * 2.6e6) * musim,
+            let season = ((i as f64) * 0.11).sin() * 0.35 + 1.0;
+            Day {
+                date: (start + i as i64) as f64,
+                entering: (6.0e6 + random(seed, n) * 4.0e6) * season,
+                leaving: (4.2e6 + random(seed, n + 977) * 2.6e6) * season,
             }
         })
         .collect()
@@ -157,44 +157,44 @@ pub fn harian(seed: u64) -> Vec<Hari> {
 
 /// The running balance — a cumulative quantity, which is what earns an area
 /// chart its fill.
-pub fn saldo(seed: u64) -> Vec<Hari> {
+pub fn balance(seed: u64) -> Vec<Day> {
     let mut total = 3.0e7;
-    harian(seed)
+    daily(seed)
         .into_iter()
         .map(|h| {
-            total += h.masuk - h.keluar;
-            Hari {
-                tanggal: h.tanggal,
-                masuk: total,
-                keluar: 0.0,
+            total += h.entering - h.leaving;
+            Day {
+                date: h.date,
+                entering: total,
+                leaving: 0.0,
             }
         })
         .collect()
 }
 
 /// The quarterly series.
-pub fn kuartalan(seed: u64) -> Vec<Kuartal> {
+pub fn quarterly(seed: u64) -> Vec<Quarter> {
     (0..4)
-        .map(|i| Kuartal {
-            nama: format!("K{}", i + 1),
-            pendapatan: 8.0e8 + acak(seed, 31 + i) * 6.0e8,
+        .map(|i| Quarter {
+            name: format!("K{}", i + 1),
+            revenue: 8.0e8 + random(seed, 31 + i) * 6.0e8,
             target: 1.0e9,
         })
         .collect()
 }
 
 /// The cost breakdown.
-pub fn biaya(seed: u64) -> Vec<Biaya> {
+pub fn cost(seed: u64) -> Vec<Cost> {
     ["Operations", "Payroll", "Rent", "Marketing"]
         .iter()
         .enumerate()
-        .map(|(i, nama)| {
+        .map(|(i, name)| {
             let n = i as u64;
-            Biaya {
-                nama: (*nama).to_string(),
-                tetap: 1.5e8 + acak(seed, 61 + n) * 1.0e8,
-                variabel: 0.8e8 + acak(seed, 91 + n) * 1.2e8,
-                sekali: 0.2e8 + acak(seed, 121 + n) * 0.6e8,
+            Cost {
+                name: (*name).to_string(),
+                fixed: 1.5e8 + random(seed, 61 + n) * 1.0e8,
+                variable: 0.8e8 + random(seed, 91 + n) * 1.2e8,
+                once: 0.2e8 + random(seed, 121 + n) * 0.6e8,
             }
         })
         .collect()
@@ -209,47 +209,47 @@ pub const LOCALE: [Locale; 3] = [Locale::ID_ID, Locale::EN_US, Locale::DE_DE];
 
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
     let seed = use_signal(|| 1u64);
-    let terisi = use_signal(|| true);
+    let filled = use_signal(|| true);
     let idx_locale = use_signal(|| 0usize);
     // **One** hover signal for the whole page: the tooltip is a single overlay
     // entry, so two charts can never have one each open at the same time.
     let hover = use_signal(|| None::<ChartHover>);
 
     let l = LOCALE[idx_locale.get() % LOCALE.len()];
-    let benih = if terisi.get() { seed.get() } else { 0 };
-    let kosong = !terisi.get();
+    let seed_value = if filled.get() { seed.get() } else { 0 };
+    let empty = !filled.get();
 
     let shown = Shown {
         theme: t,
         locale: l,
-        seed: benih,
-        empty: kosong,
+        seed: seed_value,
+        empty,
         hover,
     };
     let pair = |a: View, b: View| -> View { row([a, b]).spacing(t.space(4.0)).into() };
-    let heading = |name: &str| crate::kepala::bagian(&t, name);
+    let heading = |name: &str| crate::header::part(&t, name);
 
-    let konten = column([
-        judul(cx, &t),
-        kendali(&t, seed, terisi, idx_locale, l),
+    let body = column([
+        title(cx, &t),
+        control_panel(&t, seed, filled, idx_locale, l),
         heading("Change over time"),
         pair(
-            garis(&t, l, benih, kosong, hover),
-            area(&t, l, benih, kosong, hover),
+            line(&t, l, seed_value, empty, hover),
+            area(&t, l, seed_value, empty, hover),
         ),
         pair(shown.energy_mix(), shown.temperature()),
-        percikan(&t, l, benih, kosong),
+        spark(&t, l, seed_value, empty),
         heading("Comparison"),
         pair(
-            batang(&t, l, benih, kosong, hover),
-            tumpuk(&t, l, benih, kosong, hover),
+            bar(&t, l, seed_value, empty, hover),
+            stack(&t, l, seed_value, empty, hover),
         ),
         pair(shown.profit_and_loss(), shown.response_time()),
         heading("Relationship"),
@@ -268,7 +268,7 @@ pub fn halaman(cx: &BuildCtx) -> View {
 
     // Content first, the tooltip after: this order **is** the stacking order,
     // and the panel's position belongs entirely to the overlay system.
-    overlay_layer(scroll_view(konten).label(JUDUL))
+    overlay_layer(scroll_view(body).label(TITLE))
         .overlay(tooltip_overlay(
             &ChartStyle::from_theme(&t),
             hover.get().as_ref(),
@@ -277,34 +277,34 @@ pub fn halaman(cx: &BuildCtx) -> View {
         .into()
 }
 
-fn judul(cx: &BuildCtx, t: &Theme) -> View {
-    crate::kepala::pembuka(
+fn title(cx: &BuildCtx, t: &Theme) -> View {
+    crate::header::opener(
         cx,
         t,
-        JUDUL,
+        TITLE,
         "Every chart in silka-chart, grouped by the question it answers. \
                  Point at one to read its values, then press \"New data\" a \
                  few times to watch them move.",
     )
 }
 
-fn kendali(
+fn control_panel(
     t: &Theme,
     seed: Signal<u64>,
-    terisi: Signal<bool>,
+    filled: Signal<bool>,
     idx_locale: Signal<usize>,
     l: Locale,
 ) -> View {
-    let isi = terisi.get();
-    let label_isi = if isi { TOMBOL_KOSONG } else { TOMBOL_ISI };
+    let content = filled.get();
+    let content_label = if content { EMPTY_BUTTON } else { FILL_BUTTON };
     row([
-        View::from(button(TOMBOL_DATA).on_press(move || seed.set(seed.get() + 1))),
+        View::from(button(DATA_BUTTON).on_press(move || seed.set(seed.get() + 1))),
         View::from(
-            button_variant(label_isi, ButtonVariant::Secondary)
-                .on_press(move || terisi.set(!terisi.get())),
+            button_variant(content_label, ButtonVariant::Secondary)
+                .on_press(move || filled.set(!filled.get())),
         ),
         View::from(
-            button_variant(TOMBOL_LOCALE, ButtonVariant::Ghost)
+            button_variant(LOCALE_BUTTON, ButtonVariant::Ghost)
                 .on_press(move || idx_locale.set(idx_locale.get() + 1)),
         ),
         View::from(
@@ -322,153 +322,141 @@ fn kendali(
 
 /// A chart's box: every chart on this page gets the same one, so the row
 /// heights line up without a single hand-computed number.
-fn kotak(t: &Theme, isi: impl Into<View>) -> View {
-    let kotak = constrained(
+fn bounds(t: &Theme, content: impl Into<View>) -> View {
+    let bounds = constrained(
         BoxConstraints::new(
             0.0,
             f32::INFINITY,
-            t.space(TINGGI_LANGKAH),
-            t.space(TINGGI_LANGKAH),
+            t.space(STEP_HEIGHT),
+            t.space(STEP_HEIGHT),
         ),
-        silka_core::view::pad(Insets::all(t.space(3.0)), isi),
+        silka_core::view::pad(Insets::all(t.space(3.0)), content),
     )
     .background(t.color.surface)
     .corners(t.corners_of(silka_theme::RadiusToken::Md))
     .border(t.space_of(silka_theme::SpaceToken::Px), t.color.separator);
     // Two boxes share a row equally, so the page fills whatever pane it is in.
-    expanded(kotak).into()
+    expanded(bounds).into()
 }
 
 /// The line chart: two series over a **time** axis.
-fn garis(t: &Theme, l: Locale, seed: u64, kosong: bool, hover: Signal<Option<ChartHover>>) -> View {
-    let data = if kosong { Vec::new() } else { harian(seed) };
-    kotak(
+fn line(t: &Theme, l: Locale, seed: u64, empty: bool, hover: Signal<Option<ChartHover>>) -> View {
+    let data = if empty { Vec::new() } else { daily(seed) };
+    bounds(
         t,
         line_chart(data)
-            .key("garis")
-            .x(|d: &Hari| d.tanggal)
-            .y_named("In", |d: &Hari| d.masuk)
-            .y_named("Out", |d: &Hari| d.keluar)
+            .key("line")
+            .x(|d: &Day| d.date)
+            .y_named("In", |d: &Day| d.entering)
+            .y_named("Out", |d: &Day| d.leaving)
             .time()
-            .title(NAMA_GARIS)
+            .title(LINE_NAME)
             .legend(true)
             .animated(true)
             .locale(l)
             .value_format(NumberFormat::Compact)
-            .empty(KOSONG)
+            .empty(EMPTY)
             .on_hover(move |h| hover.set(h)),
     )
 }
 
 /// The area chart: **one** cumulative series, which is what earns a fill.
-fn area(t: &Theme, l: Locale, seed: u64, kosong: bool, hover: Signal<Option<ChartHover>>) -> View {
-    let data = if kosong { Vec::new() } else { saldo(seed) };
-    kotak(
+fn area(t: &Theme, l: Locale, seed: u64, empty: bool, hover: Signal<Option<ChartHover>>) -> View {
+    let data = if empty { Vec::new() } else { balance(seed) };
+    bounds(
         t,
         area_chart(data)
             .key("area")
-            .x(|d: &Hari| d.tanggal)
-            .y_named("Balance", |d: &Hari| d.masuk)
+            .x(|d: &Day| d.date)
+            .y_named("Balance", |d: &Day| d.entering)
             .time()
-            .title(NAMA_AREA)
+            .title(AREA_NAME)
             .animated(true)
             .locale(l)
             .value_format(NumberFormat::Compact)
-            .empty(KOSONG)
+            .empty(EMPTY)
             .on_hover(move |h| hover.set(h)),
     )
 }
 
 /// Grouped vertical bars: revenue against target, side by side.
-fn batang(
-    t: &Theme,
-    l: Locale,
-    seed: u64,
-    kosong: bool,
-    hover: Signal<Option<ChartHover>>,
-) -> View {
-    let data = if kosong { Vec::new() } else { kuartalan(seed) };
-    kotak(
+fn bar(t: &Theme, l: Locale, seed: u64, empty: bool, hover: Signal<Option<ChartHover>>) -> View {
+    let data = if empty { Vec::new() } else { quarterly(seed) };
+    bounds(
         t,
         bar_chart(data)
-            .key("batang")
-            .x_label(|d: &Kuartal| d.nama.clone())
-            .y_named("Revenue", |d: &Kuartal| d.pendapatan)
-            .y_named("Target", |d: &Kuartal| d.target)
+            .key("bar")
+            .x_label(|d: &Quarter| d.name.clone())
+            .y_named("Revenue", |d: &Quarter| d.revenue)
+            .y_named("Target", |d: &Quarter| d.target)
             .grouped()
-            .title(NAMA_BATANG)
+            .title(BAR_NAME)
             .legend(true)
             .animated(true)
             .locale(l)
             .value_format(NumberFormat::Compact)
-            .empty(KOSONG)
+            .empty(EMPTY)
             .on_hover(move |h| hover.set(h)),
     )
 }
 
 /// Stacked **horizontal** bars — the layout to reach for when the category
 /// names are words, because horizontal labels never need rotating.
-fn tumpuk(
-    t: &Theme,
-    l: Locale,
-    seed: u64,
-    kosong: bool,
-    hover: Signal<Option<ChartHover>>,
-) -> View {
-    let data = if kosong { Vec::new() } else { biaya(seed) };
-    kotak(
+fn stack(t: &Theme, l: Locale, seed: u64, empty: bool, hover: Signal<Option<ChartHover>>) -> View {
+    let data = if empty { Vec::new() } else { cost(seed) };
+    bounds(
         t,
         bar_chart(data)
-            .key("tumpuk")
-            .x_label(|d: &Biaya| d.nama.clone())
-            .y_named("Fixed", |d: &Biaya| d.tetap)
-            .y_named("Variable", |d: &Biaya| d.variabel)
-            .y_named("One-off", |d: &Biaya| d.sekali)
+            .key("stack")
+            .x_label(|d: &Cost| d.name.clone())
+            .y_named("Fixed", |d: &Cost| d.fixed)
+            .y_named("Variable", |d: &Cost| d.variable)
+            .y_named("One-off", |d: &Cost| d.once)
             .stacked()
             .horizontal()
-            .title(NAMA_TUMPUK)
+            .title(STACK_NAME)
             .legend(true)
             .animated(true)
             .locale(l)
             .value_format(NumberFormat::Compact)
-            .empty(KOSONG)
+            .empty(EMPTY)
             .on_hover(move |h| hover.set(h)),
     )
 }
 
 /// A row of sparklines: word-sized graphics beside their own numbers, which is
 /// the only place a chart with no axes makes sense.
-fn percikan(t: &Theme, l: Locale, seed: u64, kosong: bool) -> View {
-    let hari = if kosong { Vec::new() } else { harian(seed) };
-    let entri: Vec<View> = ["In", "Out", "Delta"]
+fn spark(t: &Theme, l: Locale, seed: u64, empty: bool) -> View {
+    let day = if empty { Vec::new() } else { daily(seed) };
+    let entry: Vec<View> = ["In", "Out", "Delta"]
         .iter()
         .enumerate()
-        .map(|(i, nama)| {
-            let nilai: Vec<f64> = hari
+        .map(|(i, name)| {
+            let value: Vec<f64> = day
                 .iter()
                 .map(|h| match i {
-                    0 => h.masuk,
-                    1 => h.keluar,
-                    _ => h.masuk - h.keluar,
+                    0 => h.entering,
+                    1 => h.leaving,
+                    _ => h.entering - h.leaving,
                 })
                 .collect();
-            let terakhir = nilai.last().copied().unwrap_or(0.0);
+            let last = value.last().copied().unwrap_or(0.0);
             row([
                 View::from(
-                    text(*nama)
+                    text(*name)
                         .size(t.typography.footnote.size)
                         .color(t.color.secondary_label)
                         .single_line(),
                 ),
                 View::from(constrained(
                     BoxConstraints::new(t.space(24.0), t.space(24.0), t.space(6.0), t.space(6.0)),
-                    sparkline(nilai)
-                        .key(format!("percikan-{i}"))
+                    sparkline(value)
+                        .key(format!("spark-{i}"))
                         .animated(true)
                         .empty(""),
                 )),
                 View::from(
-                    text(NumberFormat::Compact.format(terakhir, &l))
+                    text(NumberFormat::Compact.format(last, &l))
                         .size(t.typography.footnote.size)
                         .weight(FontWeight::SEMIBOLD)
                         .color(t.color.label)
@@ -481,7 +469,7 @@ fn percikan(t: &Theme, l: Locale, seed: u64, kosong: bool) -> View {
         })
         .collect();
 
-    row(entri)
+    row(entry)
         .spacing(t.space(6.0))
         .cross(CrossAlign::Center)
         .into()
@@ -508,7 +496,7 @@ struct Dot {
 
 /// Roughly normal noise around zero, from three draws of the stream.
 fn noise(seed: u64, i: u64) -> f64 {
-    (0..3).map(|k| acak(seed, i * 3 + k + 5_000)).sum::<f64>() / 1.5 - 1.0
+    (0..3).map(|k| random(seed, i * 3 + k + 5_000)).sum::<f64>() / 1.5 - 1.0
 }
 
 impl Shown {
@@ -523,14 +511,14 @@ impl Shown {
     /// The finishing every chart shares: name, locale, empty state, tooltip.
     fn frame<T>(&self, name: &str, chart: ChartBuilder<T>) -> View {
         let hover = self.hover;
-        kotak(
+        bounds(
             &self.theme,
             chart
                 .key(name)
                 .title(name)
                 .legend(true)
                 .locale(self.locale)
-                .empty(KOSONG)
+                .empty(EMPTY)
                 .on_hover(move |h| hover.set(h)),
         )
     }
@@ -540,7 +528,7 @@ impl Shown {
         let start = Date::new(2024, 1, 1).to_days();
         let months = self.rows((0..24u64).map(|m| {
             let sun = (m as f64 / 12.0 * std::f64::consts::TAU).cos();
-            let wobble = |k: u64| acak(self.seed, 300 + m * 4 + k) * 9.0;
+            let wobble = |k: u64| random(self.seed, 300 + m * 4 + k) * 9.0;
             (
                 (start + m as i64 * 30) as f64,
                 62.0 + wobble(0),
@@ -663,7 +651,7 @@ impl Shown {
                 group: usize::from(i >= 7),
                 x: income,
                 y: 52.0 + income.ln() * 7.4 + noise(self.seed, 2_200 + n) * 3.0,
-                size: 2.0e6 + acak(self.seed, 2_300 + n).powi(2) * 2.4e8,
+                size: 2.0e6 + random(self.seed, 2_300 + n).powi(2) * 2.4e8,
                 name: (*name).to_string(),
             }
         }));
@@ -692,7 +680,7 @@ impl Shown {
         let rows = self.rows(PARTS.iter().enumerate().map(|(i, (name, usual))| {
             (
                 *name,
-                usual * (0.7 + acak(self.seed, 2_400 + i as u64) * 0.6),
+                usual * (0.7 + random(self.seed, 2_400 + i as u64) * 0.6),
             )
         }));
         self.frame(
@@ -723,7 +711,7 @@ impl Shown {
             (2, "Updates", 8.0),
         ];
         let rows = self.rows(FILES.iter().enumerate().map(|(i, (group, name, usual))| {
-            let factor = 0.6 + acak(self.seed, 2_500 + i as u64) * 0.8;
+            let factor = 0.6 + random(self.seed, 2_500 + i as u64) * 0.8;
             (*group, *name, usual * factor)
         }));
         let of = |group: usize| move |r: &(usize, &'static str, f64)| (r.0 == group).then_some(r.2);
@@ -740,7 +728,7 @@ impl Shown {
 
     /// A gauge with zones: the value takes the color of the zone it is in.
     fn processor_load(&self) -> View {
-        let load = 20.0 + acak(self.seed, 2_500) * 78.0;
+        let load = 20.0 + random(self.seed, 2_500) * 78.0;
         self.frame(
             MORE_CHARTS[10],
             gauge_chart(if self.empty { f64::NAN } else { load.round() })
@@ -753,7 +741,7 @@ impl Shown {
 
     /// A plain gauge on a scale of its own.
     fn storage_used(&self) -> View {
-        let used = 90.0 + acak(self.seed, 2_510) * 400.0;
+        let used = 90.0 + random(self.seed, 2_510) * 400.0;
         self.frame(
             MORE_CHARTS[11],
             gauge_chart(if self.empty { f64::NAN } else { used.round() })
@@ -776,7 +764,7 @@ impl Shown {
                 } else {
                     0.6 * bump(20.0, 3.4)
                 };
-                let extra = acak(seed, 2_600 + d as u64 * 24 + hour) * 70.0;
+                let extra = random(seed, 2_600 + d as u64 * 24 + hour) * 70.0;
                 (20.0 + shape * 420.0 + extra).round()
             });
         }
@@ -791,7 +779,7 @@ impl Shown {
             let open = price;
             let close = open + noise(self.seed, 2_900 + i) * 48.0 + 2.0;
             price = close;
-            let reach = |k: u64| 4.0 + acak(self.seed, 3_100 + i * 2 + k) * 22.0;
+            let reach = |k: u64| 4.0 + random(self.seed, 3_100 + i * 2 + k) * 22.0;
             let candle = Candle {
                 open,
                 high: open.max(close) + reach(0),
@@ -821,19 +809,19 @@ mod tests {
 
     const VIEWPORT: Size = Size::new(1024.0, 720.0);
     /// A Retina screen — which also exercises the scale-factor path.
-    const SKALA: f64 = 2.0;
+    const SCALE: f64 = 2.0;
 
-    fn aplikasi(preset: Preset, appearance: Appearance) -> AppRuntime {
-        aplikasi_dengan(preset, appearance)
+    fn application(preset: Preset, appearance: Appearance) -> AppRuntime {
+        application_with(preset, appearance)
     }
 
     /// A headless app assembled **exactly the way `run_app` does it**.
-    fn aplikasi_dengan(preset: Preset, appearance: Appearance) -> AppRuntime {
+    fn application_with(preset: Preset, appearance: Appearance) -> AppRuntime {
         let theme = Theme::new(preset, appearance);
-        let ui = headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height);
+        let ui = headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height);
         ui.env::<Signal<silka_core::app::ScaleFactor>>()
-            .expect("run_app menitipkan scale factor")
-            .set(silka_core::app::ScaleFactor(SKALA as f32));
+            .expect("run_app provides the scale factor")
+            .set(silka_core::app::ScaleFactor(SCALE as f32));
         ui
     }
 
@@ -842,44 +830,43 @@ mod tests {
     /// Deliberately via the a11y path: the geometry then comes from the layout
     /// result rather than from coordinates restated in the test, and what the
     /// test looks at is exactly what a screen reader points at (§3.8).
-    fn kotak_chart(ui: &AppRuntime, nama: &str) -> silka_paint::Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(nama)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {nama:?}:\n{}", pohon.dump()))
+    fn chart_box(ui: &AppRuntime, name: &str) -> silka_paint::Rect {
+        let tree = ui.access_tree();
+        tree.find_label(name)
+            .unwrap_or_else(|| panic!("no node labelled {name:?}:\n{}", tree.dump()))
             .bounds
     }
 
     #[test]
-    fn halaman_terbangun_di_setiap_preset_dan_appearance() {
+    fn the_page_builds_in_every_preset_and_appearance() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
-                let mut ui = aplikasi(preset, appearance);
+                let mut ui = application(preset, appearance);
                 ui.frame();
                 assert!(
                     !ui.scene().is_empty(),
-                    "{preset:?}/{appearance:?}: halaman kosong"
+                    "{preset:?}/{appearance:?}: the page is empty"
                 );
             }
         }
     }
 
     #[test]
-    fn setiap_chart_punya_node_yang_bisa_dibacakan() {
+    fn every_chart_has_a_node_that_can_be_announced() {
         // Four charts, four descriptions — the promise §3.8 makes, checked on
         // the page rather than only in the crate's own tests.
-        let mut ui = aplikasi(Preset::Cupertino, Appearance::Dark);
+        let mut ui = application(Preset::Cupertino, Appearance::Dark);
         ui.frame();
         let a11y = ui.tree().access_tree(None);
-        let first = [NAMA_GARIS, NAMA_AREA, NAMA_BATANG, NAMA_TUMPUK];
-        for nama in first.iter().chain(&MORE_CHARTS) {
+        let first = [LINE_NAME, AREA_NAME, BAR_NAME, STACK_NAME];
+        for name in first.iter().chain(&MORE_CHARTS) {
             let e = a11y
-                .find_label(nama)
-                .unwrap_or_else(|| panic!("{nama} tidak ada di pohon a11y:\n{}", a11y.dump()));
+                .find_label(name)
+                .unwrap_or_else(|| panic!("{name} is not in the a11y tree:\n{}", a11y.dump()));
             assert_eq!(e.node.role, silka_core::access::AccessRole::Image);
             assert!(
                 e.node.value.as_ref().is_some_and(|v| !v.is_empty()),
-                "{nama} harus punya ringkasan"
+                "{name} must have a summary"
             );
         }
     }
@@ -889,18 +876,18 @@ mod tests {
     #[test]
     fn the_tooltip_opens_next_to_the_pointer_inside_the_shell() {
         let theme = Theme::cupertino(Appearance::Light);
-        let mut ui = crate::shell::aplikasi(theme, crate::catalog::Halaman::Chart, false)
+        let mut ui = crate::shell::application(theme, crate::catalog::Page::Chart, false)
             .sized(1200.0, 750.0);
         let mut now = std::time::Instant::now();
         let mut run = |ui: &mut AppRuntime, frames: usize| {
             for _ in 0..frames {
                 now += std::time::Duration::from_millis(16);
-                ui.animate_at(now, crate::shell::maju);
+                ui.animate_at(now, crate::shell::forward);
                 ui.frame();
             }
         };
         run(&mut ui, 200);
-        let chart = kotak_chart(&ui, NAMA_GARIS);
+        let chart = chart_box(&ui, LINE_NAME);
         let at = Point::new(chart.min_x() + chart.size.width * 0.3, chart.center().y);
         let move_to = PointerEvent::new(PointerPhase::Move, at, std::time::Duration::ZERO);
         ui.dispatch(&Event::Pointer(move_to));
@@ -914,37 +901,40 @@ mod tests {
     }
 
     #[test]
-    fn hover_membuka_tooltip_lewat_sistem_overlay() {
-        let mut ui = aplikasi(Preset::Cupertino, Appearance::Dark);
+    fn hover_opens_a_tooltip_through_the_overlay_system() {
+        let mut ui = application(Preset::Cupertino, Appearance::Dark);
         ui.frame();
 
         // Aim at the middle of the first chart's box. The exact point does not
         // matter — that is the whole point of hovering the plot rather than the
         // mark.
-        let kotak = ui
+        let bounds = ui
             .tree()
             .access_tree(None)
-            .find_label(NAMA_GARIS)
-            .expect("chart garis")
+            .find_label(LINE_NAME)
+            .expect("the line chart")
             .bounds;
-        let tengah = Point::new(
-            kotak.origin.x + kotak.size.width * 0.5,
-            kotak.origin.y + kotak.size.height * 0.5,
+        let center = Point::new(
+            bounds.origin.x + bounds.size.width * 0.5,
+            bounds.origin.y + bounds.size.height * 0.5,
         );
         ui.dispatch(&Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            tengah,
+            center,
             std::time::Duration::ZERO,
         )));
         ui.frame();
 
-        let terlihat = silka_widgets::overlay::topmost(ui.tree());
-        assert!(terlihat.is_some(), "tooltip harus terbuka lewat overlay");
+        let visible = silka_widgets::overlay::topmost(ui.tree());
+        assert!(
+            visible.is_some(),
+            "the tooltip must open through the overlay"
+        );
     }
 
     #[test]
-    fn chart_menggambar_batang_gridline_dan_label() {
-        let mut ui = aplikasi(Preset::Tailwind, Appearance::Light);
+    fn the_chart_draws_bars_gridlines_and_labels() {
+        let mut ui = application(Preset::Tailwind, Appearance::Light);
         ui.frame();
         let quad = ui
             .scene()
@@ -958,48 +948,45 @@ mod tests {
             .iter()
             .filter(|c| matches!(c, Command::GlyphRun(_)))
             .count();
-        assert!(
-            quad > 40,
-            "empat chart harus menghasilkan banyak quad: {quad}"
-        );
-        assert!(glyph > 20, "sumbu, legenda, dan judul: {glyph} glyph run");
+        assert!(quad > 40, "four charts must produce many quads: {quad}");
+        assert!(glyph > 20, "axes, legends and titles: {glyph} glyph runs");
     }
 
     #[test]
-    fn nilai_bergerak_menuju_sasaran_lalu_berhenti() {
+    fn values_move_toward_their_target_and_then_stop() {
         // The claim `advance` makes: charts ask for frames while their springs
         // travel, and stop asking the moment they arrive. Driving it through
         // `AppRuntime::animate` is exactly the path `run_app_with` takes, so
         // this test exercises the wiring and not just the crate.
-        let mut ui = aplikasi(Preset::Cupertino, Appearance::Light);
+        let mut ui = application(Preset::Cupertino, Appearance::Light);
         ui.frame();
         assert!(silka_chart::is_animating(ui.tree()));
 
         // A caller-supplied clock, not `Instant::now()`: in a tight loop the
         // real clock advances by microseconds and the spring would never
         // arrive — the very trap §3.5 warns about from the other direction.
-        let mut waktu = std::time::Instant::now();
+        let mut time = std::time::Instant::now();
         let mut frame = 0;
         loop {
-            waktu += std::time::Duration::from_micros(8_333); // 120 Hz
-            let dirty = ui.animate_at(waktu, silka_chart::advance);
+            time += std::time::Duration::from_micros(8_333); // 120 Hz
+            let dirty = ui.animate_at(time, silka_chart::advance);
             ui.frame();
             frame += 1;
             if !dirty.contains(silka_core::scheduler::Dirty::ANIMATION) || frame > 600 {
                 break;
             }
         }
-        assert!(frame <= 600, "spring chart tidak pernah selesai");
+        assert!(frame <= 600, "the chart spring never finishes");
         assert!(!silka_chart::is_animating(ui.tree()));
     }
 
     #[test]
-    fn keadaan_kosong_tetap_terbaca() {
+    fn the_empty_state_is_still_readable() {
         // Emptying the page must not blank it: the message is the state.
         let theme = Theme::cupertino(Appearance::Dark);
         let mut ui = headless_app(theme, move |_cx| {
             let hover = use_signal(|| None::<ChartHover>);
-            overlay_layer(column([garis(
+            overlay_layer(column([line(
                 &Theme::cupertino(Appearance::Dark),
                 Locale::ID_ID,
                 0,
@@ -1024,26 +1011,26 @@ mod tests {
     ///
     /// Two colours rather than one because a chart sits on a card: the surface
     /// is not "content", so counting it would make an empty chart pass.
-    fn cuplik(
+    fn snippet(
         img: &silka_renderer::Rgba8Image,
-        wilayah: silka_paint::Rect,
-        latar: [silka_paint::Color; 2],
+        territory: silka_paint::Rect,
+        background: [silka_paint::Color; 2],
     ) -> (u32, u64) {
-        let f = |v: f32| (v as f64 * SKALA).round().max(0.0) as u32;
+        let f = |v: f32| (v as f64 * SCALE).round().max(0.0) as u32;
         let mut n = 0u32;
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        for y in f(wilayah.min_y())..f(wilayah.max_y()).min(img.height()) {
-            for x in f(wilayah.min_x())..f(wilayah.max_x()).min(img.width()) {
+        for y in f(territory.min_y())..f(territory.max_y()).min(img.height()) {
+            for x in f(territory.min_x())..f(territory.max_x()).min(img.width()) {
                 let p = img.pixel(x, y);
                 for c in p {
                     hash ^= c as u64;
                     hash = hash.wrapping_mul(0x100_0000_01b3);
                 }
-                let dekat = |warna: silka_paint::Color| {
-                    let jauh = |c: u8, token: f32| (c as f32 - token * 255.0).abs() > 24.0;
-                    !(jauh(p[0], warna.r) || jauh(p[1], warna.g) || jauh(p[2], warna.b))
+                let near = |color: silka_paint::Color| {
+                    let far = |c: u8, token: f32| (c as f32 - token * 255.0).abs() > 24.0;
+                    !(far(p[0], color.r) || far(p[1], color.g) || far(p[2], color.b))
                 };
-                if !dekat(latar[0]) && !dekat(latar[1]) {
+                if !near(background[0]) && !near(background[1]) {
                     n += 1;
                 }
             }
@@ -1065,9 +1052,9 @@ mod tests {
     ///    the sampling threshold is not passing everything by accident.
     /// 3. Changing the dataset really changes those pixels.
     #[test]
-    fn mark_chart_benar_benar_sampai_ke_piksel() {
+    fn chart_marks_really_reach_the_pixels() {
         let Ok(gpu) = silka_renderer::Gpu::headless() else {
-            eprintln!("dilewati: tidak ada GPU untuk render headless");
+            eprintln!("skipped: no GPU for headless rendering");
             return;
         };
 
@@ -1075,52 +1062,55 @@ mod tests {
         // the very atlas the layout measured against (§3.3).
         let fonts = active_fonts();
         let theme = Theme::cupertino(Appearance::Dark);
-        let mut ui = aplikasi_dengan(Preset::Cupertino, Appearance::Dark);
+        let mut ui = application_with(Preset::Cupertino, Appearance::Dark);
         ui.frame();
         // Springs settled: what is measured is the finished chart, not a frame
         // caught halfway through its entrance.
-        selesaikan(&mut ui);
+        finish(&mut ui);
 
         let mut target = silka_renderer::OffscreenTarget::new(
             &gpu,
-            silka_renderer::SurfaceGeometry::from_logical(VIEWPORT, SKALA),
+            silka_renderer::SurfaceGeometry::from_logical(VIEWPORT, SCALE),
         )
         .expect("target headless");
-        let gambar = |ui: &AppRuntime, target: &mut silka_renderer::OffscreenTarget| {
+        let draw = |ui: &AppRuntime, target: &mut silka_renderer::OffscreenTarget| {
             fonts
-                .with(|mesin| target.render_with_glyphs(&gpu, ui.scene(), mesin))
-                .expect("render halaman chart")
+                .with(|engine| target.render_with_glyphs(&gpu, ui.scene(), engine))
+                .expect("render the chart page")
         };
 
-        let latar = [theme.color.background, theme.color.surface];
-        let kotak = kotak_chart(&ui, NAMA_GARIS);
+        let background = [theme.color.background, theme.color.surface];
+        let bounds = chart_box(&ui, LINE_NAME);
 
-        let sebelum = gambar(&ui, &mut target);
-        let (n0, h0) = cuplik(&sebelum, kotak, latar);
+        let before = draw(&ui, &mut target);
+        let (n0, h0) = snippet(&before, bounds, background);
         assert!(
             n0 > 500,
-            "chart garis nyaris tidak tergambar: hanya {n0} piksel bukan-latar"
+            "the line chart is barely drawn: only {n0} non-background pixels"
         );
 
         // Negative control: the page's top padding, above the title, must be
         // exactly background.
-        let kosong = silka_paint::Rect::new(0.0, 0.0, VIEWPORT.width, theme.space(4.0));
+        let empty = silka_paint::Rect::new(0.0, 0.0, VIEWPORT.width, theme.space(4.0));
         assert_eq!(
-            cuplik(&sebelum, kosong, latar).0,
+            snippet(&before, empty, background).0,
             0,
-            "ambang sampel salah: pita kosong sudah punya piksel bukan-latar"
+            "wrong sample threshold: the empty band already has non-background pixels"
         );
 
         // A new dataset must move pixels, not merely state.
-        let tombol = kotak_chart(&ui, TOMBOL_DATA).center();
-        klik(&mut ui, tombol);
+        let button = chart_box(&ui, DATA_BUTTON).center();
+        click(&mut ui, button);
         ui.frame();
-        selesaikan(&mut ui);
+        finish(&mut ui);
 
-        let sesudah = gambar(&ui, &mut target);
-        let (n1, h1) = cuplik(&sesudah, kotak, latar);
-        assert!(n1 > 500, "chart hilang setelah data berganti: {n1} piksel");
-        assert_ne!(h0, h1, "data baru tidak mengubah satu piksel pun");
+        let after = draw(&ui, &mut target);
+        let (n1, h1) = snippet(&after, bounds, background);
+        assert!(
+            n1 > 500,
+            "the chart disappeared after the data changed: {n1} pixels"
+        );
+        assert_ne!(h0, h1, "the new data did not change a single pixel");
     }
 
     /// Put every chart spring at its destination, then draw the frame.
@@ -1128,7 +1118,7 @@ mod tests {
     /// `AppRuntime::animate` is the only door to a mutable tree, and it is also
     /// the door the real shell uses — so settling this way exercises the same
     /// wiring rather than reaching around it.
-    fn selesaikan(ui: &mut AppRuntime) {
+    fn finish(ui: &mut AppRuntime) {
         ui.animate(|tree, _tick| {
             silka_chart::settle(tree);
             silka_core::scheduler::Dirty::PAINT
@@ -1137,19 +1127,19 @@ mod tests {
     }
 
     /// One full click through the input layer: move, press, release.
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         use silka_core::input::PointerButton;
         let t = std::time::Duration::from_millis(10);
         ui.dispatch(&Event::Pointer(PointerEvent::new(
             PointerPhase::Move,
-            titik,
+            point,
             t,
         )));
         ui.dispatch(&Event::Pointer(
-            PointerEvent::new(PointerPhase::Down, titik, t).button(PointerButton::Primary),
+            PointerEvent::new(PointerPhase::Down, point, t).button(PointerButton::Primary),
         ));
         ui.dispatch(&Event::Pointer(
-            PointerEvent::new(PointerPhase::Up, titik, t).button(PointerButton::Primary),
+            PointerEvent::new(PointerPhase::Up, point, t).button(PointerButton::Primary),
         ));
     }
 
@@ -1163,16 +1153,16 @@ mod tests {
     /// looking finds in five seconds.
     ///
     /// ```text
-    /// cargo test -p silka-gallery chart::tests::tulis_cuplikan -- --ignored
+    /// cargo test -p silka-gallery chart::tests::write_snapshots_for_review -- --ignored
     /// ```
     #[test]
-    #[ignore = "alat bantu tinjauan visual, bukan gerbang"]
-    fn tulis_cuplikan_untuk_ditinjau() {
+    #[ignore = "a visual review aid, not a gate"]
+    fn write_snapshots_for_review() {
         let Ok(gpu) = silka_renderer::Gpu::headless() else {
-            eprintln!("dilewati: tidak ada GPU untuk render headless");
+            eprintln!("skipped: no GPU for headless rendering");
             return;
         };
-        for (nama, preset, appearance) in [
+        for (name, preset, appearance) in [
             ("cupertino-dark", Preset::Cupertino, Appearance::Dark),
             ("tailwind-light", Preset::Tailwind, Appearance::Light),
         ] {
@@ -1180,38 +1170,41 @@ mod tests {
             // point is to see what a user sees, not to be deterministic.
             let fonts = silka_widgets::Fonts::new();
             silka_widgets::install_fonts(&fonts);
-            let mut ui = aplikasi_dengan(preset, appearance);
+            let mut ui = application_with(preset, appearance);
             ui.frame();
-            selesaikan(&mut ui);
+            finish(&mut ui);
             let mut target = silka_renderer::OffscreenTarget::new(
                 &gpu,
-                silka_renderer::SurfaceGeometry::from_logical(VIEWPORT, SKALA),
+                silka_renderer::SurfaceGeometry::from_logical(VIEWPORT, SCALE),
             )
             .expect("target headless");
             let img = fonts
                 .with(|m| target.render_with_glyphs(&gpu, ui.scene(), m))
-                .expect("render halaman chart");
+                .expect("render the chart page");
             // width, height, then raw RGBA — no PNG encoder is worth a
             // dependency for a debugging aid.
             let mut buf = Vec::with_capacity(img.pixels().len() + 8);
             buf.extend_from_slice(&img.width().to_le_bytes());
             buf.extend_from_slice(&img.height().to_le_bytes());
             buf.extend_from_slice(img.pixels());
-            let path = std::env::temp_dir().join(format!("silka-chart-{nama}.rgba"));
-            std::fs::write(&path, buf).expect("tulis cuplikan");
-            eprintln!("cuplikan: {}", path.display());
+            let path = std::env::temp_dir().join(format!("silka-chart-{name}.rgba"));
+            std::fs::write(&path, buf).expect("write the snapshot");
+            eprintln!("snapshot: {}", path.display());
         }
     }
 
     #[test]
-    fn data_deterministik_agar_uji_tidak_goyah() {
+    fn the_data_is_deterministic_so_the_tests_do_not_flake() {
         // "New data" has to be reproducible, otherwise every test on this page
         // becomes a coin flip.
-        let a = harian(7);
-        let b = harian(7);
-        assert_eq!(a.len(), HARI);
-        assert!(a.iter().zip(&b).all(|(x, y)| x.masuk == y.masuk));
-        assert!(harian(8).iter().zip(&a).any(|(x, y)| x.masuk != y.masuk));
+        let a = daily(7);
+        let b = daily(7);
+        assert_eq!(a.len(), DAY);
+        assert!(a.iter().zip(&b).all(|(x, y)| x.entering == y.entering));
+        assert!(daily(8)
+            .iter()
+            .zip(&a)
+            .any(|(x, y)| x.entering != y.entering));
         let _ = Size::ZERO;
     }
 }

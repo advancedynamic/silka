@@ -48,7 +48,7 @@ use super::MenuHandler;
 ///
 /// The same 0.9 s [`crate::select`] uses: long enough to type "Sing", short
 /// enough that a letter typed a minute later starts a fresh search.
-const JEDA_KETIK: Duration = Duration::from_millis(900);
+const TYPING_PAUSE: Duration = Duration::from_millis(900);
 
 /// The function key that opens a context menu from the keyboard.
 ///
@@ -162,12 +162,12 @@ impl MenuTriggerStyle {
         if self.indicator <= 0.0 {
             return self.padding;
         }
-        let ruang = self.gap + self.indicator;
+        let space = self.gap + self.indicator;
         let mut i = self.padding;
         if rtl {
-            i.left += ruang;
+            i.left += space;
         } else {
-            i.right += ruang;
+            i.right += space;
         }
         i
     }
@@ -217,8 +217,8 @@ pub struct MenuTriggerBox {
     /// An open waiting for its anchor (see the module docs).
     pending: Option<Pending>,
     /// The typeahead buffer and when its last letter arrived.
-    ketikan: String,
-    ketikan_pada: Duration,
+    typed: String,
+    typed_at: Duration,
 }
 
 impl MenuTriggerBox {
@@ -246,8 +246,8 @@ impl MenuTriggerBox {
             focused: false,
             rtl: false,
             pending: None,
-            ketikan: String::new(),
-            ketikan_pada: Duration::ZERO,
+            typed: String::new(),
+            typed_at: Duration::ZERO,
         }
     }
 
@@ -303,19 +303,19 @@ impl MenuTriggerBox {
 
     /// Advance every spring by one frame; true if anything moved.
     pub fn advance(&mut self, tick: &Tick) -> bool {
-        let mut bergeser = false;
+        let mut shifted = false;
         let bg0 = self.bg.position();
         tick.advance(&mut self.bg);
-        bergeser |= self.bg.position() != bg0;
+        shifted |= self.bg.position() != bg0;
 
         let r0 = self.ring_t.position();
         tick.advance(&mut self.ring_t);
-        bergeser |= self.ring_t.position() != r0;
+        shifted |= self.ring_t.position() != r0;
 
         let o0 = self.open_t.position();
         tick.advance(&mut self.open_t);
-        bergeser |= self.open_t.position() != o0;
-        bergeser
+        shifted |= self.open_t.position() != o0;
+        shifted
     }
 
     /// Settle every motion instantly (tests, snapshots, reduced-motion).
@@ -355,7 +355,7 @@ impl MenuTriggerBox {
     /// The handler is **cloned out first**: it almost always writes a signal,
     /// and a signal write may trigger anything — what it may not do is run
     /// while this node is still borrowed `&mut`.
-    pub(super) fn kirim(&self, intent: MenuIntent) {
+    pub(super) fn send(&self, intent: MenuIntent) {
         if let Some(h) = self.on_intent.clone() {
             h.emit(intent);
         }
@@ -366,43 +366,43 @@ impl MenuTriggerBox {
     /// The mirror is what makes two arrow keys arriving inside one frame
     /// produce two steps instead of the same step twice — the state in the
     /// application's signal only catches up at the next rebuild.
-    fn ajukan(&mut self, intent: MenuIntent) {
+    fn submit(&mut self, intent: MenuIntent) {
         let model = self.model.clone();
         self.state.apply(intent, &model);
-        self.kirim(intent);
+        self.send(intent);
     }
 
     /// Ask for the menu to be opened; the anchor follows one frame later.
-    fn minta_buka(&mut self, pending: Pending) {
+    fn request_open(&mut self, pending: Pending) {
         self.pending = Some(pending);
     }
 
     /// The entries of the level the keyboard is currently working in.
-    fn level_aktif(&self) -> Option<&[super::model::MenuEntry]> {
+    fn active_level(&self) -> Option<&[super::model::MenuEntry]> {
         self.model.level(&self.state.path())
     }
 
     /// The index a typed letter jumps to, with the native menu's buffer rules.
-    fn typeahead(&mut self, c: char, waktu: Duration) -> Option<usize> {
+    fn typeahead(&mut self, c: char, time: Duration) -> Option<usize> {
         if c.is_control() {
             return None;
         }
-        if waktu.saturating_sub(self.ketikan_pada) > JEDA_KETIK {
-            self.ketikan.clear();
+        if time.saturating_sub(self.typed_at) > TYPING_PAUSE {
+            self.typed.clear();
         }
-        self.ketikan_pada = waktu;
-        self.ketikan.extend(c.to_lowercase());
-        let dari = self.state.highlight;
-        let entries = self.level_aktif()?.to_vec();
-        if let Some(i) = typeahead(&entries, &self.ketikan, dari) {
+        self.typed_at = time;
+        self.typed.extend(c.to_lowercase());
+        let from = self.state.highlight;
+        let entries = self.active_level()?.to_vec();
+        if let Some(i) = typeahead(&entries, &self.typed, from) {
             return Some(i);
         }
         // A prefix that matches nothing falls back to the last letter alone,
         // instead of leaving the user stuck until the buffer times out.
-        if self.ketikan.chars().count() > 1 {
-            self.ketikan.clear();
-            self.ketikan.extend(c.to_lowercase());
-            return typeahead(&entries, &self.ketikan, dari);
+        if self.typed.chars().count() > 1 {
+            self.typed.clear();
+            self.typed.extend(c.to_lowercase());
+            return typeahead(&entries, &self.typed, from);
         }
         None
     }
@@ -420,15 +420,15 @@ impl MenuTriggerBox {
     }
 
     /// Handle one key press; true when it was ours.
-    fn tombol(&mut self, k: &silka_core::input::KeyEvent, bounds: Rect) -> bool {
-        let polos = k.modifiers.is_empty();
-        let boleh_ketik = polos || k.modifiers.is_exactly(Modifiers::SHIFT);
-        let maju = if self.rtl {
+    fn button(&mut self, k: &silka_core::input::KeyEvent, bounds: Rect) -> bool {
+        let plain = k.modifiers.is_empty();
+        let may_type = plain || k.modifiers.is_exactly(Modifiers::SHIFT);
+        let forward = if self.rtl {
             NamedKey::ArrowLeft
         } else {
             NamedKey::ArrowRight
         };
-        let mundur = if self.rtl {
+        let backward = if self.rtl {
             NamedKey::ArrowRight
         } else {
             NamedKey::ArrowLeft
@@ -442,15 +442,15 @@ impl MenuTriggerBox {
                 KeyCode::Named(NamedKey::Function(F10))
                     if k.modifiers.is_exactly(Modifiers::SHIFT) =>
                 {
-                    self.minta_buka(Pending::Rect);
+                    self.request_open(Pending::Rect);
                     true
                 }
                 KeyCode::Named(NamedKey::Enter)
                 | KeyCode::Named(NamedKey::Space)
                 | KeyCode::Named(NamedKey::ArrowDown)
-                    if polos && self.mode == MenuTriggerMode::Press =>
+                    if plain && self.mode == MenuTriggerMode::Press =>
                 {
-                    self.minta_buka(Pending::Rect);
+                    self.request_open(Pending::Rect);
                     true
                 }
                 _ => false,
@@ -458,49 +458,49 @@ impl MenuTriggerBox {
         }
 
         match &k.code {
-            KeyCode::Named(NamedKey::Escape) if polos => {
+            KeyCode::Named(NamedKey::Escape) if plain => {
                 // One level, not the whole menu: that is the difference between
                 // backing out of a submenu and losing your place entirely.
-                self.ajukan(MenuIntent::CloseLevel);
+                self.submit(MenuIntent::CloseLevel);
                 true
             }
-            KeyCode::Named(NamedKey::ArrowDown) if polos => {
-                self.ajukan(MenuIntent::Move(1));
+            KeyCode::Named(NamedKey::ArrowDown) if plain => {
+                self.submit(MenuIntent::Move(1));
                 true
             }
-            KeyCode::Named(NamedKey::ArrowUp) if polos => {
-                self.ajukan(MenuIntent::Move(-1));
+            KeyCode::Named(NamedKey::ArrowUp) if plain => {
+                self.submit(MenuIntent::Move(-1));
                 true
             }
-            KeyCode::Named(NamedKey::Home) if polos => {
-                self.ajukan(MenuIntent::First);
+            KeyCode::Named(NamedKey::Home) if plain => {
+                self.submit(MenuIntent::First);
                 true
             }
-            KeyCode::Named(NamedKey::End) if polos => {
-                self.ajukan(MenuIntent::Last);
+            KeyCode::Named(NamedKey::End) if plain => {
+                self.submit(MenuIntent::Last);
                 true
             }
-            KeyCode::Named(n) if *n == maju && polos => {
-                self.ajukan(MenuIntent::Descend);
+            KeyCode::Named(n) if *n == forward && plain => {
+                self.submit(MenuIntent::Descend);
                 true
             }
-            KeyCode::Named(n) if *n == mundur && polos && self.state.depth() > 0 => {
-                self.ajukan(MenuIntent::CloseLevel);
+            KeyCode::Named(n) if *n == backward && plain && self.state.depth() > 0 => {
+                self.submit(MenuIntent::CloseLevel);
                 true
             }
-            KeyCode::Named(NamedKey::Enter) | KeyCode::Named(NamedKey::Space) if polos => {
+            KeyCode::Named(NamedKey::Enter) | KeyCode::Named(NamedKey::Space) if plain => {
                 if let Some(index) = self.state.highlight {
                     let depth = self.state.depth();
-                    self.ajukan(MenuIntent::Activate { depth, index });
+                    self.submit(MenuIntent::Activate { depth, index });
                 }
                 true
             }
-            KeyCode::Character(c) if boleh_ketik => {
+            KeyCode::Character(c) if may_type => {
                 let c = *c;
                 match self.typeahead(c, k.time) {
                     Some(i) => {
                         let depth = self.state.depth();
-                        self.ajukan(MenuIntent::Highlight {
+                        self.submit(MenuIntent::Highlight {
                             depth,
                             index: Some(i),
                         });
@@ -529,23 +529,23 @@ impl RenderNode for MenuTriggerBox {
             return constraints.constrain(Size::new(0.0, self.style.min_height));
         }
         let child = ctx.child(0);
-        let isi = ctx.layout_child(child, constraints.deflate(insets).loosen());
+        let content = ctx.layout_child(child, constraints.deflate(insets).loosen());
         // A context region wraps its content exactly; a button also honours the
         // HIG hit target.
-        let tinggi_min = match self.mode {
+        let min_height = match self.mode {
             MenuTriggerMode::Press => self.style.min_height,
             MenuTriggerMode::Context => 0.0,
         };
         let size = constraints.constrain(Size::new(
-            isi.width + insets.horizontal(),
-            (isi.height + insets.vertical()).max(tinggi_min),
+            content.width + insets.horizontal(),
+            (content.height + insets.vertical()).max(min_height),
         ));
         let x = if self.rtl {
-            (size.width - insets.right - isi.width).max(insets.left)
+            (size.width - insets.right - content.width).max(insets.left)
         } else {
             insets.left
         };
-        let y = ((size.height - isi.height) / 2.0).max(0.0);
+        let y = ((size.height - content.height) / 2.0).max(0.0);
         ctx.place_child(child, Point::new(x, y));
         size
     }
@@ -554,8 +554,8 @@ impl RenderNode for MenuTriggerBox {
         let bounds = crate::button::drawn_rect(ctx.local_bounds(), self.style.drawn_height);
         let bg = self.bg.position();
         let border = self.style.border_for(self.disabled);
-        let ada_border = self.style.border_width > 0.0 && border.a > 0.0;
-        if bg.a > 0.0 || ada_border || self.style.shadows.is_visible() {
+        let has_border = self.style.border_width > 0.0 && border.a > 0.0;
+        if bg.a > 0.0 || has_border || self.style.shadows.is_visible() {
             let quad = Quad::new(bounds)
                 .background(bg)
                 .corners(self.style.corners)
@@ -566,16 +566,16 @@ impl RenderNode for MenuTriggerBox {
         // The focus ring is drawn **outside** the box so it never covers the
         // label (the AppKit habit), and it grows on a spring.
         let ring = self.ring_t.position().clamp(0.0, 1.0);
-        let tebal = self.style.focus_ring_width * ring;
-        if tebal > 0.0 && self.style.focus_ring.a > 0.0 {
-            let luar = bounds.deflate(Insets::all(-tebal));
+        let thickness = self.style.focus_ring_width * ring;
+        if thickness > 0.0 && self.style.focus_ring.a > 0.0 {
+            let outer = bounds.deflate(Insets::all(-thickness));
             let corners = Corners::new(
-                CornerRadii::all(self.style.corners.radii.max() + tebal),
+                CornerRadii::all(self.style.corners.radii.max() + thickness),
                 self.style.corners.style,
             );
             ctx.quad(
-                Quad::new(luar).corners(corners).border(
-                    tebal,
+                Quad::new(outer).corners(corners).border(
+                    thickness,
                     self.style
                         .focus_ring
                         .with_alpha(self.style.focus_ring.a * ring),
@@ -586,23 +586,23 @@ impl RenderNode for MenuTriggerBox {
         ctx.paint_children();
 
         // The disclosure triangle flips as the menu opens and closes.
-        let kotak = self.indicator_rect(bounds);
-        let warna = self.style.indicator_color;
-        if warna.a > 0.0 && kotak.size.width > 0.0 {
+        let area_box = self.indicator_rect(bounds);
+        let color = self.style.indicator_color;
+        if color.a > 0.0 && area_box.size.width > 0.0 {
             let p = self.open_t.position();
-            let tinggi_bilah = kotak.size.height / 5.0;
-            let bentuk = Corners::uniform(tinggi_bilah / 2.0, self.style.corners.style);
+            let bar_height = area_box.size.height / 5.0;
+            let shape = Corners::uniform(bar_height / 2.0, self.style.corners.style);
             for i in 0..5 {
-                let w = crate::select::bar_width(kotak.size.width, i, p);
+                let w = crate::select::bar_width(area_box.size.width, i, p);
                 if w < 0.5 {
                     continue;
                 }
-                let x = kotak.min_x() + (kotak.size.width - w) / 2.0;
-                let y = kotak.min_y() + i as f32 * tinggi_bilah;
+                let x = area_box.min_x() + (area_box.size.width - w) / 2.0;
+                let y = area_box.min_y() + i as f32 * bar_height;
                 ctx.quad(
-                    Quad::new(Rect::new(x, y, w, tinggi_bilah))
-                        .background(warna)
-                        .corners(bentuk),
+                    Quad::new(Rect::new(x, y, w, bar_height))
+                        .background(color)
+                        .corners(shape),
                 );
             }
         }
@@ -678,8 +678,8 @@ impl RenderNode for MenuTriggerBox {
             return;
         }
 
-        let sebelum = (self.hovered, self.pressed, self.focused);
-        let tombol_buka = match self.mode {
+        let before = (self.hovered, self.pressed, self.focused);
+        let open_button = match self.mode {
             MenuTriggerMode::Press => PointerButton::Primary,
             MenuTriggerMode::Context => PointerButton::Secondary,
         };
@@ -690,7 +690,7 @@ impl RenderNode for MenuTriggerBox {
                 // Deliberately does not cancel `pressed`: a captured pointer is
                 // free to wander out and back while the button is held.
                 PointerPhase::Leave if self.mode == MenuTriggerMode::Press => self.hovered = false,
-                PointerPhase::Down if p.button == Some(tombol_buka) => {
+                PointerPhase::Down if p.button == Some(open_button) => {
                     self.pressed = true;
                     ctx.capture_pointer();
                     // Focus follows the click, because focus is what owns the
@@ -698,20 +698,20 @@ impl RenderNode for MenuTriggerBox {
                     ctx.request_focus();
                     ctx.handled();
                 }
-                PointerPhase::Up if p.button == Some(tombol_buka) => {
-                    let di_dalam = self.style.corners.contains(ctx.size(), ctx.local());
-                    let aktif = self.pressed && di_dalam;
+                PointerPhase::Up if p.button == Some(open_button) => {
+                    let inside = self.style.corners.contains(ctx.size(), ctx.local());
+                    let active = self.pressed && inside;
                     self.pressed = false;
                     ctx.release_pointer();
                     ctx.handled();
-                    if aktif {
+                    if active {
                         // Retarget first, then act: the handler is free to
                         // rebuild this node right away.
                         self.retarget();
                         if self.state.open {
-                            self.ajukan(MenuIntent::Close);
+                            self.submit(MenuIntent::Close);
                         } else {
-                            self.minta_buka(match self.mode {
+                            self.request_open(match self.mode {
                                 MenuTriggerMode::Press => Pending::Rect,
                                 MenuTriggerMode::Context => Pending::At(ctx.local()),
                             });
@@ -725,7 +725,7 @@ impl RenderNode for MenuTriggerBox {
 
             Event::Key(k) if k.is_pressed() => {
                 let bounds = ctx.bounds();
-                if self.tombol(k, bounds) {
+                if self.button(k, bounds) {
                     ctx.handled();
                     ctx.request_paint();
                     ctx.request_animation();
@@ -739,7 +739,7 @@ impl RenderNode for MenuTriggerBox {
                     // Focus left while the menu was open: nothing would own the
                     // keyboard any more, so the menu goes with it.
                     if self.state.open {
-                        self.ajukan(MenuIntent::Close);
+                        self.submit(MenuIntent::Close);
                     }
                 }
             }
@@ -747,7 +747,7 @@ impl RenderNode for MenuTriggerBox {
             _ => {}
         }
 
-        if (self.hovered, self.pressed, self.focused) != sebelum {
+        if (self.hovered, self.pressed, self.focused) != before {
             self.retarget();
             ctx.request_paint();
             // Without this the next frame never arrives and the springs freeze
@@ -806,7 +806,7 @@ impl ViewNode for MenuTriggerProps {
             .expect("same view type means same render node type");
         let mut dirty = Dirty::NONE;
 
-        let keadaan_berubah =
+        let state_changed =
             n.style != self.style || n.state.open != self.state.open || n.disabled != self.disabled;
         if n.style != self.style {
             // Padding and minimum sizes are in here too, so a preset or density
@@ -831,7 +831,7 @@ impl ViewNode for MenuTriggerProps {
         if n.state != self.state {
             n.state = self.state.clone();
         }
-        if keadaan_berubah {
+        if state_changed {
             n.retarget();
             dirty |= Dirty::PAINT | Dirty::ANIMATION;
         }

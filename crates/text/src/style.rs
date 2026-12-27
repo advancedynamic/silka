@@ -5,8 +5,8 @@
 //! ```
 //! use silka_text::{FontWeight, TextStyle};
 //!
-//! let judul = TextStyle::new().size(28.0).weight(FontWeight::SEMIBOLD).tracking(-0.02);
-//! assert_eq!(judul.size, 28.0);
+//! let title = TextStyle::new().size(28.0).weight(FontWeight::SEMIBOLD).tracking(-0.02);
+//! assert_eq!(title.size, 28.0);
 //! ```
 //!
 //! The defaults are deliberately neutral (Inter 13pt regular); **widgets must
@@ -343,7 +343,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_masuk_akal_untuk_ui() {
+    fn defaults_are_sensible_for_ui() {
         let s = TextStyle::new();
         assert_eq!(s.family, FontFamily::Ui);
         assert_eq!(s.weight, FontWeight::REGULAR);
@@ -352,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn chaining_hanya_mengubah_yang_disebut() {
+    fn chaining_changes_only_what_is_named() {
         let s = TextStyle::new().size(17.0).weight(FontWeight::SEMIBOLD);
         assert_eq!(s.size, 17.0);
         assert_eq!(s.weight, FontWeight::SEMIBOLD);
@@ -361,7 +361,7 @@ mod tests {
     }
 
     #[test]
-    fn nilai_tak_masuk_akal_dijinakkan() {
+    fn unreasonable_values_are_tamed() {
         let s = TextStyle::new().size(-4.0).line_height(-1.0);
         assert_eq!(s.size, 0.0);
         assert_eq!(s.line_height, 0.0);
@@ -375,20 +375,20 @@ mod tests {
     }
 
     #[test]
-    fn single_line_mematikan_wrap() {
+    fn single_line_turns_off_wrap() {
         let s = TextStyle::new().single_line();
         assert_eq!(s.wrap, TextWrap::None);
         assert_eq!(s.max_lines, Some(1));
     }
 
     #[test]
-    fn tinggi_baris_dalam_poin() {
+    fn line_height_in_points() {
         let s = TextStyle::new().size(20.0).line_height(1.5);
         assert_eq!(s.line_height_px(), 30.0);
     }
 
     #[test]
-    fn kunci_style_membedakan_yang_berbeda_dan_menyamakan_yang_sama() {
+    fn style_key_separates_different_styles_and_unifies_equal_ones() {
         let a = TextStyle::new().size(13.0);
         let b = TextStyle::new().size(13.0);
         let c = TextStyle::new().size(13.5);
@@ -399,14 +399,14 @@ mod tests {
     }
 
     #[test]
-    fn nol_negatif_tidak_memecah_kunci() {
+    fn negative_zero_does_not_split_the_key() {
         let a = TextStyle::new().tracking(0.0);
         let b = TextStyle::new().tracking(-0.0);
         assert_eq!(a.key(), b.key());
     }
 
     #[test]
-    fn family_bernama_dibandingkan_per_isi() {
+    fn named_family_is_compared_by_content() {
         assert_eq!(FontFamily::named("Inter"), FontFamily::named("Inter"));
         assert_ne!(FontFamily::named("Inter"), FontFamily::named("Menlo"));
     }

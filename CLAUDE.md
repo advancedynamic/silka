@@ -12,7 +12,7 @@ cargo test --workspace
 
 cargo test -p silka-widgets --lib button::   # one module's unit tests
 cargo test -p silka-testing --test visual    # golden-image tests
-cargo test --release -p silka-testing --test waktu_frame -- --nocapture   # frame-time gate
+cargo test --release -p silka-testing --test frame_time -- --nocapture   # frame-time gate
 
 cargo run -p silka-gallery -- --page table --solo --preset tailwind --appearance dark
 cargo run -p silka-todo                      # the app built in docs/TUTORIAL.md
@@ -36,7 +36,7 @@ Goldens live in `crates/testing/tests/golden/`; failing captures go to `golden/a
 
 ## Architecture
 
-Dependencies point downward: `paint` ← `text`, `theme`, `renderer` ← `core` (not on `renderer`) ← `widgets` ← `chart`. `platform` joins `core` to `renderer`; `testing` sits on `platform`; `dist` (updates, crash reports) is separate and kept nearly dependency-free.
+Dependencies point downward: `paint` ← `text`, `theme`, `renderer` ← `core` (not on `renderer`) ← `widgets` ← `chart`. `platform` joins `core` to `renderer`; `testing` sits on `platform`; `silka` (`crates/silka`) sits on all of them and is the only crate an application needs; `dist` (updates, crash reports) is separate and kept nearly dependency-free.
 
 ### One frame
 
@@ -50,6 +50,18 @@ Dependencies point downward: `paint` ← `text`, `theme`, `renderer` ← `core` 
 Rendering happens only when something is dirty or a spring is moving. Never add a timer or assume a 16.6 ms frame; the platform supplies the vsync interval.
 
 `run_app` and `headless_app` (`crates/platform/src/window.rs`) assemble the same runtime, with and without a window. `silka_testing::Simulator` is built on the latter, so UI tests exercise the real assembly.
+
+### Writing an application
+
+New applications use `silka::app(title)…run(view)` and, for tests, `.test(view)` (`crates/silka/src/app.rs`); `scaffold` gives the title bar, sidebar, body and status bar. `examples/todo` and `examples/roster` do this. The other examples still assemble the runtime by hand; don't copy that into new code.
+
+`run_app` writes `Signal<Theme>` every frame, so setting that signal has no lasting effect. Change the theme through `ThemeControl`.
+
+These docs and templates are compiled or checked by tests, so a renamed API must be updated in them too:
+
+- `templates/*` (project templates for `cargo generate`, not workspace members): `crates/silka/tests/templates.rs`
+- `docs/COOKBOOK.md` and `crates/silka/README.md`: doctests of `silka`
+- `docs/TUTORIAL.md`: `examples/todo/tests/tutorial.rs` compares its `rust` blocks with the source of `examples/todo`
 
 ### Crate boundaries
 
@@ -79,4 +91,4 @@ To add a gallery page, write its module in `examples/gallery/src/` and add a var
 
 - `REKOMENDASI §…`, `KOMPONEN.md`, `INTEGRASI-NATIVE.md` and `STATUS.md`, cited throughout the code, are internal design notes in the gitignored `catatan/` folder and may not be present.
 - `AUDIT.md` is a dated snapshot, and some crate READMEs lag behind (for example "Known debt" in `crates/widgets/README.md`). Trust the code and the `lib.rs` module docs over both.
-- Write everything in English: identifiers, test names, assertion messages, comments and commit messages. Older code still has Indonesian names (`Halaman`, `jangkar`, most test names); do not copy that style into new code.
+- Write everything in English: identifiers, test names, assertion messages, comments and commit messages. The exceptions are the Indonesian locale data in `silka_core::locale` and the prose of `docs/TUTORIAL.md`.

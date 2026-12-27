@@ -151,8 +151,8 @@ impl TaffyBox {
     }
 
     fn set_style_if_changed(&mut self, node: TaffyNodeId, style: TaffyStyle) {
-        let sama = self.taffy.style(node).map(|s| *s == style).unwrap_or(false);
-        if !sama {
+        let same = self.taffy.style(node).map(|s| *s == style).unwrap_or(false);
+        if !same {
             self.taffy
                 .set_style(node, style)
                 .expect("the node belongs to this tree");
@@ -175,14 +175,14 @@ impl RenderNode for TaffyBox {
 
         // 1. Styles go down: the items first (they need `ctx`), then the
         //    container.
-        for (i, anak) in kids.iter().enumerate() {
-            let gaya = item_style(&ctx.child_layout_style(*anak), rtl);
+        for (i, child) in kids.iter().enumerate() {
+            let style = item_style(&ctx.child_layout_style(*child), rtl);
             let slot = self.slots[i];
-            self.set_style_if_changed(slot, gaya);
+            self.set_style_if_changed(slot, style);
         }
-        let gaya_wadah = container_style(&self.style, constraints, rtl);
+        let wrapper_style = container_style(&self.style, constraints, rtl);
         let root = self.root;
-        self.set_style_if_changed(root, gaya_wadah);
+        self.set_style_if_changed(root, wrapper_style);
 
         // Taffy has a cache of its own, and that cache **knows nothing** about
         // our children's content — a child's size comes from the measure
@@ -194,50 +194,46 @@ impl RenderNode for TaffyBox {
         self.invalidate_taffy_cache();
 
         // 2. Compute, with leaves measured through our box-constraints protocol.
-        let ruang = TaffySize {
+        let space = TaffySize {
             width: available(constraints.max_width),
             height: available(constraints.max_height),
         };
         {
-            let daftar = &kids;
+            let list = &kids;
             self.taffy
-                .compute_layout_with_measure(
-                    root,
-                    ruang,
-                    |diketahui, tersedia, _node, konteks, _| {
-                        let Some(i) = konteks.map(|i| *i) else {
-                            return TaffySize {
-                                width: 0.0,
-                                height: 0.0,
-                            };
+                .compute_layout_with_measure(root, space, |known, avail, _node, context, _| {
+                    let Some(i) = context.map(|i| *i) else {
+                        return TaffySize {
+                            width: 0.0,
+                            height: 0.0,
                         };
-                        let anak = daftar[i];
-                        let ukuran = ctx.measure_child(anak, leaf_constraints(diketahui, tersedia));
-                        TaffySize {
-                            width: ukuran.width,
-                            height: ukuran.height,
-                        }
-                    },
-                )
+                    };
+                    let child = list[i];
+                    let size = ctx.measure_child(child, leaf_constraints(known, avail));
+                    TaffySize {
+                        width: size.width,
+                        height: size.height,
+                    }
+                })
                 .expect("a taffy tree we assembled ourselves is always valid");
         }
 
         // 3. Sizes come up + the parent places.
-        for (i, anak) in kids.iter().enumerate() {
-            let hasil = *self
+        for (i, child) in kids.iter().enumerate() {
+            let result = *self
                 .taffy
                 .layout(self.slots[i])
                 .expect("the slot has already been laid out");
-            let ukuran = Size::new(hasil.size.width.max(0.0), hasil.size.height.max(0.0));
-            ctx.layout_child_measured(*anak, BoxConstraints::tight(ukuran));
-            ctx.place_child(*anak, Point::new(hasil.location.x, hasil.location.y));
+            let size = Size::new(result.size.width.max(0.0), result.size.height.max(0.0));
+            ctx.layout_child_measured(*child, BoxConstraints::tight(size));
+            ctx.place_child(*child, Point::new(result.location.x, result.location.y));
         }
 
-        let hasil = self
+        let result = self
             .taffy
             .layout(root)
             .expect("the root has already been laid out");
-        Size::new(hasil.size.width.max(0.0), hasil.size.height.max(0.0))
+        Size::new(result.size.width.max(0.0), result.size.height.max(0.0))
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
@@ -295,13 +291,13 @@ impl RenderNode for LayoutItem {
         if ctx.child_count() == 0 {
             return constraints.smallest();
         }
-        let anak = ctx.child(0);
+        let child = ctx.child(0);
         // `measured`, not `layout_child`: the constraints we pass down were
         // derived from measuring this same child, so it must not hold back dirty
         // propagation (see the module notes).
-        let ukuran = ctx.layout_child_measured(anak, constraints);
-        ctx.place_child(anak, Point::ZERO);
-        constraints.constrain(ukuran)
+        let size = ctx.layout_child_measured(child, constraints);
+        ctx.place_child(child, Point::ZERO);
+        constraints.constrain(size)
     }
 }
 
@@ -325,21 +321,21 @@ fn available(max: f32) -> AvailableSpace {
 /// [`ItemStyle::DEFAULT`] uses `shrink = 0`, so that size is never used to
 /// collapse anyone along the flex path.
 fn leaf_constraints(
-    diketahui: TaffySize<Option<f32>>,
-    tersedia: TaffySize<AvailableSpace>,
+    known: TaffySize<Option<f32>>,
+    avail: TaffySize<AvailableSpace>,
 ) -> BoxConstraints {
-    let (min_w, max_w) = leaf_axis(diketahui.width, tersedia.width);
-    let (min_h, max_h) = leaf_axis(diketahui.height, tersedia.height);
+    let (min_w, max_w) = leaf_axis(known.width, avail.width);
+    let (min_h, max_h) = leaf_axis(known.height, avail.height);
     BoxConstraints::new(min_w, max_w, min_h, max_h)
 }
 
-fn leaf_axis(diketahui: Option<f32>, tersedia: AvailableSpace) -> (f32, f32) {
-    match diketahui {
+fn leaf_axis(known: Option<f32>, avail: AvailableSpace) -> (f32, f32) {
+    match known {
         Some(v) => {
             let v = if v.is_finite() { v.max(0.0) } else { 0.0 };
             (v, v)
         }
-        None => match tersedia {
+        None => match avail {
             AvailableSpace::Definite(v) => (0.0, v.max(0.0)),
             AvailableSpace::MaxContent => (0.0, f32::INFINITY),
             AvailableSpace::MinContent => (0.0, 0.0),
@@ -547,13 +543,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn constraints_tak_hingga_menjadi_max_content() {
+    fn infinite_constraints_become_max_content() {
         assert_eq!(available(f32::INFINITY), AvailableSpace::MaxContent);
         assert_eq!(available(320.0), AvailableSpace::Definite(320.0));
     }
 
     #[test]
-    fn ukuran_yang_sudah_diketahui_menjadi_constraints_tight() {
+    fn an_already_known_size_becomes_tight_constraints() {
         let bc = leaf_constraints(
             TaffySize {
                 width: Some(120.0),
@@ -566,11 +562,11 @@ mod tests {
         );
         assert!(bc.has_tight_width());
         assert_eq!(bc.max_width, 120.0);
-        assert!(!bc.has_bounded_height(), "sumbu bebas tetap bebas");
+        assert!(!bc.has_bounded_height(), "a free axis stays free");
     }
 
     #[test]
-    fn min_content_menjadi_batas_nol() {
+    fn min_content_becomes_a_zero_bound() {
         let bc = leaf_constraints(
             TaffySize {
                 width: None,
@@ -581,28 +577,28 @@ mod tests {
                 height: AvailableSpace::MaxContent,
             },
         );
-        assert_eq!(bc.max_width, 0.0, "sesempit mungkin");
+        assert_eq!(bc.max_width, 0.0, "as narrow as possible");
         assert!(bc.max_height.is_infinite());
     }
 
     #[test]
-    fn wadah_dengan_constraints_tight_memakai_ukuran_pasti() {
+    fn a_container_with_tight_constraints_uses_a_definite_size() {
         let s = ContainerStyle::flex(Axis::Vertical);
-        let gaya = container_style(&s, BoxConstraints::tight(Size::new(300.0, 200.0)), false);
-        assert_eq!(gaya.size.width, Dimension::length(300.0));
-        assert_eq!(gaya.size.height, Dimension::length(200.0));
+        let style = container_style(&s, BoxConstraints::tight(Size::new(300.0, 200.0)), false);
+        assert_eq!(style.size.width, Dimension::length(300.0));
+        assert_eq!(style.size.height, Dimension::length(200.0));
     }
 
     #[test]
-    fn wadah_dengan_constraints_longgar_menyusut_ke_isi() {
+    fn a_container_with_loose_constraints_shrinks_to_its_content() {
         let s = ContainerStyle::flex(Axis::Vertical);
-        let gaya = container_style(&s, BoxConstraints::loose(Size::new(400.0, 400.0)), false);
-        assert!(gaya.size.width.is_auto(), "auto = seukuran isi");
-        assert_eq!(gaya.max_size.width, Dimension::length(400.0));
+        let style = container_style(&s, BoxConstraints::loose(Size::new(400.0, 400.0)), false);
+        assert!(style.size.width.is_auto(), "auto = the size of the content");
+        assert_eq!(style.max_size.width, Dimension::length(400.0));
     }
 
     #[test]
-    fn arah_baca_diteruskan_ke_taffy() {
+    fn the_reading_direction_is_forwarded_to_taffy() {
         let s = ContainerStyle::flex(Axis::Horizontal);
         let ltr = container_style(&s, BoxConstraints::UNBOUNDED, false);
         let rtl = container_style(&s, BoxConstraints::UNBOUNDED, true);
@@ -615,16 +611,16 @@ mod tests {
     }
 
     #[test]
-    fn grid_dengan_main_start_tidak_mematikan_stretch() {
+    fn a_grid_with_main_start_does_not_disable_stretch() {
         let g = ContainerStyle::grid();
-        let gaya = container_style(&g, BoxConstraints::UNBOUNDED, false);
-        assert!(gaya.justify_content.is_none());
-        assert_eq!(gaya.display, Display::Grid);
-        assert_eq!(gaya.justify_items, Some(AlignItems::STRETCH));
+        let style = container_style(&g, BoxConstraints::UNBOUNDED, false);
+        assert!(style.justify_content.is_none());
+        assert_eq!(style.display, Display::Grid);
+        assert_eq!(style.justify_items, Some(AlignItems::STRETCH));
     }
 
     #[test]
-    fn track_fr_menjadi_minmax_auto_fr() {
+    fn an_fr_track_becomes_minmax_auto_fr() {
         let t = track(&Track::fr(1.0));
         assert_eq!(
             t,
@@ -636,7 +632,7 @@ mod tests {
     }
 
     #[test]
-    fn penempatan_grid_dipetakan_lewat_helper_resmi() {
+    fn grid_placement_is_mapped_through_the_official_helper() {
         assert_eq!(placement(GridLine::Auto), GridPlacement::Auto);
         assert_eq!(placement(GridLine::Span(2)), GridPlacement::Span(2));
         // `GridPlacement::Line` wraps a private Taffy type; what matters is that
@@ -648,7 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn item_bawaan_tidak_menyusut_di_taffy() {
+    fn a_default_item_does_not_shrink_in_taffy() {
         let g = item_style(&ItemStyle::DEFAULT, false);
         assert_eq!(g.flex_grow, 0.0);
         assert_eq!(g.flex_shrink, 0.0);

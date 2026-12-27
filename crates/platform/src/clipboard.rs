@@ -11,9 +11,9 @@
 //! ```no_run
 //! use silka_platform::clipboard::clipboard;
 //!
-//! let mut papan = clipboard()?;
-//! papan.set_text("halo")?;
-//! assert_eq!(papan.text()?, "halo");
+//! let mut board = clipboard()?;
+//! board.set_text("good")?;
+//! assert_eq!(board.text()?, "good");
 //! # Ok::<(), silka_platform::clipboard::ClipboardError>(())
 //! ```
 //!
@@ -99,7 +99,7 @@ impl From<ImageError> for ClipboardError {
 /// Split out as a free function so the mapping is unit-testable without a
 /// clipboard: this is the part that decides whether "nothing copied yet" reads
 /// as a recoverable state or as a crash.
-fn dari_arboard(e: arboard::Error) -> ClipboardError {
+fn from_arboard(e: arboard::Error) -> ClipboardError {
     match e {
         arboard::Error::ContentNotAvailable => ClipboardError::Empty,
         arboard::Error::ClipboardOccupied => ClipboardError::Busy,
@@ -152,18 +152,18 @@ pub struct Clipboard {
 pub fn clipboard() -> Result<Clipboard, ClipboardError> {
     arboard::Clipboard::new()
         .map(|inner| Clipboard { inner })
-        .map_err(dari_arboard)
+        .map_err(from_arboard)
 }
 
 impl Clipboard {
     /// The clipboard's text, or [`ClipboardError::Empty`] when there is none.
     pub fn text(&mut self) -> Result<String, ClipboardError> {
-        self.inner.get_text().map_err(dari_arboard)
+        self.inner.get_text().map_err(from_arboard)
     }
 
     /// Put text on the clipboard.
     pub fn set_text(&mut self, text: impl Into<String>) -> Result<(), ClipboardError> {
-        self.inner.set_text(text.into()).map_err(dari_arboard)
+        self.inner.set_text(text.into()).map_err(from_arboard)
     }
 
     /// Put HTML on the clipboard, with a plain-text alternative for
@@ -178,13 +178,13 @@ impl Clipboard {
     ) -> Result<(), ClipboardError> {
         self.inner
             .set_html(html.into(), plain_text.map(|s| s.to_string()))
-            .map_err(dari_arboard)
+            .map_err(from_arboard)
     }
 
     /// The clipboard's image, as non-premultiplied RGBA.
     pub fn image(&mut self) -> Result<RgbaImage, ClipboardError> {
-        let data = self.inner.get_image().map_err(dari_arboard)?;
-        rgba_dari_arboard(&data)
+        let data = self.inner.get_image().map_err(from_arboard)?;
+        rgba_from_arboard(&data)
     }
 
     /// Put an image on the clipboard.
@@ -195,12 +195,12 @@ impl Clipboard {
                 height: image.height() as usize,
                 bytes: image.rgba().into(),
             })
-            .map_err(dari_arboard)
+            .map_err(from_arboard)
     }
 
     /// Empty the clipboard.
     pub fn clear(&mut self) -> Result<(), ClipboardError> {
-        self.inner.clear().map_err(dari_arboard)
+        self.inner.clear().map_err(from_arboard)
     }
 }
 
@@ -215,7 +215,7 @@ impl fmt::Debug for Clipboard {
 /// `arboard` reports the size as `usize` and the bytes as a `Cow`, with nothing
 /// tying the two together; a truncated buffer from the OS would otherwise show
 /// up as an out-of-bounds read the first time a pixel is looked at.
-fn rgba_dari_arboard(data: &arboard::ImageData<'_>) -> Result<RgbaImage, ClipboardError> {
+fn rgba_from_arboard(data: &arboard::ImageData<'_>) -> Result<RgbaImage, ClipboardError> {
     let width = u32::try_from(data.width).map_err(|_| ClipboardError::Conversion)?;
     let height = u32::try_from(data.height).map_err(|_| ClipboardError::Conversion)?;
     Ok(RgbaImage::new(width, height, data.bytes.as_ref())?)
@@ -226,43 +226,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clipboard_kosong_bukan_kegagalan_fatal() {
+    fn an_empty_clipboard_is_not_a_fatal_failure() {
         // "Nothing copied yet" is an ordinary state, not an OS failure.
         assert_eq!(
-            dari_arboard(arboard::Error::ContentNotAvailable),
+            from_arboard(arboard::Error::ContentNotAvailable),
             ClipboardError::Empty
         );
     }
 
     #[test]
-    fn clipboard_sibuk_bisa_dibedakan_untuk_dicoba_ulang() {
+    fn a_busy_clipboard_can_be_told_apart_for_a_retry() {
         assert_eq!(
-            dari_arboard(arboard::Error::ClipboardOccupied),
+            from_arboard(arboard::Error::ClipboardOccupied),
             ClipboardError::Busy
         );
         assert_eq!(
-            dari_arboard(arboard::Error::ClipboardNotSupported),
+            from_arboard(arboard::Error::ClipboardNotSupported),
             ClipboardError::Unsupported
         );
         assert_eq!(
-            dari_arboard(arboard::Error::ConversionFailure),
+            from_arboard(arboard::Error::ConversionFailure),
             ClipboardError::Conversion
         );
     }
 
     #[test]
-    fn galat_lain_tetap_membawa_pesannya() {
-        let e = dari_arboard(arboard::Error::Unknown {
-            description: "selat".into(),
+    fn other_errors_still_carry_their_message() {
+        let e = from_arboard(arboard::Error::Unknown {
+            description: "strait".into(),
         });
         match e {
-            ClipboardError::Os(m) => assert!(m.contains("selat"), "{m}"),
-            lain => panic!("harusnya Os, dapat {lain:?}"),
+            ClipboardError::Os(m) => assert!(m.contains("strait"), "{m}"),
+            other => panic!("should be Os, got {other:?}"),
         }
     }
 
     #[test]
-    fn gambar_arboard_dengan_ukuran_bohong_ditolak() {
+    fn an_arboard_image_with_a_false_size_is_rejected() {
         // A buffer shorter than width×height×4 would be an out-of-bounds read
         // the moment anything indexed into it.
         let data = arboard::ImageData {
@@ -271,28 +271,28 @@ mod tests {
             bytes: vec![0u8; 10].into(),
         };
         assert!(matches!(
-            rgba_dari_arboard(&data),
+            rgba_from_arboard(&data),
             Err(ClipboardError::Image(ImageError::WrongLength { .. }))
         ));
     }
 
     #[test]
-    fn gambar_arboard_yang_sah_terbawa_utuh() {
-        let mut bita = vec![0u8; 2 * 2 * 4];
-        bita[4..8].copy_from_slice(&[7, 8, 9, 10]);
+    fn a_valid_arboard_image_carries_over_intact() {
+        let mut data_bytes = vec![0u8; 2 * 2 * 4];
+        data_bytes[4..8].copy_from_slice(&[7, 8, 9, 10]);
         let data = arboard::ImageData {
             width: 2,
             height: 2,
-            bytes: bita.into(),
+            bytes: data_bytes.into(),
         };
-        let img = rgba_dari_arboard(&data).expect("ukuran cocok");
+        let img = rgba_from_arboard(&data).expect("the size matches");
         assert_eq!(img.width(), 2);
         assert_eq!(img.height(), 2);
         assert_eq!(img.pixel(1, 0), Some([7, 8, 9, 10]));
     }
 
     #[test]
-    fn galat_gambar_membawa_sumbernya() {
+    fn an_image_error_carries_its_source() {
         use std::error::Error as _;
         let e = ClipboardError::from(ImageError::Empty);
         assert!(e.source().is_some());

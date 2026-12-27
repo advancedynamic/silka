@@ -75,13 +75,14 @@
 //! (§2.6). Every spacing utility goes through [`SpaceToken`], so a custom brand
 //! preset that sets a different unit moves the whole UI at once.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use silka_paint::{Color, Corners, Insets, ShadowPair};
 use silka_text::{FontWeight, TextStyle};
 use silka_theme::typography::weight;
 use silka_theme::{ColorToken, FontToken, RadiusToken, ShadowToken, SpaceToken, Theme, Token};
 
+use crate::signals::Signal;
 use crate::tree::{Axis, CrossAlign, FlexWrap, FocusRing, LayoutMode, MainAlign, StateStyle};
 
 use super::primitives::{Decorated, ItemProps, LayoutProps, PadProps};
@@ -99,7 +100,22 @@ thread_local! {
     /// whole of one build pass, and threading it through every constructor
     /// would put `theme` in front of every second line of application code
     /// (§2.5 — the code has to *read* like Dart).
-    static TEMA_AKTIF: RefCell<Theme> = RefCell::new(Theme::default());
+    static ACTIVE_THEME: RefCell<Theme> = RefCell::new(Theme::default());
+
+    /// Where that theme came from, when it came from the application's own
+    /// signal. Resolving a token during a build then counts as reading it.
+    static THEME_SOURCE: Cell<Option<Signal<Theme>>> = const { Cell::new(None) };
+}
+
+/// Subscribe the component being built to the ambient theme.
+///
+/// `text("…")` reads the theme without naming it, so without this a component
+/// that never mentions the theme would keep the colours it was first built
+/// with when the OS goes dark.
+fn track_theme() {
+    if let Some(source) = THEME_SOURCE.get() {
+        source.track();
+    }
 }
 
 /// The theme styling utilities are currently resolving against.
@@ -134,7 +150,8 @@ thread_local! {
 /// # let _ = ColorToken::Accent;
 /// ```
 pub fn active_theme() -> Theme {
-    TEMA_AKTIF.with(|t| *t.borrow())
+    track_theme();
+    ACTIVE_THEME.with(|t| *t.borrow())
 }
 
 /// Run `f` with `theme` installed as the ambient theme.
@@ -160,21 +177,33 @@ pub fn active_theme() -> Theme {
 /// A theme change must still be paired with a rebuild: the values utilities
 /// produce are resolved at build time, so a component that is not rebuilt keeps
 /// the colors it was built with. Injecting the theme as a
-/// `Signal<Theme>` ([`crate::app::Env`]) is what marks the readers dirty.
+/// `Signal<Theme>` ([`crate::app::Env`]) is what marks the readers dirty; every
+/// component that resolves a token is one, whether or not it names the theme.
+/// A theme installed here by hand has no signal, so nothing follows it.
 pub fn with_theme<R>(theme: Theme, f: impl FnOnce() -> R) -> R {
-    struct Pulihkan(Theme);
+    install(theme, None, f)
+}
 
-    impl Drop for Pulihkan {
+/// [`with_theme`] for the application's own signal: components that resolve a
+/// token inside `f` are rebuilt when it changes.
+pub(crate) fn with_theme_signal<R>(source: Signal<Theme>, f: impl FnOnce() -> R) -> R {
+    install(source.peek(), Some(source), f)
+}
+
+fn install<R>(theme: Theme, source: Option<Signal<Theme>>, f: impl FnOnce() -> R) -> R {
+    struct Restore(Theme, Option<Signal<Theme>>);
+
+    impl Drop for Restore {
         fn drop(&mut self) {
-            TEMA_AKTIF.with(|t| *t.borrow_mut() = self.0);
+            ACTIVE_THEME.with(|t| *t.borrow_mut() = self.0);
+            THEME_SOURCE.set(self.1);
         }
     }
 
-    let _pulih = Pulihkan(TEMA_AKTIF.with(|t| {
-        let lama = *t.borrow();
-        *t.borrow_mut() = theme;
-        lama
-    }));
+    let _restore = Restore(
+        ACTIVE_THEME.with(|t| t.replace(theme)),
+        THEME_SOURCE.replace(source),
+    );
     f()
 }
 
@@ -182,8 +211,9 @@ pub fn with_theme<R>(theme: Theme, f: impl FnOnce() -> R) -> R {
 ///
 /// Private on purpose: outside this module a token should be *handed to* a
 /// utility, not resolved by hand.
-fn resolusi<T: Token>(token: T) -> T::Value {
-    TEMA_AKTIF.with(|t| token.resolve(&t.borrow()))
+fn resolve<T: Token>(token: T) -> T::Value {
+    track_theme();
+    ACTIVE_THEME.with(|t| token.resolve(&t.borrow()))
 }
 
 // ---------------------------------------------------------------------------
@@ -380,14 +410,14 @@ pub trait TextStyled {
 // ---------------------------------------------------------------------------
 
 /// Generate the `<side>_<step>()` shorthands for one spacing setter.
-macro_rules! langkah_spasi {
-    ($setter:ident, $sisi:literal, $($nama:ident => $token:ident),+ $(,)?) => {
+macro_rules! spacing_step {
+    ($setter:ident, $side:literal, $($name:ident => $token:ident),+ $(,)?) => {
         $(
             #[doc = concat!(
-                "`", stringify!($nama), "` — ", $sisi,
+                "`", stringify!($name), "` — ", $side,
                 " of [`SpaceToken::", stringify!($token), "`] on the 4pt scale."
             )]
-            pub fn $nama(self) -> Self {
+            pub fn $name(self) -> Self {
                 self.$setter(SpaceToken::$token)
             }
         )+
@@ -395,7 +425,7 @@ macro_rules! langkah_spasi {
 }
 
 /// Generate `rounded_*()` for a target that already has `rounded()`.
-macro_rules! pintasan_radius {
+macro_rules! radius_shortcut {
     () => {
         /// Square corners.
         pub fn rounded_none(self) -> Self {
@@ -444,7 +474,7 @@ impl<V: ViewNode + Decorated> Builder<V> {
     /// let _ = div().bg(ColorToken::Surface);
     /// ```
     pub fn bg(self, token: ColorToken) -> Self {
-        self.background(resolusi(token))
+        self.background(resolve(token))
     }
 
     /// **Escape hatch**: a background color that is not a token.
@@ -462,10 +492,10 @@ impl<V: ViewNode + Decorated> Builder<V> {
     /// under Tailwind, straight through to the shader and to hit-testing
     /// (§3.6).
     pub fn rounded(self, token: RadiusToken) -> Self {
-        self.corners(resolusi(token))
+        self.corners(resolve(token))
     }
 
-    pintasan_radius!();
+    radius_shortcut!();
 
     /// **Escape hatch**: corner geometry computed rather than named — e.g. half
     /// a control's height. Prefer [`Theme::corners`], which keeps the preset's
@@ -477,7 +507,7 @@ impl<V: ViewNode + Decorated> Builder<V> {
     /// The border color, named by its role (`Separator`, `Border`,
     /// `FocusRing`). Width comes from `border_1()`/`border_2()`/`border_4()`.
     pub fn border_color(self, token: ColorToken) -> Self {
-        let color = resolusi(token);
+        let color = resolve(token);
         self.map(move |p| p.decoration_mut().border_color = color)
     }
 
@@ -489,7 +519,7 @@ impl<V: ViewNode + Decorated> Builder<V> {
 
     /// No border.
     pub fn border_0(self) -> Self {
-        self.border_lebar(0.0)
+        self.border_width(0.0)
     }
 
     /// A **hairline** border: 1pt, the [`SpaceToken::Px`] token.
@@ -498,27 +528,27 @@ impl<V: ViewNode + Decorated> Builder<V> {
     /// one point regardless of the spacing scale, because it is about edge
     /// crispness rather than layout rhythm.
     pub fn border_1(self) -> Self {
-        self.border_lebar(resolusi(SpaceToken::Px))
+        self.border_width(resolve(SpaceToken::Px))
     }
 
     /// A 2pt border (half a step on the 4pt scale).
     pub fn border_2(self) -> Self {
-        self.border_lebar(resolusi(SpaceToken::S0_5))
+        self.border_width(resolve(SpaceToken::S0_5))
     }
 
     /// A 4pt border (one full step) — heavy emphasis, selection frames.
     pub fn border_4(self) -> Self {
-        self.border_lebar(resolusi(SpaceToken::S1))
+        self.border_width(resolve(SpaceToken::S1))
     }
 
     /// The width half of the border utilities.
-    fn border_lebar(self, width: f32) -> Self {
+    fn border_width(self, width: f32) -> Self {
         self.map(move |p| p.decoration_mut().border_width = width.max(0.0))
     }
 
     /// The paired ambient + key shadow of one elevation token (§3.6).
     pub fn elevation(self, token: ShadowToken) -> Self {
-        self.shadow(resolusi(token))
+        self.shadow(resolve(token))
     }
 
     /// Flush with the surface: no shadow.
@@ -559,13 +589,13 @@ impl<V: ViewNode + Decorated> Builder<V> {
 impl<V: ViewNode + Padded> Builder<V> {
     /// Padding on all four sides.
     pub fn p(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| *props.padding_mut() = Insets::all(v))
     }
 
     /// Padding on the left and right.
     pub fn px(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| {
             let i = props.padding_mut();
             i.left = v;
@@ -575,7 +605,7 @@ impl<V: ViewNode + Padded> Builder<V> {
 
     /// Padding on the top and bottom.
     pub fn py(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| {
             let i = props.padding_mut();
             i.top = v;
@@ -585,7 +615,7 @@ impl<V: ViewNode + Padded> Builder<V> {
 
     /// Padding at the top.
     pub fn pt(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| props.padding_mut().top = v)
     }
 
@@ -594,19 +624,19 @@ impl<V: ViewNode + Padded> Builder<V> {
     /// Physical, not "end": mirroring for RTL happens in layout (§9.8), so a
     /// value written here is the value that is drawn.
     pub fn pr(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| props.padding_mut().right = v)
     }
 
     /// Padding at the bottom.
     pub fn pb(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| props.padding_mut().bottom = v)
     }
 
     /// Padding on the left edge.
     pub fn pl(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| props.padding_mut().left = v)
     }
 
@@ -616,33 +646,33 @@ impl<V: ViewNode + Padded> Builder<V> {
         self.map(move |props| *props.padding_mut() = insets)
     }
 
-    langkah_spasi!(p, "padding on all sides",
+    spacing_step!(p, "padding on all sides",
         p_0 => None, p_px => Px, p_1 => S1, p_2 => S2, p_3 => S3, p_4 => S4, p_5 => S5,
         p_6 => S6, p_8 => S8, p_10 => S10, p_12 => S12, p_16 => S16, p_20 => S20, p_24 => S24);
 
-    langkah_spasi!(px, "horizontal padding",
+    spacing_step!(px, "horizontal padding",
         px_0 => None, px_px => Px, px_1 => S1, px_2 => S2, px_3 => S3, px_4 => S4, px_5 => S5,
         px_6 => S6, px_8 => S8, px_10 => S10, px_12 => S12, px_16 => S16, px_20 => S20,
         px_24 => S24);
 
-    langkah_spasi!(py, "vertical padding",
+    spacing_step!(py, "vertical padding",
         py_0 => None, py_px => Px, py_1 => S1, py_2 => S2, py_3 => S3, py_4 => S4, py_5 => S5,
         py_6 => S6, py_8 => S8, py_10 => S10, py_12 => S12, py_16 => S16, py_20 => S20,
         py_24 => S24);
 
-    langkah_spasi!(pt, "top padding",
+    spacing_step!(pt, "top padding",
         pt_0 => None, pt_px => Px, pt_1 => S1, pt_2 => S2, pt_3 => S3, pt_4 => S4, pt_5 => S5,
         pt_6 => S6, pt_8 => S8, pt_10 => S10, pt_12 => S12, pt_16 => S16);
 
-    langkah_spasi!(pr, "right padding",
+    spacing_step!(pr, "right padding",
         pr_0 => None, pr_px => Px, pr_1 => S1, pr_2 => S2, pr_3 => S3, pr_4 => S4, pr_5 => S5,
         pr_6 => S6, pr_8 => S8, pr_10 => S10, pr_12 => S12, pr_16 => S16);
 
-    langkah_spasi!(pb, "bottom padding",
+    spacing_step!(pb, "bottom padding",
         pb_0 => None, pb_px => Px, pb_1 => S1, pb_2 => S2, pb_3 => S3, pb_4 => S4, pb_5 => S5,
         pb_6 => S6, pb_8 => S8, pb_10 => S10, pb_12 => S12, pb_16 => S16);
 
-    langkah_spasi!(pl, "left padding",
+    spacing_step!(pl, "left padding",
         pl_0 => None, pl_px => Px, pl_1 => S1, pl_2 => S2, pl_3 => S3, pl_4 => S4, pl_5 => S5,
         pl_6 => S6, pl_8 => S8, pl_10 => S10, pl_12 => S12, pl_16 => S16);
 }
@@ -654,13 +684,13 @@ impl<V: ViewNode + Padded> Builder<V> {
 impl<V: ViewNode + Margined> Builder<V> {
     /// Margin on all four sides.
     pub fn m(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| *props.margin_mut() = Insets::all(v))
     }
 
     /// Margin on the left and right.
     pub fn mx(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| {
             let i = props.margin_mut();
             i.left = v;
@@ -670,7 +700,7 @@ impl<V: ViewNode + Margined> Builder<V> {
 
     /// Margin on the top and bottom.
     pub fn my(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| {
             let i = props.margin_mut();
             i.top = v;
@@ -680,25 +710,25 @@ impl<V: ViewNode + Margined> Builder<V> {
 
     /// Margin above.
     pub fn mt(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| props.margin_mut().top = v)
     }
 
     /// Margin to the right.
     pub fn mr(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| props.margin_mut().right = v)
     }
 
     /// Margin below.
     pub fn mb(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| props.margin_mut().bottom = v)
     }
 
     /// Margin to the left.
     pub fn ml(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.map(move |props| props.margin_mut().left = v)
     }
 
@@ -707,26 +737,26 @@ impl<V: ViewNode + Margined> Builder<V> {
         self.map(move |props| *props.margin_mut() = insets)
     }
 
-    langkah_spasi!(m, "margin on all sides",
+    spacing_step!(m, "margin on all sides",
         m_0 => None, m_1 => S1, m_2 => S2, m_3 => S3, m_4 => S4, m_6 => S6, m_8 => S8,
         m_12 => S12);
 
-    langkah_spasi!(mx, "horizontal margin",
+    spacing_step!(mx, "horizontal margin",
         mx_0 => None, mx_1 => S1, mx_2 => S2, mx_3 => S3, mx_4 => S4, mx_6 => S6, mx_8 => S8);
 
-    langkah_spasi!(my, "vertical margin",
+    spacing_step!(my, "vertical margin",
         my_0 => None, my_1 => S1, my_2 => S2, my_3 => S3, my_4 => S4, my_6 => S6, my_8 => S8);
 
-    langkah_spasi!(mt, "top margin",
+    spacing_step!(mt, "top margin",
         mt_0 => None, mt_1 => S1, mt_2 => S2, mt_3 => S3, mt_4 => S4, mt_6 => S6, mt_8 => S8);
 
-    langkah_spasi!(mr, "right margin",
+    spacing_step!(mr, "right margin",
         mr_0 => None, mr_1 => S1, mr_2 => S2, mr_3 => S3, mr_4 => S4, mr_6 => S6, mr_8 => S8);
 
-    langkah_spasi!(mb, "bottom margin",
+    spacing_step!(mb, "bottom margin",
         mb_0 => None, mb_1 => S1, mb_2 => S2, mb_3 => S3, mb_4 => S4, mb_6 => S6, mb_8 => S8);
 
-    langkah_spasi!(ml, "left margin",
+    spacing_step!(ml, "left margin",
         ml_0 => None, ml_1 => S1, ml_2 => S2, ml_3 => S3, ml_4 => S4, ml_6 => S6, ml_8 => S8);
 }
 
@@ -738,21 +768,21 @@ impl Builder<LayoutProps> {
     /// Lay children out in a **row** — `display: flex` with the web's default
     /// direction (§2.6).
     pub fn flex(self) -> Self {
-        self.sumbu(Axis::Horizontal)
+        self.axis(Axis::Horizontal)
     }
 
     /// Lay children out in a row. The explicit spelling of [`Builder::flex`].
     pub fn flex_row(self) -> Self {
-        self.sumbu(Axis::Horizontal)
+        self.axis(Axis::Horizontal)
     }
 
     /// Stack children downward — a [`div`]'s default.
     pub fn flex_col(self) -> Self {
-        self.sumbu(Axis::Vertical)
+        self.axis(Axis::Vertical)
     }
 
     /// Switch a container to flex mode along `axis`.
-    fn sumbu(self, axis: Axis) -> Self {
+    fn axis(self, axis: Axis) -> Self {
         self.map(move |p| {
             p.style.mode = LayoutMode::Flex;
             p.style.axis = axis;
@@ -831,7 +861,7 @@ impl Builder<LayoutProps> {
     /// The general form behind `gap_1()`…`gap_12()`, for the rare case where
     /// the step is computed rather than written.
     pub fn gap_token(self, token: SpaceToken) -> Self {
-        let v = resolusi(token);
+        let v = resolve(token);
         self.gap(v, v)
     }
 }
@@ -871,13 +901,13 @@ impl<V: ViewNode + TextStyled> Builder<V> {
     /// its own density (§2.7). The `text_*()` shorthands below are aliases onto
     /// the same roles for readers who think in Tailwind.
     pub fn font(self, token: FontToken) -> Self {
-        let gaya = resolusi(token);
+        let style = resolve(token);
         self.map(move |p| {
             let ts = p.text_style_mut();
-            ts.size = gaya.size;
-            ts.line_height = gaya.line_height;
-            ts.weight = FontWeight(gaya.weight);
-            ts.tracking = gaya.tracking;
+            ts.size = style.size;
+            ts.line_height = style.line_height;
+            ts.weight = FontWeight(style.weight);
+            ts.tracking = style.tracking;
         })
     }
 
@@ -918,22 +948,22 @@ impl<V: ViewNode + TextStyled> Builder<V> {
 
     /// Weight 400 — body text.
     pub fn font_regular(self) -> Self {
-        self.bobot(weight::REGULAR)
+        self.weight(weight::REGULAR)
     }
 
     /// Weight 500 — control labels.
     pub fn font_medium(self) -> Self {
-        self.bobot(weight::MEDIUM)
+        self.weight(weight::MEDIUM)
     }
 
     /// Weight 600 — HIG-style titles.
     pub fn font_semibold(self) -> Self {
-        self.bobot(weight::SEMIBOLD)
+        self.weight(weight::SEMIBOLD)
     }
 
     /// Weight 700 — large titles.
     pub fn font_bold(self) -> Self {
-        self.bobot(weight::BOLD)
+        self.weight(weight::BOLD)
     }
 
     /// Italic text (synthesized when the font has no italic master).
@@ -941,14 +971,14 @@ impl<V: ViewNode + TextStyled> Builder<V> {
         self.map(move |p| p.text_style_mut().italic = true)
     }
 
-    fn bobot(self, w: u16) -> Self {
+    fn weight(self, w: u16) -> Self {
         self.map(move |p| p.text_style_mut().weight = FontWeight(w))
     }
 
     /// The glyph color, named by its role (`Label`, `SecondaryLabel`,
     /// `OnAccent`, …).
     pub fn text_color(self, token: ColorToken) -> Self {
-        let color = resolusi(token);
+        let color = resolve(token);
         self.map(move |p| *p.text_color_mut() = color)
     }
 
@@ -966,7 +996,7 @@ impl<V: ViewNode + TextStyled> Builder<V> {
 impl Builder<super::InteractiveProps> {
     /// The resting background color, named by its role.
     pub fn bg(self, token: ColorToken) -> Self {
-        self.background(resolusi(token))
+        self.background(resolve(token))
     }
 
     /// **Escape hatch**: a resting background that is not a token. See
@@ -978,31 +1008,31 @@ impl Builder<super::InteractiveProps> {
     /// The background while the pointer is over it — the `SurfaceHover` /
     /// `AccentHover` roles.
     pub fn hover_bg(self, token: ColorToken) -> Self {
-        self.hover_background(resolusi(token))
+        self.hover_background(resolve(token))
     }
 
     /// The background while pressed — the `SurfacePressed` / `AccentPressed`
     /// roles.
     pub fn press_bg(self, token: ColorToken) -> Self {
-        self.press_background(resolusi(token))
+        self.press_background(resolve(token))
     }
 
     /// The corner geometry of one radius token — **and therefore the shape of
     /// the touch area**, since hit-testing reads the same corners (§3.6).
     pub fn rounded(self, token: RadiusToken) -> Self {
-        self.corners(resolusi(token))
+        self.corners(resolve(token))
     }
 
-    pintasan_radius!();
+    radius_shortcut!();
 
     /// The paired ambient + key shadow of one elevation token.
     pub fn elevation(self, token: ShadowToken) -> Self {
-        self.shadow(resolusi(token))
+        self.shadow(resolve(token))
     }
 
     /// A hairline border in the color of one role.
     pub fn border_1(self, token: ColorToken) -> Self {
-        self.border(resolusi(SpaceToken::Px), resolusi(token))
+        self.border(resolve(SpaceToken::Px), resolve(token))
     }
 
     /// The keyboard focus ring, in the color of one role — normally
@@ -1012,7 +1042,7 @@ impl Builder<super::InteractiveProps> {
     /// first-party control uses. The ring **grows and fades in** on a spring
     /// when focus arrives; nothing here has to ask for that.
     pub fn ring(self, token: ColorToken) -> Self {
-        self.focus_ring(resolusi(SpaceToken::S0_5), resolusi(token))
+        self.focus_ring(resolve(SpaceToken::S0_5), resolve(token))
     }
 }
 
@@ -1044,7 +1074,7 @@ impl Builder<super::InteractiveProps> {
 impl StateStyle {
     /// The background color in this state, named by its role.
     pub fn bg(mut self, token: ColorToken) -> Self {
-        self.background = Some(resolusi(token));
+        self.background = Some(resolve(token));
         self
     }
 
@@ -1057,7 +1087,7 @@ impl StateStyle {
 
     /// The border color in this state, named by its role.
     pub fn border_color(mut self, token: ColorToken) -> Self {
-        self.border_color = Some(resolusi(token));
+        self.border_color = Some(resolve(token));
         self
     }
 
@@ -1070,25 +1100,25 @@ impl StateStyle {
     /// No border in this state — the width animates down to zero rather than
     /// vanishing between two frames.
     pub fn border_0(self) -> Self {
-        self.border_lebar(0.0)
+        self.border_width(0.0)
     }
 
     /// A hairline (1pt) border in this state.
     pub fn border_1(self) -> Self {
-        self.border_lebar(resolusi(SpaceToken::Px))
+        self.border_width(resolve(SpaceToken::Px))
     }
 
     /// A 2pt border in this state.
     pub fn border_2(self) -> Self {
-        self.border_lebar(resolusi(SpaceToken::S0_5))
+        self.border_width(resolve(SpaceToken::S0_5))
     }
 
     /// A 4pt border in this state.
     pub fn border_4(self) -> Self {
-        self.border_lebar(resolusi(SpaceToken::S1))
+        self.border_width(resolve(SpaceToken::S1))
     }
 
-    fn border_lebar(mut self, width: f32) -> Self {
+    fn border_width(mut self, width: f32) -> Self {
         self.border_width = Some(width.max(0.0));
         self
     }
@@ -1098,7 +1128,7 @@ impl StateStyle {
     /// Only read from the `focused` state — the ring is what focus *is*, so it
     /// would mean nothing on `hover`.
     pub fn ring(mut self, token: ColorToken) -> Self {
-        self.ring = Some(FocusRing::new(resolusi(SpaceToken::S0_5), resolusi(token)));
+        self.ring = Some(FocusRing::new(resolve(SpaceToken::S0_5), resolve(token)));
         self
     }
 

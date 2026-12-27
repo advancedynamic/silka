@@ -37,15 +37,15 @@
 //! assert_eq!(theme.preset, Preset::Cupertino);
 //!
 //! // Widgets name roles, not numbers…
-//! let latar = theme.resolve(ColorToken::Surface);
-//! let sudut = theme.resolve(RadiusToken::Md);
+//! let background = theme.resolve(ColorToken::Surface);
+//! let corner = theme.resolve(RadiusToken::Md);
 //! let padding = theme.resolve(SpaceToken::S4);
-//! let judul = theme.resolve(FontToken::Title2);
-//! # let _ = (latar, sudut, padding, judul);
+//! let title = theme.resolve(FontToken::Title2);
+//! # let _ = (background, corner, padding, title);
 //!
 //! // …and the preset decides what comes out.
-//! let sama_tapi_web = theme.with_preset(Preset::Tailwind);
-//! assert_ne!(sudut.style, sama_tapi_web.resolve(RadiusToken::Md).style);
+//! let same_but_web = theme.with_preset(Preset::Tailwind);
+//! assert_ne!(corner.style, same_but_web.resolve(RadiusToken::Md).style);
 //! ```
 //!
 //! A third preset (a custom brand) only has to fill in the same tokens — no
@@ -431,71 +431,74 @@ mod tests {
     use super::*;
     use silka_paint::CornerStyle;
 
-    fn luminansi(c: Color) -> f32 {
+    fn luminance(c: Color) -> f32 {
         let [r, g, b, _] = c.to_linear();
         0.2126 * r + 0.7152 * g + 0.0722 * b
     }
 
     #[test]
-    fn default_adalah_cupertino_terang() {
+    fn default_is_cupertino_light() {
         let t = Theme::default();
         assert_eq!(t.preset, Preset::Cupertino);
         assert_eq!(t.appearance, Appearance::Light);
     }
 
     #[test]
-    fn dark_mode_mengubah_setiap_token_latar() {
+    fn dark_mode_changes_every_background_token() {
         for preset in Preset::ALL {
-            let terang = Theme::new(preset, Appearance::Light);
-            let gelap = Theme::new(preset, Appearance::Dark);
-            assert_ne!(
-                terang.color.background, gelap.color.background,
-                "{preset:?}"
-            );
-            assert_ne!(terang.color.label, gelap.color.label, "{preset:?}");
+            let light = Theme::new(preset, Appearance::Light);
+            let dark = Theme::new(preset, Appearance::Dark);
+            assert_ne!(light.color.background, dark.color.background, "{preset:?}");
+            assert_ne!(light.color.label, dark.color.label, "{preset:?}");
         }
     }
 
     #[test]
-    fn dark_mode_tidak_menyentuh_geometri_dan_skala() {
+    fn dark_mode_does_not_touch_geometry_and_scales() {
         // All that changes when the OS switches appearance is color (and how
         // dense the shadows are). If radius/spacing/fonts moved too, the whole
         // layout would shift at sunset.
         for preset in Preset::ALL {
-            let terang = Theme::new(preset, Appearance::Light);
-            let gelap = Theme::new(preset, Appearance::Dark);
-            assert_eq!(terang.radius, gelap.radius, "{preset:?}");
-            assert_eq!(terang.spacing, gelap.spacing, "{preset:?}");
-            assert_eq!(terang.typography, gelap.typography, "{preset:?}");
+            let light = Theme::new(preset, Appearance::Light);
+            let dark = Theme::new(preset, Appearance::Dark);
+            assert_eq!(light.radius, dark.radius, "{preset:?}");
+            assert_eq!(light.spacing, dark.spacing, "{preset:?}");
+            assert_eq!(light.typography, dark.typography, "{preset:?}");
         }
     }
 
     #[test]
-    fn teks_selalu_kontras_terhadap_latarnya() {
+    fn text_always_contrasts_with_its_background() {
         for preset in Preset::ALL {
-            let gelap = Theme::new(preset, Appearance::Dark);
-            assert!(luminansi(gelap.color.label) > luminansi(gelap.color.background));
-            let terang = Theme::new(preset, Appearance::Light);
-            assert!(luminansi(terang.color.label) < luminansi(terang.color.background));
+            let dark = Theme::new(preset, Appearance::Dark);
+            assert!(luminance(dark.color.label) > luminance(dark.color.background));
+            let light = Theme::new(preset, Appearance::Light);
+            assert!(luminance(light.color.label) < luminance(light.color.background));
         }
     }
 
     #[test]
-    fn konten_di_atas_aksen_kontras_terhadap_aksennya() {
+    fn content_on_accent_contrasts_with_the_accent() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
-                let beda = (luminansi(t.color.on_accent) - luminansi(t.color.accent)).abs();
-                assert!(beda > 0.2, "{preset:?}/{appearance:?}: kontras {beda}");
-                let beda =
-                    (luminansi(t.color.on_destructive) - luminansi(t.color.destructive)).abs();
-                assert!(beda > 0.2, "{preset:?}/{appearance:?}: kontras {beda}");
+                let differing = (luminance(t.color.on_accent) - luminance(t.color.accent)).abs();
+                assert!(
+                    differing > 0.2,
+                    "{preset:?}/{appearance:?}: contrast {differing}"
+                );
+                let differing =
+                    (luminance(t.color.on_destructive) - luminance(t.color.destructive)).abs();
+                assert!(
+                    differing > 0.2,
+                    "{preset:?}/{appearance:?}: contrast {differing}"
+                );
             }
         }
     }
 
     #[test]
-    fn cupertino_memakai_squircle_tailwind_memakai_arc() {
+    fn cupertino_uses_squircle_tailwind_uses_arc() {
         assert_eq!(
             Theme::cupertino(Appearance::Light).radius.style,
             CornerStyle::squircle()
@@ -507,12 +510,12 @@ mod tests {
     }
 
     #[test]
-    fn rounded_lg_tailwind_adalah_8px() {
+    fn tailwind_rounded_lg_is_8px() {
         assert_eq!(Theme::tailwind(Appearance::Dark).radius.lg, 8.0);
     }
 
     #[test]
-    fn corners_membawa_bentuk_preset() {
+    fn corners_carry_the_preset_shape() {
         let t = Theme::cupertino(Appearance::Dark);
         let c = t.corners(t.radius.lg);
         assert_eq!(c.radii.top_left, 14.0);
@@ -526,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn jalan_pintas_sepakat_dengan_resolve() {
+    fn shortcuts_agree_with_resolve() {
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Dark);
             assert_eq!(
@@ -542,30 +545,30 @@ mod tests {
     }
 
     #[test]
-    fn setiap_elevasi_adalah_ambient_plus_key() {
+    fn every_elevation_is_ambient_plus_key() {
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Light);
-            for (nama, pair) in [
+            for (name, pair) in [
                 ("sm", t.shadow.sm),
                 ("md", t.shadow.md),
                 ("lg", t.shadow.lg),
                 ("xl", t.shadow.xl),
             ] {
-                assert!(pair.is_visible(), "{preset:?} {nama} tidak terlihat");
+                assert!(pair.is_visible(), "{preset:?} {name} is not visible");
                 assert!(
                     pair.ambient.blur > pair.key.blur,
-                    "{preset:?} {nama}: ambient harus lebih lebar dari key",
+                    "{preset:?} {name}: ambient must be wider than key",
                 );
                 assert!(
                     pair.key.offset.y > 0.0,
-                    "{preset:?} {nama}: key harus punya arah cahaya (turun)",
+                    "{preset:?} {name}: key must have a light direction (down)",
                 );
             }
         }
     }
 
     #[test]
-    fn elevasi_lebih_tinggi_berarti_bayangan_lebih_lebar() {
+    fn higher_elevation_means_a_wider_shadow() {
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Light);
             assert!(
@@ -588,20 +591,20 @@ mod tests {
     }
 
     #[test]
-    fn dark_mode_memekatkan_bayangan() {
+    fn dark_mode_deepens_shadows() {
         for preset in Preset::ALL {
-            let terang = Theme::new(preset, Appearance::Light);
-            let gelap = Theme::new(preset, Appearance::Dark);
+            let light = Theme::new(preset, Appearance::Light);
+            let dark = Theme::new(preset, Appearance::Dark);
             assert!(
-                gelap.shadow.md.ambient.color.a > terang.shadow.md.ambient.color.a,
-                "{preset:?}: bayangan dark mode harus lebih pekat",
+                dark.shadow.md.ambient.color.a > light.shadow.md.ambient.color.a,
+                "{preset:?}: the dark mode shadow must be denser",
             );
-            assert!(gelap.shadow.md.ambient.color.a <= 1.0);
+            assert!(dark.shadow.md.ambient.color.a <= 1.0);
         }
     }
 
     #[test]
-    fn skala_spacing_4pt_di_kedua_preset() {
+    fn spacing_scale_is_4pt_in_both_presets() {
         for preset in Preset::ALL {
             let t = Theme::new(preset, Appearance::Light);
             assert_eq!(t.space(1.0), 4.0);
@@ -611,14 +614,14 @@ mod tests {
     }
 
     #[test]
-    fn switch_preset_mempertahankan_appearance() {
+    fn switch_preset_keeps_the_appearance() {
         let t = Theme::cupertino(Appearance::Dark).with_preset(Preset::Tailwind);
         assert_eq!(t.preset, Preset::Tailwind);
         assert_eq!(t.appearance, Appearance::Dark);
     }
 
     #[test]
-    fn switch_appearance_mempertahankan_preset() {
+    fn switch_appearance_keeps_the_preset() {
         let t = Theme::tailwind(Appearance::Light).with_appearance(Appearance::Dark);
         assert_eq!(t.preset, Preset::Tailwind);
         assert_eq!(t.color, Theme::tailwind(Appearance::Dark).color);
@@ -629,46 +632,46 @@ mod tests {
     /// back at `Comfortable` — density is a preference, not a customization
     /// that `with_appearance`/`with_preset` are entitled to discard.
     #[test]
-    fn switch_appearance_dan_preset_mempertahankan_density() {
-        let padat = Theme::cupertino(Appearance::Light).with_density(Density::Compact);
+    fn switching_appearance_and_preset_keeps_the_density() {
+        let compact = Theme::cupertino(Appearance::Light).with_density(Density::Compact);
 
-        let gelap = padat.with_appearance(Appearance::Dark);
-        assert_eq!(gelap.density, Density::Compact);
-        assert_eq!(gelap.spacing, padat.spacing);
-        assert_eq!(gelap.control, padat.control);
+        let dark = compact.with_appearance(Appearance::Dark);
+        assert_eq!(dark.density, Density::Compact);
+        assert_eq!(dark.spacing, compact.spacing);
+        assert_eq!(dark.control, compact.control);
 
-        let tailwind = padat.with_preset(Preset::Tailwind);
+        let tailwind = compact.with_preset(Preset::Tailwind);
         assert_eq!(tailwind.density, Density::Compact);
         assert!(tailwind.spacing.unit < Theme::tailwind(Appearance::Light).spacing.unit);
     }
 
     #[test]
-    fn appearance_toggle_bolak_balik() {
+    fn appearance_toggle_round_trips() {
         assert_eq!(Appearance::Light.toggled(), Appearance::Dark);
         assert_eq!(Appearance::Dark.toggled().toggled(), Appearance::Dark);
         assert!(Appearance::Dark.is_dark());
     }
 
     #[test]
-    fn nama_preset_stabil_untuk_cli() {
+    fn preset_names_are_stable_for_the_cli() {
         assert_eq!(Preset::Cupertino.name(), "cupertino");
         assert_eq!(Preset::Tailwind.name(), "tailwind");
         assert_eq!(Preset::ALL.len(), 2);
     }
 
     #[test]
-    fn brand_kustom_cukup_mengisi_token() {
+    fn custom_brand_only_needs_to_fill_tokens() {
         // A third preset with no new file: start from an existing preset and
         // swap its tokens. Widgets need to know nothing at all (§2.7).
-        let ungu = Color::hex(0x7C3AED);
+        let purple = Color::hex(0x7C3AED);
         let t = Theme::tailwind(Appearance::Dark)
-            .map_colors(|token, warna| match token {
-                ColorToken::Accent => ungu,
-                _ => warna,
+            .map_colors(|token, color| match token {
+                ColorToken::Accent => purple,
+                _ => color,
             })
             .with_spacing(SpacingTokens { unit: 8.0 });
 
-        assert_eq!(t.resolve(ColorToken::Accent), ungu);
+        assert_eq!(t.resolve(ColorToken::Accent), purple);
         assert_eq!(t.resolve(SpaceToken::S2), 16.0);
         // The other tokens are untouched.
         assert_eq!(
@@ -680,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn tiap_preset_menjawab_seluruh_kosakata_token() {
+    fn each_preset_answers_the_whole_token_vocabulary() {
         // If a token has no answer under one of the presets, any widget using
         // it would be "correct in one theme only" — exactly the failure this
         // architecture exists to prevent.

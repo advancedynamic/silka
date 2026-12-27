@@ -564,7 +564,7 @@ impl InputRouter {
     pub fn focus_node(&mut self, tree: &mut RenderTree, node: Option<NodeId>) -> Response {
         let mut out = Response::default();
         let change = self.focus.focus(tree, node);
-        self.terapkan_fokus(tree, change, &mut out);
+        self.apply_focus(tree, change, &mut out);
         out
     }
 
@@ -572,7 +572,7 @@ impl InputRouter {
     pub fn move_focus(&mut self, tree: &mut RenderTree, direction: FocusDirection) -> Response {
         let mut out = Response::default();
         let change = self.focus.move_focus(tree, direction);
-        self.terapkan_fokus(tree, change, &mut out);
+        self.apply_focus(tree, change, &mut out);
         out
     }
 
@@ -586,7 +586,7 @@ impl InputRouter {
     pub fn focus_first(&mut self, tree: &mut RenderTree, scope: NodeId) -> Response {
         let mut out = Response::default();
         let change = self.focus.focus_first(tree, scope);
-        self.terapkan_fokus(tree, change, &mut out);
+        self.apply_focus(tree, change, &mut out);
         out
     }
 
@@ -600,9 +600,9 @@ impl InputRouter {
         let mut out = Response::default();
         // A node that is **still alive** but stopped being focusable (e.g. a
         // button that was just disabled) is still told through `Focus::Lost`;
-        // one that has vanished cannot be, and `kirim_satu` skips it quietly.
+        // one that has vanished cannot be, and `send_one` skips it quietly.
         let change = self.focus.prune(tree);
-        self.terapkan_fokus(tree, change, &mut out);
+        self.apply_focus(tree, change, &mut out);
         for state in self.pointers.values_mut() {
             if let Some(cap) = state.capture {
                 if !tree.contains(cap) {
@@ -648,7 +648,7 @@ impl InputRouter {
                 PointerPhase::Down => {
                     state.velocity.reset();
                     state.velocity.add(event.time, event.position);
-                    state.click_count = hitung_klik(state, event, click);
+                    state.click_count = count_clicks(state, event, click);
                     state.last_click = event.button.map(|b| (b, event.position, event.time));
                 }
                 PointerPhase::Move | PointerPhase::Enter => {
@@ -667,7 +667,7 @@ impl InputRouter {
         } else {
             hit_test(tree, event.position)
         };
-        self.perbarui_hover(tree, event, &hit, &mut out);
+        self.update_hover(tree, event, &hit, &mut out);
 
         if event.phase == PointerPhase::Leave {
             return out;
@@ -679,13 +679,13 @@ impl InputRouter {
             out.click_count = event.click_count;
         }
 
-        let rute = match self.capture_of(event.id) {
-            Some(node) if tree.contains(node) => rute_dari_node(tree, node, event.position),
+        let route = match self.capture_of(event.id) {
+            Some(node) if tree.contains(node) => route_from_node(tree, node, event.position),
             _ => hit.path().to_vec(),
         };
 
         let mut sink = Sink::default();
-        let handled = self.kirim(tree, &rute, &Event::Pointer(event.clone()), &mut sink);
+        let handled = self.send(tree, &route, &Event::Pointer(event.clone()), &mut sink);
         out.handled = handled;
 
         // A release or a cancel always ends the capture, whatever the node
@@ -697,7 +697,7 @@ impl InputRouter {
         {
             sink.capture = Some(None);
         }
-        self.terapkan(tree, sink, Some(event.id), &mut out);
+        self.apply(tree, sink, Some(event.id), &mut out);
 
         // The cursor is asked for **after** the event reaches the node, not
         // before: a node whose cursor shape depends on where the pointer is
@@ -705,26 +705,26 @@ impl InputRouter {
         // only knows the answer once it has received that movement. Asking
         // first would mean the arrow cursor stays an arrow right on top of a
         // draggable handle — and the user never discovers it exists.
-        self.perbarui_kursor(tree, event.id, &mut out);
+        self.update_cursor(tree, event.id, &mut out);
         out
     }
 
-    fn perbarui_hover(
+    fn update_hover(
         &mut self,
         tree: &mut RenderTree,
         event: &PointerEvent,
         hit: &HitTestResult,
         out: &mut Response,
     ) {
-        let baru: Vec<NodeId> = hit.nodes().collect();
-        let lama = std::mem::take(&mut self.pointers.entry(event.id).or_default().hover);
-        if lama == baru {
-            self.pointers.entry(event.id).or_default().hover = baru;
+        let new: Vec<NodeId> = hit.nodes().collect();
+        let old = std::mem::take(&mut self.pointers.entry(event.id).or_default().hover);
+        if old == new {
+            self.pointers.entry(event.id).or_default().hover = new;
             return;
         }
 
         let mut sink = Sink::default();
-        for node in lama.iter().filter(|n| !baru.contains(n)) {
+        for node in old.iter().filter(|n| !new.contains(n)) {
             let mut e = event.clone();
             e.phase = PointerPhase::Leave;
             // The local coordinates still mean something even though the point
@@ -732,16 +732,16 @@ impl InputRouter {
             // it leave by" needs them.
             let origin = tree.global_offset(*node);
             let local = Point::new(e.position.x - origin.x, e.position.y - origin.y);
-            self.kirim_satu(tree, *node, local, &Event::Pointer(e), &mut sink);
+            self.send_one(tree, *node, local, &Event::Pointer(e), &mut sink);
         }
-        for entry in hit.path().iter().filter(|e| !lama.contains(&e.node)) {
+        for entry in hit.path().iter().filter(|e| !old.contains(&e.node)) {
             let mut e = event.clone();
             e.phase = PointerPhase::Enter;
-            self.kirim_satu(tree, entry.node, entry.local, &Event::Pointer(e), &mut sink);
+            self.send_one(tree, entry.node, entry.local, &Event::Pointer(e), &mut sink);
         }
-        self.pointers.entry(event.id).or_default().hover = baru;
-        self.terapkan(tree, sink, Some(event.id), out);
-        self.perbarui_kursor(tree, event.id, out);
+        self.pointers.entry(event.id).or_default().hover = new;
+        self.apply(tree, sink, Some(event.id), out);
+        self.update_cursor(tree, event.id, out);
     }
 
     /// Re-ask the hover chain for the cursor shape, and report it when it
@@ -751,15 +751,15 @@ impl InputRouter {
     /// so a node whose cursor shape depends on its own state (or on where the
     /// pointer is inside it) only has to update that state in `event`, and the
     /// answer here is already right within the same event.
-    fn perbarui_kursor(&mut self, tree: &RenderTree, id: PointerId, out: &mut Response) {
-        let kursor = self
+    fn update_cursor(&mut self, tree: &RenderTree, id: PointerId, out: &mut Response) {
+        let cursor = self
             .hover_of(id)
             .iter()
             .find_map(|n| tree.render(*n).and_then(|r| r.cursor()))
             .unwrap_or_default();
-        if kursor != self.cursor {
-            self.cursor = kursor;
-            out.cursor = Some(kursor);
+        if cursor != self.cursor {
+            self.cursor = cursor;
+            out.cursor = Some(cursor);
         }
     }
 
@@ -768,10 +768,10 @@ impl InputRouter {
     fn scroll(&mut self, tree: &mut RenderTree, event: &ScrollEvent) -> Response {
         self.modifiers = event.modifiers;
         let mut out = Response::default();
-        let rute = hit_test(tree, event.position).path().to_vec();
+        let route = hit_test(tree, event.position).path().to_vec();
         let mut sink = Sink::default();
-        out.handled = self.kirim(tree, &rute, &Event::Scroll(event.clone()), &mut sink);
-        self.terapkan(tree, sink, None, &mut out);
+        out.handled = self.send(tree, &route, &Event::Scroll(event.clone()), &mut sink);
+        self.apply(tree, sink, None, &mut out);
         out
     }
 
@@ -781,7 +781,7 @@ impl InputRouter {
         self.modifiers = event.modifiers;
         let mut out = Response::default();
 
-        let rute: Vec<HitEntry> = self
+        let route: Vec<HitEntry> = self
             .focus
             .path(tree)
             .into_iter()
@@ -790,13 +790,13 @@ impl InputRouter {
                 local: Point::ZERO,
             })
             .collect();
-        let mut rute = if rute.is_empty() {
+        let mut route = if route.is_empty() {
             vec![HitEntry {
                 node: tree.root(),
                 local: Point::ZERO,
             }]
         } else {
-            rute
+            route
         };
 
         // Rule 5: **Escape belongs to the gesture in flight.** A node holding a
@@ -809,32 +809,32 @@ impl InputRouter {
         // held with the mouse could swallow typing, which is a different and
         // much worse bug than the one being fixed.
         if event.is_pressed() && event.code.is(NamedKey::Escape) {
-            for node in self.node_tertangkap(tree) {
-                let mut depan = jalur_ke_akar(tree, node);
-                depan.retain(|e| !rute.iter().any(|r| r.node == e.node));
-                depan.extend(std::mem::take(&mut rute));
-                rute = depan;
+            for node in self.captured_node(tree) {
+                let mut front = path_to_root(tree, node);
+                front.retain(|e| !route.iter().any(|r| r.node == e.node));
+                front.extend(std::mem::take(&mut route));
+                route = front;
             }
         }
 
         let mut sink = Sink::default();
-        out.handled = self.kirim(tree, &rute, &Event::Key(event.clone()), &mut sink);
-        self.terapkan(tree, sink, None, &mut out);
+        out.handled = self.send(tree, &route, &Event::Key(event.clone()), &mut sink);
+        self.apply(tree, sink, None, &mut out);
 
         // Tab is focus navigation **only** when nobody else claims it (a text
         // area uses Tab for indentation) and only bare or with Shift — ⌘Tab
         // and Ctrl+Tab belong to the OS/application, not to widget traversal.
         if !out.handled && event.is_pressed() && event.code.is(NamedKey::Tab) {
-            let arah = if event.modifiers.is_exactly(Modifiers::SHIFT) {
+            let direction = if event.modifiers.is_exactly(Modifiers::SHIFT) {
                 Some(FocusDirection::Previous)
             } else if event.modifiers.is_exactly(Modifiers::NONE) {
                 Some(FocusDirection::Next)
             } else {
                 None
             };
-            if let Some(arah) = arah {
-                let change = self.focus.move_focus(tree, arah);
-                self.terapkan_fokus(tree, change, &mut out);
+            if let Some(direction) = direction {
+                let change = self.focus.move_focus(tree, direction);
+                self.apply_focus(tree, change, &mut out);
                 out.handled = true;
             }
         }
@@ -845,7 +845,7 @@ impl InputRouter {
 
     fn ime_event(&mut self, tree: &mut RenderTree, event: &ImeEvent) -> Response {
         let mut out = Response::default();
-        let Some(fokus) = self.focus.focused() else {
+        let Some(focus) = self.focus.focused() else {
             // No destination for the composition: do not leave the IME on by
             // itself.
             if self.ime.take().is_some() {
@@ -853,13 +853,13 @@ impl InputRouter {
             }
             return out;
         };
-        let rute = vec![HitEntry {
-            node: fokus,
+        let route = vec![HitEntry {
+            node: focus,
             local: Point::ZERO,
         }];
         let mut sink = Sink::default();
-        out.handled = self.kirim(tree, &rute, &Event::Ime(event.clone()), &mut sink);
-        self.terapkan(tree, sink, None, &mut out);
+        out.handled = self.send(tree, &route, &Event::Ime(event.clone()), &mut sink);
+        self.apply(tree, sink, None, &mut out);
         out
     }
 
@@ -869,7 +869,7 @@ impl InputRouter {
     /// it.
     /// Every node currently holding a pointer capture, ordered by pointer id so
     /// two fingers cannot make the outcome depend on hash order.
-    fn node_tertangkap(&self, tree: &RenderTree) -> Vec<NodeId> {
+    fn captured_node(&self, tree: &RenderTree) -> Vec<NodeId> {
         let mut id: Vec<PointerId> = self.pointers.keys().copied().collect();
         id.sort_by_key(|p| p.0);
         id.into_iter()
@@ -878,16 +878,16 @@ impl InputRouter {
             .collect()
     }
 
-    fn kirim(
+    fn send(
         &mut self,
         tree: &mut RenderTree,
-        rute: &[HitEntry],
+        route: &[HitEntry],
         event: &Event,
         sink: &mut Sink,
     ) -> bool {
         let mut handled = false;
-        for entry in rute {
-            self.sampaikan(tree, entry.node, entry.local, event, sink, &mut handled);
+        for entry in route {
+            self.deliver(tree, entry.node, entry.local, event, sink, &mut handled);
             if handled {
                 break;
             }
@@ -896,7 +896,7 @@ impl InputRouter {
     }
 
     /// Send to a single node only (enter/leave, focus, IME).
-    fn kirim_satu(
+    fn send_one(
         &mut self,
         tree: &mut RenderTree,
         node: NodeId,
@@ -905,10 +905,10 @@ impl InputRouter {
         sink: &mut Sink,
     ) {
         let mut handled = false;
-        self.sampaikan(tree, node, local, event, sink, &mut handled);
+        self.deliver(tree, node, local, event, sink, &mut handled);
     }
 
-    fn sampaikan(
+    fn deliver(
         &mut self,
         tree: &mut RenderTree,
         node: NodeId,
@@ -951,7 +951,7 @@ impl InputRouter {
     ///
     /// `pointer` is the pointer being processed; capture applies to it alone —
     /// a second finger on a touch screen must not get captured too.
-    fn terapkan(
+    fn apply(
         &mut self,
         tree: &mut RenderTree,
         sink: Sink,
@@ -982,15 +982,15 @@ impl InputRouter {
 
         if let Some(target) = sink.focus {
             let change = self.focus.focus(tree, target);
-            self.terapkan_fokus(tree, change, out);
+            self.apply_focus(tree, change, out);
         }
 
         if let Some((node, area)) = sink.ime {
-            self.terapkan_ime(node, area, out);
+            self.apply_ime(node, area, out);
         }
     }
 
-    fn terapkan_fokus(&mut self, tree: &mut RenderTree, change: FocusChange, out: &mut Response) {
+    fn apply_focus(&mut self, tree: &mut RenderTree, change: FocusChange, out: &mut Response) {
         if !change.changed() {
             return;
         }
@@ -998,7 +998,7 @@ impl InputRouter {
         out.dirty |= Dirty::PAINT;
         let mut sink = Sink::default();
         if let Some(lost) = change.lost {
-            self.kirim_satu(
+            self.send_one(
                 tree,
                 lost,
                 Point::ZERO,
@@ -1007,7 +1007,7 @@ impl InputRouter {
             );
         }
         if let Some(gained) = change.gained {
-            self.kirim_satu(
+            self.send_one(
                 tree,
                 gained,
                 Point::ZERO,
@@ -1019,7 +1019,7 @@ impl InputRouter {
         // A node losing focus usually turns the IME off and one gaining focus
         // turns it on — both through the same request slot.
         if let Some((node, area)) = sink.ime {
-            self.terapkan_ime(node, area, out);
+            self.apply_ime(node, area, out);
         }
         // An IME session owned by a node that no longer has focus must not be
         // left hanging.
@@ -1031,12 +1031,12 @@ impl InputRouter {
         }
     }
 
-    fn terapkan_ime(&mut self, node: NodeId, area: Option<Rect>, out: &mut Response) {
+    fn apply_ime(&mut self, node: NodeId, area: Option<Rect>, out: &mut Response) {
         match area {
             Some(area) => {
-                let permintaan = match self.ime {
-                    Some((owner, sebelumnya)) if owner == node => {
-                        if sebelumnya == area {
+                let request = match self.ime {
+                    Some((owner, previous)) if owner == node => {
+                        if previous == area {
                             None
                         } else {
                             Some(ImeRequest::Update { area })
@@ -1045,8 +1045,8 @@ impl InputRouter {
                     _ => Some(ImeRequest::Enable { area }),
                 };
                 self.ime = Some((node, area));
-                if permintaan.is_some() {
-                    out.ime = permintaan;
+                if request.is_some() {
+                    out.ime = request;
                 }
             }
             None => {
@@ -1061,48 +1061,48 @@ impl InputRouter {
 
 /// The route from a node up to the root with no local coordinates at all —
 /// for keyboard events, which have no position.
-fn jalur_ke_akar(tree: &RenderTree, node: NodeId) -> Vec<HitEntry> {
-    let mut rute = Vec::new();
+fn path_to_root(tree: &RenderTree, node: NodeId) -> Vec<HitEntry> {
+    let mut route = Vec::new();
     let mut cur = Some(node);
     while let Some(id) = cur {
         if !tree.contains(id) {
             break;
         }
-        rute.push(HitEntry {
+        route.push(HitEntry {
             node: id,
             local: Point::ZERO,
         });
         cur = tree.parent(id);
     }
-    rute
+    route
 }
 
 /// The route from a node up to the root, with local coordinates computed from
 /// the global offset — used while a pointer is captured.
-fn rute_dari_node(tree: &RenderTree, node: NodeId, position: Point) -> Vec<HitEntry> {
-    let mut rute = Vec::new();
+fn route_from_node(tree: &RenderTree, node: NodeId, position: Point) -> Vec<HitEntry> {
+    let mut route = Vec::new();
     let mut cur = Some(node);
     while let Some(id) = cur {
         if !tree.contains(id) {
             break;
         }
         let origin = tree.global_offset(id);
-        rute.push(HitEntry {
+        route.push(HitEntry {
             node: id,
             local: Point::new(position.x - origin.x, position.y - origin.y),
         });
         cur = tree.parent(id);
     }
-    rute
+    route
 }
 
-fn hitung_klik(state: &PointerState, event: &PointerEvent, config: ClickConfig) -> u32 {
+fn count_clicks(state: &PointerState, event: &PointerEvent, config: ClickConfig) -> u32 {
     let Some(button) = event.button else { return 0 };
     match state.last_click {
-        Some((sebelumnya, posisi, waktu))
-            if sebelumnya == button
-                && event.time.saturating_sub(waktu) <= config.interval
-                && jarak(posisi, event.position) <= config.distance =>
+        Some((previous, position, time))
+            if previous == button
+                && event.time.saturating_sub(time) <= config.interval
+                && distance(position, event.position) <= config.distance =>
         {
             state.click_count.saturating_add(1).max(2)
         }
@@ -1110,7 +1110,7 @@ fn hitung_klik(state: &PointerState, event: &PointerEvent, config: ClickConfig) 
     }
 }
 
-fn jarak(a: Point, b: Point) -> f32 {
+fn distance(a: Point, b: Point) -> f32 {
     let dx = a.x - b.x;
     let dy = a.y - b.y;
     (dx * dx + dy * dy).sqrt()

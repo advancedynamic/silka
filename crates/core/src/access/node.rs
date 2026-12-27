@@ -573,10 +573,10 @@ impl AccessTextSelection {
     pub fn from_bytes(text: &str, anchor: usize, focus: usize) -> Self {
         // Counted by walking, not by slicing: an index that lands inside a
         // character must come back as a number, never as a panic (§9.7).
-        let hitung = |batas: usize| text.char_indices().take_while(|(i, _)| *i < batas).count();
+        let count_up = |limit: usize| text.char_indices().take_while(|(i, _)| *i < limit).count();
         Self {
-            anchor: hitung(anchor),
-            focus: hitung(focus),
+            anchor: count_up(anchor),
+            focus: count_up(focus),
         }
     }
 }

@@ -32,12 +32,12 @@ use silka_platform::{window, NativeFlow};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The close request is refused once, so the veto path is visible without
     // the window becoming impossible to close.
-    let sudah_menolak = Rc::new(Cell::new(false));
-    let untuk_hook = sudah_menolak.clone();
+    let already_refused = Rc::new(Cell::new(false));
+    let for_hook = already_refused.clone();
 
     // Printed once per second at most: the point is to show that the handle is
     // reachable per frame, not to spam the terminal.
-    let frame_terakhir_dicetak = Cell::new(0u64);
+    let last_frame_printed = Cell::new(0u64);
 
     window("Escape hatch")
         .size(720.0, 480.0)
@@ -51,8 +51,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             polish_native(native);
         })
         .on_native_event(move |e| {
-            if e.is_close_requested() && !untuk_hook.get() {
-                untuk_hook.set(true);
+            if e.is_close_requested() && !for_hook.get() {
+                for_hook.set(true);
                 println!("close held by the native hook — close once more to quit");
                 // The framework never sees this event: the window stays open.
                 return NativeFlow::Consume;
@@ -63,9 +63,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // The escape hatch from inside a frame: the same handle, still
             // valid, still without a single wgpu or winit type in sight.
             if let Some(native) = ctx.native() {
-                let detik = ctx.elapsed().as_secs();
-                if detik != frame_terakhir_dicetak.get() {
-                    frame_terakhir_dicetak.set(detik);
+                let seconds = ctx.elapsed().as_secs();
+                if seconds != last_frame_printed.get() {
+                    last_frame_printed.set(seconds);
                     println!(
                         "frame {} — the handle is still alive: {}",
                         ctx.frame(),

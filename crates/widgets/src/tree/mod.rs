@@ -180,14 +180,14 @@ pub fn sync(tree: &mut RenderTree) -> Dirty {
 pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
     let mut dirty = sync(tree);
     for id in nodes(tree) {
-        let hasil = tree
+        let result = tree
             .node_mut_ref::<TreeBody>(id)
             .map(|b| (b.advance(tick), b.is_animating(), b.is_disclosing()));
-        let Some((berubah, bergerak, membuka)) = hasil else {
+        let Some((changed, moving, opening)) = result else {
             continue;
         };
-        if berubah {
-            if membuka {
+        if changed {
+            if opening {
                 tree.mark_needs_layout(id);
                 dirty |= Dirty::LAYOUT | Dirty::PAINT;
             } else {
@@ -195,7 +195,7 @@ pub fn advance(tree: &mut RenderTree, tick: &Tick) -> Dirty {
                 dirty |= Dirty::PAINT;
             }
         }
-        if bergerak {
+        if moving {
             dirty |= Dirty::ANIMATION;
         }
     }

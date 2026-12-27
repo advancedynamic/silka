@@ -409,14 +409,14 @@ mod tests {
     // -- align -------------------------------------------------------------
 
     #[test]
-    fn center_mengisi_kotaknya_dan_menaruh_anak_di_tengah() {
+    fn center_fills_its_box_and_puts_the_child_in_the_middle() {
         let (size, offset) = placed(center(child()), TextDirection::Ltr);
         assert_eq!(size, BOX);
         assert_eq!(offset, Point::new(80.0, 40.0));
     }
 
     #[test]
-    fn setiap_sudut_bernama_mendarat_sesuai_namanya() {
+    fn every_named_corner_lands_where_its_name_says() {
         for (alignment, expected) in [
             (Alignment::TOP_START, Point::new(0.0, 0.0)),
             (Alignment::TOP_END, Point::new(160.0, 0.0)),
@@ -430,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn start_dan_end_bertukar_di_dokumen_rtl() {
+    fn start_and_end_swap_in_an_rtl_document() {
         let (_, ltr) = placed(align(child()).top_start(), TextDirection::Ltr);
         let (_, rtl) = placed(align(child()).top_start(), TextDirection::Rtl);
         assert_eq!(ltr.x, 0.0);
@@ -440,7 +440,7 @@ mod tests {
     }
 
     #[test]
-    fn shrink_wrap_melepas_ruang_yang_ditawarkan() {
+    fn shrink_wrap_gives_up_the_offered_space() {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, align(child()).shrink_wrap());
         tree.layout(BoxConstraints::loose(BOX));
@@ -448,29 +448,29 @@ mod tests {
     }
 
     #[test]
-    fn sumbu_tanpa_batas_menyusut_ke_anak_bukan_ke_tak_hingga() {
+    fn an_unbounded_axis_shrinks_to_the_child_not_to_infinity() {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, center(child()));
         tree.layout(BoxConstraints::width(BOX.width));
         let size = tree.size(tree.children(tree.root())[0]);
         assert_eq!(size.width, BOX.width);
-        assert_eq!(size.height, CHILD.height, "ukuran tak hingga bukan ukuran");
+        assert_eq!(size.height, CHILD.height, "an infinite size is not a size");
     }
 
     #[test]
-    fn align_tidak_muncul_di_pohon_aksesibilitas() {
+    fn align_does_not_appear_in_the_accessibility_tree() {
         let mut tree = RenderTree::new();
-        reconcile(&mut tree, center(child().label("Isi")));
+        reconcile(&mut tree, center(child().label("Content")));
         tree.layout(BoxConstraints::tight(BOX));
         let a11y = tree.access_tree(None);
         let e = a11y
-            .find_label("Isi")
+            .find_label("Content")
             .unwrap_or_else(|| panic!("{}", a11y.dump()));
         assert_eq!(e.node.role, AccessRole::Label);
     }
 
     #[test]
-    fn alignment_ngawur_dijepit_bukan_dilempar_keluar_layar() {
+    fn an_absurd_alignment_is_clamped_not_thrown_off_screen() {
         let (_, offset) = placed(
             align(child()).alignment(Alignment::new(9.0, f32::NAN)),
             TextDirection::Ltr,
@@ -480,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn align_bisa_menggambar_latar_dari_token() {
+    fn align_can_draw_a_background_from_a_token() {
         use silka_theme::{Appearance, Theme};
 
         let t = Theme::cupertino(Appearance::Dark);
@@ -495,7 +495,7 @@ mod tests {
                     Command::Quad(q) => q.background == t.color_of(ColorToken::SurfaceSunken),
                     _ => false,
                 }),
-                "empty state = align yang menggambar"
+                "empty state = an align that draws"
             );
         });
     }
@@ -503,7 +503,7 @@ mod tests {
     // -- stack -------------------------------------------------------------
 
     #[test]
-    fn stack_sebesar_anak_terbesarnya() {
+    fn stack_is_as_large_as_its_largest_child() {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, stack([fixed(120.0, 60.0), fixed(40.0, 90.0)]));
         tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
@@ -514,20 +514,20 @@ mod tests {
     }
 
     #[test]
-    fn anak_stack_berbagi_satu_kotak_bukan_mengantre() {
+    fn stack_children_share_one_box_instead_of_queueing() {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, stack([fixed(120.0, 60.0), fixed(40.0, 20.0)]));
         tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
         let id = tree.children(tree.root())[0];
-        let anak = tree.children(id).to_vec();
+        let child = tree.children(id).to_vec();
         // Both start inside the same 120x60 box; a row would have put the
         // second one after the first.
-        assert_eq!(tree.offset(anak[0]), Point::ZERO);
-        assert_eq!(tree.offset(anak[1]), Point::new(40.0, 20.0));
+        assert_eq!(tree.offset(child[0]), Point::ZERO);
+        assert_eq!(tree.offset(child[1]), Point::new(40.0, 20.0));
     }
 
     #[test]
-    fn alignment_stack_menentukan_letak_anak_kecil() {
+    fn stack_alignment_decides_where_small_children_go() {
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
@@ -535,12 +535,12 @@ mod tests {
         );
         tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
         let id = tree.children(tree.root())[0];
-        let anak = tree.children(id).to_vec();
-        assert_eq!(tree.offset(anak[1]), Point::new(100.0, 0.0));
+        let child = tree.children(id).to_vec();
+        assert_eq!(tree.offset(child[1]), Point::new(100.0, 0.0));
     }
 
     #[test]
-    fn alignment_stack_ikut_bercermin_di_rtl() {
+    fn stack_alignment_also_mirrors_in_rtl() {
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
@@ -549,22 +549,22 @@ mod tests {
         tree.set_direction(TextDirection::Rtl);
         tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
         let id = tree.children(tree.root())[0];
-        let anak = tree.children(id).to_vec();
-        assert_eq!(tree.offset(anak[1]), Point::ZERO);
+        let child = tree.children(id).to_vec();
+        assert_eq!(tree.offset(child[1]), Point::ZERO);
     }
 
     #[test]
-    fn expand_mengambil_seluruh_tawaran_dan_meneruskannya() {
+    fn expand_takes_the_whole_offer_and_passes_it_on() {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, stack([fixed(20.0, 20.0)]).expand());
         tree.layout(BoxConstraints::loose(BOX));
         let id = tree.children(tree.root())[0];
         assert_eq!(tree.size(id), BOX);
-        assert_eq!(tree.size(tree.children(id)[0]), BOX, "tight, bukan loose");
+        assert_eq!(tree.size(tree.children(id)[0]), BOX, "tight, not loose");
     }
 
     #[test]
-    fn anak_terakhir_digambar_paling_atas() {
+    fn the_last_child_is_drawn_on_top() {
         use silka_theme::{Appearance, Theme};
 
         let t = Theme::cupertino(Appearance::Dark);
@@ -580,7 +580,7 @@ mod tests {
             tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
             let mut scene = Scene::new(Color::BLACK);
             tree.paint_into(&mut scene);
-            let latar: Vec<Color> = scene
+            let background: Vec<Color> = scene
                 .commands()
                 .iter()
                 .filter_map(|c| match c {
@@ -589,29 +589,29 @@ mod tests {
                 })
                 .collect();
             assert_eq!(
-                latar,
+                background,
                 vec![
                     t.color_of(ColorToken::Surface),
                     t.color_of(ColorToken::Accent)
                 ],
-                "urutan gambar = urutan anak, belakang ke depan"
+                "drawing order = child order, back to front"
             );
         });
     }
 
     #[test]
-    fn stack_tanpa_nama_diam_dan_yang_bernama_jadi_group() {
+    fn an_unnamed_stack_is_silent_and_a_named_one_becomes_a_group() {
         let mut quiet = RenderTree::new();
         reconcile(&mut quiet, stack([fixed(40.0, 40.0)]));
         quiet.layout(BoxConstraints::loose(BOX));
-        assert!(quiet.access_tree(None).find_label("Profil").is_none());
+        assert!(quiet.access_tree(None).find_label("Profile").is_none());
 
         let mut named = RenderTree::new();
-        reconcile(&mut named, stack([fixed(40.0, 40.0)]).label("Profil"));
+        reconcile(&mut named, stack([fixed(40.0, 40.0)]).label("Profile"));
         named.layout(BoxConstraints::loose(BOX));
         let a11y = named.access_tree(None);
         let e = a11y
-            .find_label("Profil")
+            .find_label("Profile")
             .unwrap_or_else(|| panic!("{}", a11y.dump()));
         assert_eq!(e.node.role, AccessRole::Group);
     }
@@ -626,7 +626,7 @@ mod tests {
     }
 
     #[test]
-    fn lebar_terbatas_menentukan_tinggi() {
+    fn a_bounded_width_determines_the_height() {
         let size = frame_size(
             ASPECT_16_9,
             BoxConstraints::new(0.0, 320.0, 0.0, f32::INFINITY),
@@ -636,25 +636,25 @@ mod tests {
     }
 
     #[test]
-    fn kotak_pendek_jatuh_kembali_ke_tinggi() {
+    fn a_short_box_falls_back_to_the_height() {
         let size = frame_size(ASPECT_16_9, BoxConstraints::loose(Size::new(320.0, 90.0)));
         assert!((size.height - 90.0).abs() < 0.01, "{size:?}");
         assert!((size.width - 160.0).abs() < 0.01, "{size:?}");
     }
 
     #[test]
-    fn anak_menerima_persis_bingkainya() {
+    fn the_child_receives_exactly_its_frame() {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, aspect_ratio(ASPECT_SQUARE, fixed(10.0, 10.0)));
         tree.layout(BoxConstraints::new(0.0, 120.0, 0.0, f32::INFINITY));
         let frame = tree.children(tree.root())[0];
-        let anak = tree.children(frame)[0];
-        assert_eq!(tree.size(anak), tree.size(frame));
+        let child = tree.children(frame)[0];
+        assert_eq!(tree.size(child), tree.size(frame));
         assert_eq!(tree.size(frame), Size::new(120.0, 120.0));
     }
 
     #[test]
-    fn dua_sumbu_tanpa_batas_bertanya_ke_anak() {
+    fn two_unbounded_axes_ask_the_child() {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, aspect_ratio(2.0, fixed(80.0, 999.0)));
         tree.layout(BoxConstraints::UNBOUNDED);
@@ -664,15 +664,15 @@ mod tests {
     }
 
     #[test]
-    fn rasio_ngawur_menjadi_bujur_sangkar_bukan_pembagian_nol() {
+    fn an_absurd_ratio_becomes_a_square_not_a_division_by_zero() {
         for ratio in [0.0, -3.0, f32::NAN, f32::INFINITY] {
             let size = frame_size(ratio, BoxConstraints::new(0.0, 100.0, 0.0, f32::INFINITY));
-            assert_eq!(size, Size::new(100.0, 100.0), "rasio {ratio}");
+            assert_eq!(size, Size::new(100.0, 100.0), "ratio {ratio}");
         }
     }
 
     #[test]
-    fn tawaran_tight_tetap_dihormati_walau_merusak_rasio() {
+    fn a_tight_offer_is_respected_even_when_it_breaks_the_ratio() {
         // The parent always wins: a child may never grow beyond what it was
         // given, ratio or no ratio.
         let size = frame_size(ASPECT_16_9, BoxConstraints::tight(Size::new(100.0, 100.0)));
@@ -682,7 +682,7 @@ mod tests {
     // -- diffing -----------------------------------------------------------
 
     #[test]
-    fn membangun_ulang_yang_identik_tidak_melakukan_apa_pun() {
+    fn an_identical_rebuild_does_nothing() {
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,

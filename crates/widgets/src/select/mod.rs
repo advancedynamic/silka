@@ -11,13 +11,13 @@
 //! # let t = Theme::cupertino(Appearance::Dark);
 //! let state = rt.signal(SelectState::with_selected(0));
 //!
-//! let mata_uang = select_in(&fonts, &t, ["IDR", "USD", "EUR"])
-//!     .label("Mata uang")
+//! let currency = select_in(&fonts, &t, ["IDR", "USD", "EUR"])
+//!     .label("Currency")
 //!     .bind(state);
 //!
 //! // The trigger stands inside the content; the popup lives in the overlay layer.
-//! let _ = overlay_layer(column([mata_uang.trigger()]))
-//!     .overlay(mata_uang.popup());
+//! let _ = overlay_layer(column([currency.trigger()]))
+//!     .overlay(currency.popup());
 //! ```
 //!
 //! ## Why two pieces instead of one view
@@ -55,8 +55,8 @@
 //!
 //! ## Deliberately not here yet
 //!
-//! - **A search box inside the popup** (`KOMPONEN.md`: "search/filter
-//!   opsional") is waiting on `text_field`. What does exist, and covers the
+//! - **A search box inside the popup** (`KOMPONEN.md`: "optional
+//!   search/filter") is waiting on `text_field`. What does exist, and covers the
 //!   same need for medium-sized lists, is **typeahead** — typing letters jumps
 //!   to the matching option, exactly like a native menu.
 //! - **Nested/grouped options**, and disabling options one at a time.
@@ -85,7 +85,7 @@ use crate::text::text_in;
 
 pub use option::{SelectOption, SelectOptionProps, SelectOptionStyle};
 pub use state::{SelectIntent, SelectState};
-pub use trigger::{bar_width, cari_awalan, SelectTrigger, SelectTriggerProps, SelectTriggerStyle};
+pub use trigger::{bar_width, find_prefix, SelectTrigger, SelectTriggerProps, SelectTriggerStyle};
 
 // ---------------------------------------------------------------------------
 // Handler
@@ -387,15 +387,15 @@ impl Select {
     /// Measured with the same text engine that will later draw it, so nowhere
     /// is a glyph width ever guessed (§3.3, §3.4).
     pub fn content_width(&self) -> f32 {
-        let gaya = self.text_style();
+        let style = self.text_style();
         self.fonts.with(|m| {
             let mut w = m
-                .measure(&self.placeholder, &gaya, TextConstraints::UNBOUNDED)
+                .measure(&self.placeholder, &style, TextConstraints::UNBOUNDED)
                 .content_size
                 .width;
             for o in self.options.iter() {
                 w = w.max(
-                    m.measure(o, &gaya, TextConstraints::UNBOUNDED)
+                    m.measure(o, &style, TextConstraints::UNBOUNDED)
                         .content_size
                         .width,
                 );
@@ -471,22 +471,22 @@ impl Select {
         let count = self.options.len();
         let visible = self.visible_rows();
         let bound = self.bound;
-        let luar = self.on_intent.clone();
-        let dipilih = self.on_select.clone();
+        let outer = self.on_intent.clone();
+        let picked = self.on_select.clone();
         SelectHandler::new(move |intent| {
             if let Some(sig) = bound {
                 // `peek`, not `get`: the handler runs outside of build, and
                 // subscribing from inside an event handler is never right.
-                let mut baru = sig.peek();
-                if baru.apply(intent, count, visible) {
-                    sig.set(baru);
+                let mut new = sig.peek();
+                if new.apply(intent, count, visible) {
+                    sig.set(new);
                 }
             }
-            if let Some(h) = &luar {
+            if let Some(h) = &outer {
                 h.emit(intent);
             }
             if let SelectIntent::Commit(i) = intent {
-                if let Some(f) = &dipilih {
+                if let Some(f) = &picked {
                     if count > 0 {
                         f(i.min(count - 1));
                     }
@@ -500,7 +500,7 @@ impl Select {
     /// The trigger box — mounted inside the page content.
     pub fn trigger(&self) -> View {
         let t = &self.theme;
-        let warna = if self.disabled {
+        let color = if self.disabled {
             t.color.disabled_label
         } else if self.state.selected.is_some() {
             t.color.label
@@ -508,10 +508,10 @@ impl Select {
             // The placeholder is dimmer than real content.
             t.color.tertiary_label
         };
-        let isi = text_in(&self.fonts, self.display_text())
+        let content = text_in(&self.fonts, self.display_text())
             .size(t.typography.body_size)
             .weight(FontWeight::MEDIUM)
-            .color(warna)
+            .color(color)
             .single_line()
             // The control's name is announced once, from the select node — not twice.
             .role(AccessRole::Container);
@@ -528,7 +528,7 @@ impl Select {
             spring: self.spring,
             on_intent: Some(self.handler()),
         })
-        .child(isi);
+        .child(content);
         if let Some(key) = &self.key {
             b = b.key(key.clone());
         }
@@ -551,19 +551,19 @@ impl Select {
     pub fn popup(&self) -> OverlayBuilder {
         let t = &self.theme;
         let handler = self.handler();
-        let gaya_baris = self.option_style();
+        let row_style = self.option_style();
 
-        let baris: Vec<View> = self
+        let row: Vec<View> = self
             .options
             .iter()
             .enumerate()
             .map(|(i, label)| {
-                let terpilih = self.state.selected == Some(i);
-                let disorot = self.state.open && self.state.highlight == i;
-                let isi = text_in(&self.fonts, label)
+                let selected = self.state.selected == Some(i);
+                let is_highlighted = self.state.open && self.state.highlight == i;
+                let content = text_in(&self.fonts, label)
                     .size(t.typography.body_size)
                     .weight(FontWeight::REGULAR)
-                    .color(if terpilih {
+                    .color(if selected {
                         t.color.accent
                     } else {
                         t.color.label
@@ -579,51 +579,51 @@ impl Select {
                     // The row's name is announced from the row node, not twice.
                     .role(AccessRole::Container);
                 Builder::new(SelectOptionProps {
-                    style: gaya_baris,
+                    style: row_style,
                     index: i,
                     label: Some(label.clone()),
-                    selected: terpilih,
-                    highlighted: disorot,
+                    selected,
+                    highlighted: is_highlighted,
                     spring: self.spring,
                     on_intent: Some(handler.clone()),
                 })
                 // Key discipline in a dynamic list (§2.5).
                 .key(i)
-                .child(isi)
+                .child(content)
                 .into()
             })
             .collect();
 
-        let daftar = column(baris).cross(CrossAlign::Stretch);
-        let tinggi_baris = self.row_height();
-        let isi: View = if self.is_scrollable() {
-            let tinggi = tinggi_baris * self.visible_rows() as f32;
+        let list = column(row).cross(CrossAlign::Stretch);
+        let row_height = self.row_height();
+        let content: View = if self.is_scrollable() {
+            let height = row_height * self.visible_rows() as f32;
             // Scroll is **derived from the highlight**
             // ([`SelectState::first_visible`]): arrow-down past the last
             // visible row shifts the window by one row instead of jumping to
             // the middle.
             constrained(
-                BoxConstraints::new(0.0, f32::INFINITY, tinggi, tinggi),
-                viewport(daftar)
-                    .scroll(self.state.scroll_offset(tinggi_baris))
-                    .line_height(tinggi_baris),
+                BoxConstraints::new(0.0, f32::INFINITY, height, height),
+                viewport(list)
+                    .scroll(self.state.scroll_offset(row_height))
+                    .line_height(row_height),
             )
             .into()
         } else {
-            daftar.into()
+            list.into()
         };
 
-        let panel = pad(Insets::all(t.space(1.0)), isi)
+        let panel = pad(Insets::all(t.space(1.0)), content)
             .background(t.color.surface_elevated)
             .corners(t.corners(t.radius.lg))
             .border(t.space_of(SpaceToken::Px), t.color.separator)
             .shadow(t.shadow.lg);
         // The panel's width is locked to the trigger's: a list that "jumps
         // wider" as it opens is the first thing that makes a select feel cheap.
-        let lebar = self.width_value();
-        let panel = constrained(BoxConstraints::new(lebar, lebar, 0.0, f32::INFINITY), panel);
+        let width = self.width_value();
+        let panel = constrained(BoxConstraints::new(width, width, 0.0, f32::INFINITY), panel);
 
-        let tutup = handler.clone();
+        let close = handler.clone();
         let mut b = overlay(panel)
             .open(self.state.open)
             .anchor(self.state.anchor)
@@ -639,7 +639,7 @@ impl Select {
             .no_backdrop()
             .role(AccessRole::Menu)
             .spring(self.spring)
-            .on_dismiss(move || tutup.emit(SelectIntent::Close));
+            .on_dismiss(move || close.emit(SelectIntent::Close));
         if let Some(label) = &self.label {
             b = b.label(label.clone());
         }

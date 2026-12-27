@@ -25,8 +25,8 @@
 //! let stat = reconcile(
 //!     &mut tree,
 //!     column([
-//!         fixed(120.0, 20.0).label("Heading").key("judul"),
-//!         fixed(200.0, 40.0).key("isi"),
+//!         fixed(120.0, 20.0).label("Heading").key("title"),
+//!         fixed(200.0, 40.0).key("content"),
 //!     ])
 //!     .spacing(12.0),
 //! );
@@ -66,6 +66,7 @@ pub use primitives::{
     ConstrainProps, Decorated, FixedProps, ItemProps, LayoutProps, MeasuredProps, PadProps,
     ViewportProps,
 };
+pub(crate) use utility::with_theme_signal;
 pub use utility::{active_theme, container, div, with_theme, Margined, Padded, TextStyled};
 
 /// Describes one node: how to create it, and how to update an existing one.

@@ -14,7 +14,7 @@
 //! | Updates faster than frames do not queue up frames | `tests::ten_samples_between_two_frames_cost_one_frame` |
 //!
 //! The second claim had a known way of failing, recorded in
-//! `catatan/STATUS.md`: a spring that decides it has arrived by an **absolute**
+//! `notes/STATUS.md`: a spring that decides it has arrived by an **absolute**
 //! tolerance of 1/512 never arrives at all when the value is a memory figure in
 //! the billions, because `f32` has no neighbours that close at that magnitude.
 //! The spring keeps reporting "still moving", the scheduler keeps believing it,
@@ -228,7 +228,7 @@ mod arg_tests {
     }
 
     #[test]
-    fn tanpa_argumen_membaca_mesin_asli_sekali_sedetik() {
+    fn no_arguments_reads_the_real_machine_once_a_second() {
         let o = options(&[]);
         assert_eq!(o.preset, Preset::Cupertino);
         assert!(o.appearance.is_none());
@@ -238,7 +238,7 @@ mod arg_tests {
     }
 
     #[test]
-    fn preset_dan_tampilan_bisa_dipaku() {
+    fn preset_and_appearance_can_be_pinned() {
         assert_eq!(options(&["--preset", "tailwind"]).preset, Preset::Tailwind);
         assert_eq!(options(&["--preset", "nonsense"]).preset, Preset::Cupertino);
         assert_eq!(
@@ -252,13 +252,13 @@ mod arg_tests {
     }
 
     #[test]
-    fn halaman_bisa_disebut_dan_nama_salah_tetap_membuka_ikhtisar() {
+    fn a_page_can_be_named_and_a_wrong_name_still_opens_the_overview() {
         assert_eq!(options(&["--page", "processes"]).page(), Page::Processes);
         assert_eq!(options(&["--page", "nonsense"]).page(), Page::Overview);
     }
 
     #[test]
-    fn laju_sampel_tidak_pernah_nol_atau_tak_hingga() {
+    fn the_sample_rate_is_never_zero_or_infinite() {
         // A rate of zero would become an interval of infinity — a thread that
         // sleeps forever and a monitor that never draws — and a negative one
         // would panic inside `Duration::from_secs_f64`.
@@ -275,7 +275,7 @@ mod arg_tests {
     }
 
     #[test]
-    fn sumber_bisa_diganti_ke_generator() {
+    fn the_source_can_be_switched_to_the_generator() {
         assert_eq!(options(&["--source", "synthetic"]).feed, Feed::Synthetic);
         assert_eq!(options(&["--source", "system"]).feed, Feed::System);
         assert_eq!(options(&["--source", "nonsense"]).feed, Feed::System);

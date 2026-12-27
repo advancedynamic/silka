@@ -191,8 +191,8 @@ impl AccordionMode {
 /// assert_eq!(toggled_set(&[0, 2], 0, AccordionMode::Multiple), vec![2]);
 /// ```
 pub fn toggled_set(open: &[usize], index: usize, mode: AccordionMode) -> Vec<usize> {
-    let sudah = open.contains(&index);
-    match (mode, sudah) {
+    let already = open.contains(&index);
+    match (mode, already) {
         (_, true) => {
             let mut out: Vec<usize> = open.iter().copied().filter(|i| *i != index).collect();
             out.sort_unstable();
@@ -396,7 +396,7 @@ impl CollapsibleHeaderBox {
     ///
     /// The callback is copied out first: it almost always writes a signal, and
     /// that must not happen while this node is borrowed `&mut`.
-    fn minta(&mut self, open: bool) {
+    fn ask(&mut self, open: bool) {
         if self.disabled || open == self.open {
             return;
         }
@@ -406,7 +406,7 @@ impl CollapsibleHeaderBox {
     }
 
     /// The arrow that opens: → in a left-to-right layout, ← in a mirrored one.
-    fn kunci_buka(&self) -> NamedKey {
+    fn open_key(&self) -> NamedKey {
         if self.rtl {
             NamedKey::ArrowLeft
         } else {
@@ -414,26 +414,26 @@ impl CollapsibleHeaderBox {
         }
     }
 
-    fn tombol(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
+    fn button(&mut self, ctx: &mut EventCtx<'_>, k: &KeyEvent) {
         if !k.modifiers.is_empty() {
             return;
         }
         match &k.code {
             c if c.is(NamedKey::Space) || c.is(NamedKey::Enter) => {
                 ctx.handled();
-                let tujuan = !self.open;
-                self.minta(tujuan);
+                let destination = !self.open;
+                self.ask(destination);
             }
             // ← and → do **not** move the focus: they open and close in place,
             // which is what the ARIA disclosure pattern asks for and what the
             // tree next door already does.
-            c if c.is(self.kunci_buka()) => {
+            c if c.is(self.open_key()) => {
                 ctx.handled();
-                self.minta(true);
+                self.ask(true);
             }
             c if c.is(NamedKey::ArrowLeft) || c.is(NamedKey::ArrowRight) => {
                 ctx.handled();
-                self.minta(false);
+                self.ask(false);
             }
             _ => {}
         }
@@ -447,35 +447,41 @@ impl RenderNode for CollapsibleHeaderBox {
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
         self.rtl = ctx.direction().is_rtl();
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
             constraints.min_width
         };
         let p = self.style.padding;
-        let depan = self.style.content_x();
+        let front = self.style.content_x();
 
         if ctx.child_count() == 0 {
             self.size = constraints.constrain(Size::new(
-                lebar,
+                width,
                 (p.vertical() + self.style.chevron_size).max(self.style.min_height),
             ));
             return self.size;
         }
 
         let child = ctx.child(0);
-        let sisa = (lebar - depan - p.right).max(0.0);
-        let isi = ctx.layout_child(child, BoxConstraints::new(sisa, sisa, 0.0, f32::INFINITY));
+        let remaining = (width - front - p.right).max(0.0);
+        let content = ctx.layout_child(
+            child,
+            BoxConstraints::new(remaining, remaining, 0.0, f32::INFINITY),
+        );
         self.size = constraints.constrain(Size::new(
-            lebar,
-            (isi.height + p.vertical()).max(self.style.min_height),
+            width,
+            (content.height + p.vertical()).max(self.style.min_height),
         ));
         let x = if self.rtl {
-            (self.size.width - depan - isi.width).max(p.left)
+            (self.size.width - front - content.width).max(p.left)
         } else {
-            depan
+            front
         };
-        ctx.place_child(child, Point::new(x, (self.size.height - isi.height) * 0.5));
+        ctx.place_child(
+            child,
+            Point::new(x, (self.size.height - content.height) * 0.5),
+        );
         self.size
     }
 
@@ -492,16 +498,16 @@ impl RenderNode for CollapsibleHeaderBox {
 
         let s = &self.style;
         if s.chevron.a > 0.0 && s.chevron_stroke > 0.0 {
-            let jalur = chevron_path(self.chevron_rect(), self.rotate.position(), self.rtl);
-            if jalur.len() >= 2 {
+            let path = chevron_path(self.chevron_rect(), self.rotate.position(), self.rtl);
+            if path.len() >= 2 {
                 // ONE stroke for the whole chevron, round-capped and
                 // round-jointed — the same path the outline view rotates, so
                 // the two cannot drift apart.
-                let mut goresan = Stroke::with_capacity(s.chevron, s.chevron_stroke, jalur.len())
+                let mut strokes = Stroke::with_capacity(s.chevron, s.chevron_stroke, path.len())
                     .cap(LineCap::Round)
                     .join(LineJoin::Round);
-                goresan.extend(jalur);
-                ctx.stroke(goresan);
+                strokes.extend(path);
+                ctx.stroke(strokes);
             }
         }
 
@@ -511,9 +517,9 @@ impl RenderNode for CollapsibleHeaderBox {
         // over a hovered background and never bleeds into the row above.
         let ring = self.ring.position().clamp(0.0, 1.0) * s.focus_ring_width;
         if ring > 0.01 && s.focus_ring.a > 0.0 && !self.disabled {
-            let kotak = bounds.deflate(Insets::all(ring * 0.5));
+            let area_box = bounds.deflate(Insets::all(ring * 0.5));
             ctx.quad(
-                Quad::new(kotak)
+                Quad::new(area_box)
                     .corners(Corners::new(
                         CornerRadii::all((s.corners.radii.max() - ring * 0.5).max(0.0)),
                         s.corners.style,
@@ -591,16 +597,16 @@ impl RenderNode for CollapsibleHeaderBox {
                     ctx.handled();
                 }
                 PointerPhase::Up if p.button == Some(PointerButton::Primary) => {
-                    let di_dalam = self.style.corners.contains(ctx.size(), ctx.local());
-                    let jadi = self.pressed && di_dalam;
+                    let inside = self.style.corners.contains(ctx.size(), ctx.local());
+                    let became = self.pressed && inside;
                     self.pressed = false;
                     self.retarget();
                     ctx.release_pointer();
                     ctx.request_animation();
                     ctx.handled();
-                    if jadi {
-                        let tujuan = !self.open;
-                        self.minta(tujuan);
+                    if became {
+                        let destination = !self.open;
+                        self.ask(destination);
                     }
                 }
                 // Cancelled by the OS ≠ released: nothing opens.
@@ -611,7 +617,7 @@ impl RenderNode for CollapsibleHeaderBox {
                 }
                 _ => {}
             },
-            Event::Key(k) if k.is_pressed() => self.tombol(ctx, k),
+            Event::Key(k) if k.is_pressed() => self.button(ctx, k),
             Event::Focus(f) => {
                 self.focused = *f == FocusEvent::Gained;
                 if !self.focused {
@@ -625,7 +631,7 @@ impl RenderNode for CollapsibleHeaderBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        let sebelum = (
+        let before = (
             self.bg.position(),
             self.rotate.position(),
             self.ring.position(),
@@ -634,7 +640,7 @@ impl RenderNode for CollapsibleHeaderBox {
         tick.advance(&mut self.rotate);
         tick.advance(&mut self.ring);
         let mut dirty = Dirty::NONE;
-        if sebelum
+        if before
             != (
                 self.bg.position(),
                 self.rotate.position(),
@@ -796,24 +802,25 @@ impl RenderNode for DisclosureBox {
     }
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
-        let lebar = if constraints.has_bounded_width() {
+        let width = if constraints.has_bounded_width() {
             constraints.max_width
         } else {
             constraints.min_width
         };
         if ctx.child_count() == 0 {
             self.natural = 0.0;
-            return constraints.constrain(Size::new(lebar, 0.0));
+            return constraints.constrain(Size::new(width, 0.0));
         }
         let child = ctx.child(0);
         // The height is deliberately **unbounded** here, and the width tight:
         // the content is measured at the size it will finally occupy, so the
         // line breaks are decided once rather than per frame of the fold.
-        let isi = ctx.layout_child(child, BoxConstraints::new(lebar, lebar, 0.0, f32::INFINITY));
-        self.natural = isi.height;
+        let content =
+            ctx.layout_child(child, BoxConstraints::new(width, width, 0.0, f32::INFINITY));
+        self.natural = content.height;
         ctx.place_child(child, Point::ZERO);
-        let tinggi = (self.natural * self.progress.position().clamp(0.0, 1.0)).max(0.0);
-        constraints.constrain(Size::new(lebar, tinggi))
+        let height = (self.natural * self.progress.position().clamp(0.0, 1.0)).max(0.0);
+        constraints.constrain(Size::new(width, height))
     }
 
     /// A closed panel is **gone**, not merely unpainted.
@@ -842,10 +849,10 @@ impl RenderNode for DisclosureBox {
     }
 
     fn advance(&mut self, tick: &Tick) -> Dirty {
-        let sebelum = self.progress.position();
+        let before = self.progress.position();
         tick.advance(&mut self.progress);
         let mut dirty = Dirty::NONE;
-        if sebelum != self.progress.position() {
+        if before != self.progress.position() {
             // LAYOUT and not PAINT: this box changing height is exactly what
             // makes the rows below it move.
             dirty |= Dirty::LAYOUT | Dirty::PAINT;
@@ -1092,7 +1099,7 @@ impl From<Collapsible> for View {
         let t = &c.theme;
         let style = c.style();
 
-        let mut judul = vec![View::from(
+        let mut title = vec![View::from(
             text_in(&c.fonts, c.title.clone())
                 .type_style(t.typography.headline)
                 .weight(FontWeight::SEMIBOLD)
@@ -1107,7 +1114,7 @@ impl From<Collapsible> for View {
                 .role(AccessRole::Container),
         )];
         if let Some(sub) = c.subtitle.clone() {
-            judul.push(View::from(
+            title.push(View::from(
                 text_in(&c.fonts, sub)
                     .type_style(t.typography.footnote)
                     .color(t.color_of(ColorToken::SecondaryLabel))
@@ -1116,14 +1123,14 @@ impl From<Collapsible> for View {
             ));
         }
 
-        let mut baris: Vec<View> = vec![column(judul)
+        let mut row_view: Vec<View> = vec![column(title)
             .spacing(t.space(0.5))
             .cross(CrossAlign::Start)
             .into()];
         // The gap belongs to the layout engine, not to a hand-computed number.
-        baris.push(View::from(spacer()));
+        row_view.push(View::from(spacer()));
         if let Some(trailing) = c.trailing {
-            baris.push(trailing);
+            row_view.push(trailing);
         }
 
         let header = Builder::new(CollapsibleHeaderProps {
@@ -1136,32 +1143,38 @@ impl From<Collapsible> for View {
             spring: c.spring,
             on_toggle: c.on_toggle.clone(),
         })
-        .child(row(baris).spacing(t.space(2.0)).cross(CrossAlign::Center));
+        .child(
+            row(row_view)
+                .spacing(t.space(2.0))
+                .cross(CrossAlign::Center),
+        );
 
         let panel = Builder::new(DisclosureProps::new(c.open, c.spring)).children(
             c.content
-                .map(|isi| {
+                .map(|content| {
                     vec![View::from(
-                        column([isi]).cross(CrossAlign::Stretch).padding(Insets {
-                            left: style.content_x(),
-                            right: style.padding.right,
-                            top: 0.0,
-                            // Room under the content and none above it: the
-                            // header's own bottom inset already separates
-                            // the two, and doubling it makes an open panel
-                            // look detached from the header that opened it.
-                            bottom: t.space(HEADER_BAND_STEPS),
-                        }),
+                        column([content])
+                            .cross(CrossAlign::Stretch)
+                            .padding(Insets {
+                                left: style.content_x(),
+                                right: style.padding.right,
+                                top: 0.0,
+                                // Room under the content and none above it: the
+                                // header's own bottom inset already separates
+                                // the two, and doubling it makes an open panel
+                                // look detached from the header that opened it.
+                                bottom: t.space(HEADER_BAND_STEPS),
+                            }),
                     )]
                 })
                 .unwrap_or_default(),
         );
 
-        let mut anak = vec![View::from(header), View::from(panel)];
+        let mut child = vec![View::from(header), View::from(panel)];
         if c.divider {
-            anak.push(View::from(divider_in(t)));
+            child.push(View::from(divider_in(t)));
         }
-        let mut builder = column(anak).cross(CrossAlign::Stretch);
+        let mut builder = column(child).cross(CrossAlign::Stretch);
         if let Some(key) = c.key {
             builder = builder.key(key);
         }
@@ -1274,16 +1287,16 @@ impl Accordion {
 
     /// The card this accordion resolves to.
     fn card(self) -> Card {
-        let terakhir = self.sections.len().saturating_sub(1);
-        let anak: Vec<View> = self
+        let last = self.sections.len().saturating_sub(1);
+        let child: Vec<View> = self
             .sections
             .into_iter()
             .enumerate()
             // A hairline between every pair and after none of them: a line
             // under the last section makes the card look like it was cut off.
-            .map(|(i, s)| View::from(s.divider(i < terakhir)))
+            .map(|(i, s)| View::from(s.divider(i < last)))
             .collect();
-        let mut card = card_in(&self.fonts, &self.theme, anak).variant(self.variant);
+        let mut card = card_in(&self.fonts, &self.theme, child).variant(self.variant);
         if let Some(label) = self.label {
             card = card.label(label);
         }
@@ -1367,18 +1380,18 @@ mod tests {
 
     #[test]
     fn a_closed_panel_takes_no_room_and_an_open_one_does() {
-        let mut tutup = laid_out(section(false));
-        tutup.settle_motion();
-        tutup.layout(BoxConstraints::loose(BOX));
-        let id = find::<DisclosureBox>(&tutup, tutup.root()).expect("a disclosure node");
-        assert_eq!(tutup.size(id).height, 0.0);
+        let mut close = laid_out(section(false));
+        close.settle_motion();
+        close.layout(BoxConstraints::loose(BOX));
+        let id = find::<DisclosureBox>(&close, close.root()).expect("a disclosure node");
+        assert_eq!(close.size(id).height, 0.0);
 
-        let mut buka = laid_out(section(true));
-        buka.settle_motion();
-        buka.layout(BoxConstraints::loose(BOX));
-        let id = find::<DisclosureBox>(&buka, buka.root()).expect("a disclosure node");
+        let mut open = laid_out(section(true));
+        open.settle_motion();
+        open.layout(BoxConstraints::loose(BOX));
+        let id = find::<DisclosureBox>(&open, open.root()).expect("a disclosure node");
         assert!(
-            buka.size(id).height > 0.0,
+            open.size(id).height > 0.0,
             "an open panel that measures zero has not folded, it has vanished"
         );
     }
@@ -1392,8 +1405,8 @@ mod tests {
         tree.settle_motion();
         tree.layout(BoxConstraints::loose(BOX));
         let id = find::<DisclosureBox>(&tree, tree.root()).unwrap();
-        let penuh = tree.node_ref::<DisclosureBox>(id).unwrap().natural_height();
-        assert!(penuh > 0.0);
+        let full = tree.node_ref::<DisclosureBox>(id).unwrap().natural_height();
+        assert!(full > 0.0);
 
         // Halfway through closing, the box is shorter — the content is not.
         let again = reconcile(&mut tree, section(false));
@@ -1403,8 +1416,8 @@ mod tests {
             tree.layout(BoxConstraints::loose(BOX));
         }
         let node = tree.node_ref::<DisclosureBox>(id).unwrap();
-        assert_eq!(node.natural_height(), penuh);
-        assert!(tree.size(id).height < penuh);
+        assert_eq!(node.natural_height(), full);
+        assert!(tree.size(id).height < full);
     }
 
     #[test]
@@ -1463,9 +1476,9 @@ mod tests {
     fn the_title_is_announced_once_not_twice() {
         let tree = laid_out(section(false));
         let a11y = tree.access_tree(None);
-        let jumlah = a11y.dump().matches("Shipping").count();
+        let count = a11y.dump().matches("Shipping").count();
         assert_eq!(
-            jumlah,
+            count,
             1,
             "the header carries the name, so its text must stay structural: {}",
             a11y.dump()
@@ -1485,8 +1498,8 @@ mod tests {
     #[test]
     fn space_and_enter_ask_the_application_rather_than_moving_by_themselves() {
         let f = fonts();
-        let diminta: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
-        let sink = diminta.clone();
+        let requested: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
+        let sink = requested.clone();
         let mut tree = laid_out(
             collapsible_in(&f, &theme(), "Shipping")
                 .content(text_in(&f, "…"))
@@ -1504,7 +1517,7 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(diminta.get(), Some(true));
+        assert_eq!(requested.get(), Some(true));
 
         // The node did **not** change its own state: the panel is still shut
         // until the application says otherwise.
@@ -1514,8 +1527,8 @@ mod tests {
     #[test]
     fn the_arrow_keys_open_and_close_in_place() {
         let f = fonts();
-        let diminta: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
-        let sink = diminta.clone();
+        let requested: Rc<Cell<Option<bool>>> = Rc::new(Cell::new(None));
+        let sink = requested.clone();
         let mut tree = laid_out(
             collapsible_in(&f, &theme(), "Shipping")
                 .content(text_in(&f, "…"))
@@ -1534,7 +1547,7 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(diminta.get(), None);
+        assert_eq!(requested.get(), None);
         // …and ← closes it.
         router.dispatch(
             &mut tree,
@@ -1543,14 +1556,14 @@ mod tests {
                 Duration::ZERO,
             )),
         );
-        assert_eq!(diminta.get(), Some(false));
+        assert_eq!(requested.get(), Some(false));
     }
 
     #[test]
     fn a_disabled_header_asks_for_nothing_and_takes_no_focus() {
         let f = fonts();
-        let diminta = Rc::new(Cell::new(0u32));
-        let sink = diminta.clone();
+        let requested = Rc::new(Cell::new(0u32));
+        let sink = requested.clone();
         let mut tree = laid_out(
             collapsible_in(&f, &theme(), "Shipping")
                 .content(text_in(&f, "…"))
@@ -1561,22 +1574,22 @@ mod tests {
         assert!(!tree.render(header).unwrap().focus_policy().focusable);
 
         let mut router = InputRouter::new();
-        let tengah = tree.bounds(header).center();
+        let center = tree.bounds(header).center();
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Down, tengah, Duration::ZERO)
+                PointerEvent::new(PointerPhase::Down, center, Duration::ZERO)
                     .button(PointerButton::Primary),
             ),
         );
         router.dispatch(
             &mut tree,
             &Event::Pointer(
-                PointerEvent::new(PointerPhase::Up, tengah, Duration::from_millis(30))
+                PointerEvent::new(PointerPhase::Up, center, Duration::from_millis(30))
                     .button(PointerButton::Primary),
             ),
         );
-        assert_eq!(diminta.get(), 0);
+        assert_eq!(requested.get(), 0);
     }
 
     #[test]
@@ -1622,13 +1635,13 @@ mod tests {
         for _ in 0..3 {
             tree.advance(&tick());
         }
-        let tengah = tree.node_ref::<DisclosureBox>(id).unwrap().progress();
-        assert!(tengah > 0.0 && tengah < 1.0, "progress stuck at {tengah}");
+        let center = tree.node_ref::<DisclosureBox>(id).unwrap().progress();
+        assert!(center > 0.0 && center < 1.0, "progress stuck at {center}");
 
         reconcile(&mut tree, section(true));
-        let sesudah = tree.node_ref::<DisclosureBox>(id).unwrap().progress();
+        let after = tree.node_ref::<DisclosureBox>(id).unwrap().progress();
         assert_eq!(
-            sesudah, tengah,
+            after, center,
             "re-aiming a spring must not teleport what it is carrying"
         );
     }
@@ -1641,8 +1654,8 @@ mod tests {
         tree.settle_motion();
         reconcile(&mut tree, section(true));
         let id = find::<DisclosureBox>(&tree, tree.root()).unwrap();
-        let pelan = Tick::manual(Duration::from_millis(16), Motion::Reduced);
-        tree.advance(&pelan);
+        let gentle = Tick::manual(Duration::from_millis(16), Motion::Reduced);
+        tree.advance(&gentle);
         let p = tree.node_ref::<DisclosureBox>(id).unwrap().progress();
         assert!(p > 0.0 && p < 1.0, "the fold stopped moving entirely: {p}");
     }
@@ -1660,17 +1673,17 @@ mod tests {
                 }),
             )
         };
-        fn hitung(tree: &RenderTree, id: NodeId) -> usize {
+        fn count_up(tree: &RenderTree, id: NodeId) -> usize {
             let mut n = usize::from(tree.node_ref::<crate::divider::DividerBox>(id).is_some());
             for c in tree.children(id) {
-                n += hitung(tree, *c);
+                n += count_up(tree, *c);
             }
             n
         }
-        let satu = laid_out(build(1));
-        assert_eq!(hitung(&satu, satu.root()), 0);
-        let tiga = laid_out(build(3));
-        assert_eq!(hitung(&tiga, tiga.root()), 2);
+        let one = laid_out(build(1));
+        assert_eq!(count_up(&one, one.root()), 0);
+        let three = laid_out(build(3));
+        assert_eq!(count_up(&three, three.root()), 2);
     }
 
     #[test]
@@ -1693,15 +1706,15 @@ mod tests {
             // Toggling twice returns to where it started, whatever the mode —
             // the property that makes an accordion feel like a switch rather
             // than a trap.
-            let mula = vec![1usize];
-            let sekali = toggled_set(&mula, 2, mode);
-            let dua_kali = toggled_set(&sekali, 2, mode);
+            let beginning = vec![1usize];
+            let once = toggled_set(&beginning, 2, mode);
+            let twice = toggled_set(&once, 2, mode);
             assert_eq!(
-                dua_kali,
+                twice,
                 if mode == AccordionMode::Single {
                     Vec::new()
                 } else {
-                    mula.clone()
+                    beginning.clone()
                 },
                 "{}",
                 mode.name()

@@ -133,24 +133,24 @@ pub struct OverlayLayer;
 
 impl RenderNode for OverlayLayer {
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
-        let terbesar = constraints.biggest();
+        let largest = constraints.biggest();
         if ctx.child_count() == 0 {
             return constraints.smallest();
         }
-        let konten = ctx.child(0);
-        let ukuran_konten = ctx.layout_child(konten, constraints);
-        ctx.place_child(konten, Point::ZERO);
+        let body = ctx.child(0);
+        let content_size = ctx.layout_child(body, constraints);
+        ctx.place_child(body, Point::ZERO);
 
         let size = constraints.constrain(Size::new(
-            if terbesar.width.is_finite() {
-                terbesar.width
+            if largest.width.is_finite() {
+                largest.width
             } else {
-                ukuran_konten.width
+                content_size.width
             },
-            if terbesar.height.is_finite() {
-                terbesar.height
+            if largest.height.is_finite() {
+                largest.height
             } else {
-                ukuran_konten.height
+                content_size.height
             },
         ));
 
@@ -206,15 +206,15 @@ impl ViewNode for LayerProps {
 /// use silka_widgets::overlay::{overlay, overlay_layer, Barrier};
 ///
 /// # let rt = Runtime::new();
-/// # let terbuka = rt.signal(false);
+/// # let is_open = rt.signal(false);
 /// # let t = Theme::cupertino(Appearance::Light);
 /// let _ = overlay_layer(fixed(800.0, 600.0).background(t.color.background)).overlay(
 ///     overlay(fixed(320.0, 180.0).background(t.color.surface_elevated))
-///         .open(terbuka.get())
+///         .open(is_open.get())
 ///         .backdrop(t.color.scrim)
 ///         .barrier(Barrier::Modal)
 ///         .label("Save changes?")
-///         .on_dismiss(move || terbuka.set(false)),
+///         .on_dismiss(move || is_open.set(false)),
 /// );
 /// ```
 pub fn overlay_layer(content: impl Into<View>) -> LayerBuilder {

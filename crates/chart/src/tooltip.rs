@@ -189,8 +189,8 @@ impl ChartHover {
         if !tree.contains(layer) {
             return Anchor::None;
         }
-        let asal = tree.global_offset(layer);
-        Anchor::Rect(self.anchor.translated(Point::new(-asal.x, -asal.y)))
+        let origin = tree.global_offset(layer);
+        Anchor::Rect(self.anchor.translated(Point::new(-origin.x, -origin.y)))
     }
 
     /// The anchor in the coordinates of the overlay layer around the chart —
@@ -236,8 +236,8 @@ pub fn tooltip_in(fonts: &Fonts, theme: &Theme, style: &ChartStyle, hover: &Char
     use silka_core::tree::CrossAlign;
     use silka_core::view::{column, pad, row};
 
-    let mut baris: Vec<View> = Vec::with_capacity(hover.entries.len() + 1);
-    baris.push(
+    let mut row_view: Vec<View> = Vec::with_capacity(hover.entries.len() + 1);
+    row_view.push(
         text_in(fonts, hover.title.clone())
             .size(theme.typography.footnote.size)
             .weight(FontWeight::SEMIBOLD)
@@ -246,7 +246,7 @@ pub fn tooltip_in(fonts: &Fonts, theme: &Theme, style: &ChartStyle, hover: &Char
             .into(),
     );
     for e in &hover.entries {
-        baris.push(
+        row_view.push(
             row([
                 // The swatch carries the identity so the *text* does not have
                 // to: values and names stay in ink colors, never in the series
@@ -278,7 +278,7 @@ pub fn tooltip_in(fonts: &Fonts, theme: &Theme, style: &ChartStyle, hover: &Char
 
     pad(
         Insets::symmetric(theme.space(2.5), theme.space(2.0)),
-        column(baris).spacing(theme.space(1.0)),
+        column(row_view).spacing(theme.space(1.0)),
     )
     .background(theme.color.surface_elevated)
     .corners(theme.corners_of(silka_theme::RadiusToken::Md))
@@ -358,14 +358,14 @@ mod tests {
             entries: vec![
                 HoverEntry {
                     series: 0,
-                    name: "Pendapatan".into(),
+                    name: "Revenue".into(),
                     value: 1_500_000.0,
                     text: "Rp 1.500.000".into(),
                     color: Color::hex(0x2A78D6),
                 },
                 HoverEntry {
                     series: 1,
-                    name: "Biaya".into(),
+                    name: "Cost".into(),
                     value: 400_000.0,
                     text: "Rp 400.000".into(),
                     color: Color::hex(0xEB6834),
@@ -377,15 +377,15 @@ mod tests {
     }
 
     #[test]
-    fn ringkasan_membawa_judul_dan_setiap_deret() {
+    fn the_summary_carries_the_title_and_every_series() {
         let s = hover().summary();
         assert!(s.starts_with("Q3"));
-        assert!(s.contains("Pendapatan: Rp 1.500.000"));
-        assert!(s.contains("Biaya: Rp 400.000"));
+        assert!(s.contains("Revenue: Rp 1.500.000"));
+        assert!(s.contains("Cost: Rp 400.000"));
     }
 
     #[test]
-    fn anchor_diterjemahkan_ke_koordinat_lapisan() {
+    fn the_anchor_is_translated_to_layer_coordinates() {
         let mut tree = RenderTree::new();
         reconcile(
             &mut tree,
@@ -397,12 +397,12 @@ mod tests {
         // that is exactly the case the common path takes.
         match hover().anchor_in(&tree, layer) {
             Anchor::Rect(r) => assert_eq!(r, hover().anchor),
-            lain => panic!("anchor tak terduga: {lain:?}"),
+            other => panic!("unexpected anchor: {other:?}"),
         }
     }
 
     #[test]
-    fn tooltip_menumpang_sistem_overlay_bukan_popup_sendiri() {
+    fn the_tooltip_rides_on_the_overlay_system_not_its_own_popup() {
         // The check that this module never grows geometry of its own: what it
         // returns is an `OverlayBuilder`, so placement, flipping, and the
         // spring all belong to the overlay module.
@@ -416,12 +416,12 @@ mod tests {
         let mut tree = RenderTree::new();
         reconcile(&mut tree, view);
         tree.layout(BoxConstraints::tight(Size::new(600.0, 400.0)));
-        let entri = silka_widgets::overlay::entries(&tree);
-        assert_eq!(entri.len(), 1, "tepat satu entri overlay");
+        let entry = silka_widgets::overlay::entries(&tree);
+        assert_eq!(entry.len(), 1, "exactly one overlay entry");
     }
 
     #[test]
-    fn tooltip_tertutup_tetap_berada_di_pohon_agar_bisa_menghilang_dengan_halus() {
+    fn a_closed_tooltip_stays_in_the_tree_so_it_can_fade_out_smoothly() {
         let fonts = Fonts::bundled_only();
         let t = Theme::cupertino(Appearance::Light);
         let style = ChartStyle::from_theme(&t);
@@ -434,13 +434,13 @@ mod tests {
     }
 
     #[test]
-    fn isi_tooltip_bisa_dibangun_tanpa_gpu() {
+    fn tooltip_content_can_be_built_without_a_gpu() {
         let fonts = Fonts::bundled_only();
         let t = Theme::tailwind(Appearance::Dark);
         let style = ChartStyle::from_theme(&t);
         let mut tree = RenderTree::new();
         reconcile(&mut tree, tooltip_in(&fonts, &t, &style, &hover()));
-        let ukuran = tree.layout(BoxConstraints::loose(Size::new(400.0, 300.0)));
-        assert!(ukuran.width > 0.0 && ukuran.height > 0.0);
+        let size = tree.layout(BoxConstraints::loose(Size::new(400.0, 300.0)));
+        assert!(size.width > 0.0 && size.height > 0.0);
     }
 }

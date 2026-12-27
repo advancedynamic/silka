@@ -134,7 +134,7 @@ impl TypeStyle {
 pub fn optical_tracking(size: f32) -> f32 {
     /// (size in points, tracking in em) — distilled from SF Pro's tracking
     /// table.
-    const TABEL: [(f32, f32); 11] = [
+    const TABLE: [(f32, f32); 11] = [
         (6.0, 0.041),
         (8.0, 0.025),
         (10.0, 0.012),
@@ -148,10 +148,10 @@ pub fn optical_tracking(size: f32) -> f32 {
         (48.0, -0.022),
     ];
 
-    if size <= TABEL[0].0 {
-        return TABEL[0].1;
+    if size <= TABLE[0].0 {
+        return TABLE[0].1;
     }
-    for w in TABEL.windows(2) {
+    for w in TABLE.windows(2) {
         let (x0, y0) = w[0];
         let (x1, y1) = w[1];
         if size <= x1 {
@@ -159,7 +159,7 @@ pub fn optical_tracking(size: f32) -> f32 {
             return y0 + (y1 - y0) * t;
         }
     }
-    TABEL[TABEL.len() - 1].1
+    TABLE[TABLE.len() - 1].1
 }
 
 /// The name of a typography token.
@@ -353,14 +353,14 @@ mod tests {
     use crate::{Appearance, Preset, Theme};
 
     #[test]
-    fn tinggi_baris_ditulis_dalam_poin_disimpan_sebagai_kelipatan() {
+    fn line_height_is_written_in_points_and_stored_as_a_multiple() {
         let s = TypeStyle::new(13.0, 16.0);
         assert!((s.line_height - 16.0 / 13.0).abs() < 1e-6);
         assert!((s.line_height_px() - 16.0).abs() < 1e-4);
     }
 
     #[test]
-    fn nilai_tak_masuk_akal_dijinakkan() {
+    fn unreasonable_values_are_tamed() {
         let s = TypeStyle::new(0.0, 0.0);
         assert!(s.size >= 1.0);
         assert!(s.line_height_px() >= 1.0);
@@ -368,7 +368,7 @@ mod tests {
     }
 
     #[test]
-    fn optical_size_dibatasi_ke_rentang_inter() {
+    fn optical_size_is_clamped_to_the_inter_range() {
         let (min, max) = INTER_OPSZ_RANGE;
         assert_eq!(TypeStyle::new(10.0, 13.0).optical().optical_size, Some(min));
         assert_eq!(
@@ -382,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn tracking_longgar_di_kecil_rapat_di_besar() {
+    fn tracking_is_loose_at_small_sizes_and_tight_at_large_ones() {
         assert!(optical_tracking(9.0) > 0.0);
         assert!(optical_tracking(12.0).abs() < 1e-6);
         assert!(optical_tracking(17.0) < -0.02);
@@ -393,29 +393,29 @@ mod tests {
         // And stays within a sane range for UI text.
         for i in 0..=200 {
             let t = optical_tracking(i as f32);
-            assert!((-0.05..=0.05).contains(&t), "tracking {t} di ukuran {i}");
+            assert!((-0.05..=0.05).contains(&t), "tracking {t} at size {i}");
         }
     }
 
     #[test]
-    fn skala_tidak_pernah_mengecil() {
+    fn scale_never_shrinks() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light).typography;
-            let ukuran: Vec<f32> = t.scale().iter().map(|(_, s)| s.size).collect();
+            let size: Vec<f32> = t.scale().iter().map(|(_, s)| s.size).collect();
             assert!(
-                ukuran.windows(2).all(|w| w[0] <= w[1]),
-                "{preset:?}: {ukuran:?}"
+                size.windows(2).all(|w| w[0] <= w[1]),
+                "{preset:?}: {size:?}"
             );
-            let tinggi: Vec<f32> = t.scale().iter().map(|(_, s)| s.line_height_px()).collect();
+            let height: Vec<f32> = t.scale().iter().map(|(_, s)| s.line_height_px()).collect();
             assert!(
-                tinggi.windows(2).all(|w| w[0] <= w[1]),
-                "{preset:?}: {tinggi:?}"
+                height.windows(2).all(|w| w[0] <= w[1]),
+                "{preset:?}: {height:?}"
             );
         }
     }
 
     #[test]
-    fn body_pendek_selalu_sama_dengan_token_body() {
+    fn body_shorthand_always_equals_the_body_token() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light).typography;
             assert_eq!(t.body_size, t.get(FontToken::Body).size, "{preset:?}");
@@ -428,7 +428,7 @@ mod tests {
     }
 
     #[test]
-    fn headline_menekankan_lewat_berat_bukan_ukuran() {
+    fn headline_emphasizes_through_weight_not_size() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             let t = Theme::new(preset, Appearance::Light).typography;
             let body = t.get(FontToken::Body);
@@ -439,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn hanya_cupertino_yang_memakai_optical_sizing() {
+    fn only_cupertino_uses_optical_sizing() {
         let cup = Theme::cupertino(Appearance::Light).typography;
         assert!(cup.optical_sizing);
         for (token, s) in cup.scale() {
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn cupertino_merapatkan_judul_dan_melonggarkan_caption() {
+    fn cupertino_tightens_titles_and_loosens_captions() {
         let t = Theme::cupertino(Appearance::Light).typography;
         assert!(t.get(FontToken::LargeTitle).tracking < 0.0);
         assert!(t.get(FontToken::Caption2).tracking > 0.0);
@@ -462,13 +462,13 @@ mod tests {
     }
 
     #[test]
-    fn nama_token_unik_dan_urut() {
-        let mut nama: Vec<&str> = FontToken::ALL.iter().map(|t| t.name()).collect();
-        assert_eq!(nama.len(), 11);
-        nama.sort_unstable();
-        let sebelum = nama.len();
-        nama.dedup();
-        assert_eq!(nama.len(), sebelum);
+    fn token_names_are_unique_and_ordered() {
+        let mut name: Vec<&str> = FontToken::ALL.iter().map(|t| t.name()).collect();
+        assert_eq!(name.len(), 11);
+        name.sort_unstable();
+        let before = name.len();
+        name.dedup();
+        assert_eq!(name.len(), before);
         // Enum order = scale order; `new()` relies on that.
         assert_eq!(FontToken::Body as usize, 5);
         for (i, token) in FontToken::ALL.iter().enumerate() {

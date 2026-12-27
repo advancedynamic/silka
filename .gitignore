@@ -1,9 +1,9 @@
-# Hasil build Cargo
+# Cargo build output
 debug
 target
 **/*.rs.bk
 
-# MSVC Windows menghasilkan berkas debug ini
+# Debug files produced by MSVC on Windows
 *.pdb
 
 # cargo mutants
@@ -15,8 +15,8 @@ target
 .vscode/
 .continue/
 
-# Catatan kerja internal (rancangan, status, skrip orkestrasi) — tidak dipublikasikan
+# Internal working notes (design, status, orchestration scripts), not published
 /catatan/
 
-# Tangkapan uji golden yang gagal (dibuat ulang setiap kali gagal)
+# Captures from failing golden tests (rewritten on every failure)
 **/tests/golden/actual/

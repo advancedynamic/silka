@@ -30,9 +30,9 @@ use silka_theme::Theme;
 use silka_widgets::{active_fonts, checkbox, checkbox_only, CheckState};
 
 /// The page title.
-pub const JUDUL: &str = "Checkbox";
+pub const TITLE: &str = "Checkbox";
 /// The name of the parent checkbox whose state is derived from its children.
-pub const PILIH_SEMUA: &str = "Select all";
+pub const SELECT_ALL: &str = "Select all";
 /// The name of each option.
 pub const ITEM: [&str; 3] = [
     "Sync automatically",
@@ -40,27 +40,27 @@ pub const ITEM: [&str; 3] = [
     "Join the beta programme",
 ];
 /// The name of the checkbox deliberately disabled in the unchecked state.
-pub const MATI: &str = "Not available on this plan";
+pub const OFF: &str = "Not available on this plan";
 /// The name of the checkbox deliberately disabled in the checked state.
-pub const TERKUNCI: &str = "Always on";
+pub const LOCKED: &str = "Always on";
 /// The name of the checkbox with no visible label (its a11y name still
 /// exists).
-pub const TANPA_LABEL: &str = "Select the first row";
+pub const NO_LABEL: &str = "Select the first row";
 
 /// The parent checkbox state, **derived** from its children.
 ///
 /// A pure function, deliberately living on this page rather than inside the
 /// widget: `Mixed` is not something a control can infer about itself — it
 /// always comes from the data (`KOMPONEN.md`, the indeterminate note).
-pub fn keadaan_induk(dipilih: &[bool]) -> CheckState {
-    if dipilih.is_empty() {
+pub fn parent_state(picked: &[bool]) -> CheckState {
+    if picked.is_empty() {
         // Without this branch `all()` on an empty slice is `true` and a parent
         // with no children would render as checked — wrong for a dynamic list
         // that happens to be empty (a filter with no hits, data not in yet).
         CheckState::Off
-    } else if dipilih.iter().all(|v| *v) {
+    } else if picked.iter().all(|v| *v) {
         CheckState::On
-    } else if dipilih.iter().any(|v| *v) {
+    } else if picked.iter().any(|v| *v) {
         CheckState::Mixed
     } else {
         CheckState::Off
@@ -73,26 +73,26 @@ pub fn keadaan_induk(dipilih: &[bool]) -> CheckState {
 /// The title and the description are read in the root scope; **the selection is
 /// not**, so a single click rebuilds one component rather than the page
 /// (§2.5).
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
-    let dipilih = use_signal(|| [false; ITEM.len()]);
+    let picked = use_signal(|| [false; ITEM.len()]);
 
     column([
-        crate::kepala::pembuka(
+        crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "Tick a single item: the parent turns into a dash \
                  (indeterminate), not a check. Click twice quickly — the \
                  stroke reverses from where it is right now, carrying its \
                  velocity.",
         ),
-        pilihan(dipilih),
-        mati(&t),
+        choice(picked),
+        off(&t),
     ])
     .spacing(t.space(4.0))
     .main(MainAlign::Start)
@@ -103,36 +103,36 @@ pub fn halaman(cx: &BuildCtx) -> View {
 
 /// The parent + children group as **its own component**.
 ///
-/// This is the only place `dipilih` is read, and therefore the only scope
+/// This is the only place `picked` is read, and therefore the only scope
 /// marked dirty when a box is clicked.
-fn pilihan(dipilih: Signal<[bool; ITEM.len()]>) -> View {
-    component("pilihan", move |cx| {
+fn choice(picked: Signal<[bool; ITEM.len()]>) -> View {
+    component("choices", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let nilai = dipilih.get();
+        let value = picked.get();
 
-        let mut anak: Vec<View> = Vec::with_capacity(ITEM.len() + 1);
-        anak.push(
-            checkbox(PILIH_SEMUA)
-                .key("semua")
-                .state(keadaan_induk(&nilai))
+        let mut child: Vec<View> = Vec::with_capacity(ITEM.len() + 1);
+        child.push(
+            checkbox(SELECT_ALL)
+                .key("all")
+                .state(parent_state(&value))
                 // Activating a "partial" parent means committing: everything
                 // turns on (`CheckState::toggled`).
-                .on_change(move |baru| dipilih.set([baru.is_on(); ITEM.len()]))
+                .on_change(move |new| picked.set([new.is_on(); ITEM.len()]))
                 .into(),
         );
         for (i, label) in ITEM.into_iter().enumerate() {
-            anak.push(
+            child.push(
                 checkbox(label)
                     .key(label)
-                    .checked(nilai[i])
+                    .checked(value[i])
                     .on_toggle(move |v| {
-                        dipilih.update(|semua| semua[i] = v);
+                        picked.update(|all| all[i] = v);
                     })
                     .into(),
             );
         }
 
-        column(anak)
+        column(child)
             .spacing(t.space(2.0))
             .cross(CrossAlign::Start)
             // The children are indented like a nested macOS list; the inset is
@@ -146,11 +146,11 @@ fn pilihan(dipilih: Signal<[bool; ITEM.len()]>) -> View {
 ///
 /// All three remain in the accessibility tree: a disabled control is
 /// **announced** as dimmed, not hidden (§3.8).
-fn mati(t: &Theme) -> View {
+fn off(t: &Theme) -> View {
     row([
-        View::from(checkbox(MATI).disabled(true)),
-        View::from(checkbox(TERKUNCI).checked(true).disabled(true)),
-        View::from(checkbox_only().label(TANPA_LABEL).checked(true)),
+        View::from(checkbox(OFF).disabled(true)),
+        View::from(checkbox(LOCKED).checked(true).disabled(true)),
+        View::from(checkbox_only().label(NO_LABEL).checked(true)),
     ])
     .spacing(t.space(6.0))
     .cross(CrossAlign::Center)
@@ -173,35 +173,33 @@ mod tests {
     const VIEWPORT: Size = Size::new(720.0, 620.0);
 
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
     /// A node's rectangle **according to the accessibility tree** — the tests
     /// click exactly where a screen reader announces.
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn keadaan(ui: &AppRuntime, label: &str) -> AccessToggled {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("{}", pohon.dump()))
+    fn state(ui: &AppRuntime, label: &str) -> AccessToggled {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("{}", tree.dump()))
             .node
             .toggled
-            .unwrap_or_else(|| panic!("{label} tidak punya keadaan toggled"))
+            .unwrap_or_else(|| panic!("{label} has no toggled state"))
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
@@ -216,135 +214,135 @@ mod tests {
     /// would be nearly zero and the springs would never arrive. `animate_at`
     /// exists for precisely this, and 8.3 ms is one ProMotion frame — not an
     /// invented 16.6 ms (§3.5).
-    fn sampai_diam(ui: &mut AppRuntime) {
-        let mut jam = Instant::now();
+    fn until_idle(ui: &mut AppRuntime) {
+        let mut clock = Instant::now();
         for _ in 0..600 {
-            ui.animate_at(jam, silka_widgets::advance);
+            ui.animate_at(clock, silka_widgets::advance);
             ui.frame();
             if !silka_widgets::is_animating(ui.tree()) {
                 return;
             }
-            jam += Duration::from_micros(8_333);
+            clock += Duration::from_micros(8_333);
         }
-        panic!("spring tidak pernah berhenti");
+        panic!("the spring never stops");
     }
 
     // -- pure logic ---------------------------------------------------------
 
     #[test]
-    fn keadaan_induk_diturunkan_dari_anaknya() {
-        assert_eq!(keadaan_induk(&[false, false, false]), CheckState::Off);
-        assert_eq!(keadaan_induk(&[true, true, true]), CheckState::On);
-        assert_eq!(keadaan_induk(&[true, false, false]), CheckState::Mixed);
-        assert_eq!(keadaan_induk(&[false, true, true]), CheckState::Mixed);
+    fn the_parent_state_is_derived_from_its_children() {
+        assert_eq!(parent_state(&[false, false, false]), CheckState::Off);
+        assert_eq!(parent_state(&[true, true, true]), CheckState::On);
+        assert_eq!(parent_state(&[true, false, false]), CheckState::Mixed);
+        assert_eq!(parent_state(&[false, true, true]), CheckState::Mixed);
     }
 
     #[test]
-    fn induk_tanpa_anak_tidak_tercentang() {
+    fn a_parent_without_children_is_unchecked() {
         // `all()` on an empty slice is `true`, so without a special branch the
         // parent of an empty list would render as checked — and checking it
         // would select nothing. This page always has 3 items, but the helper is
         // pure and reusable for dynamic lists.
-        assert_eq!(keadaan_induk(&[]), CheckState::Off);
+        assert_eq!(parent_state(&[]), CheckState::Off);
     }
 
     // -- the page -----------------------------------------------------------
 
     #[test]
-    fn semua_kotak_ada_di_pohon_a11y_dengan_peran_dan_hit_target_yang_benar() {
+    fn every_box_is_in_the_a11y_tree_with_the_right_role_and_hit_target() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
-        for label in [PILIH_SEMUA, ITEM[0], ITEM[1], ITEM[2], TANPA_LABEL] {
-            let e = pohon
+        let tree = ui.access_tree();
+        for label in [SELECT_ALL, ITEM[0], ITEM[1], ITEM[2], NO_LABEL] {
+            let e = tree
                 .find_label(label)
-                .unwrap_or_else(|| panic!("{label} hilang:\n{}", pohon.dump()));
+                .unwrap_or_else(|| panic!("{label} is missing:\n{}", tree.dump()));
             assert_eq!(e.node.role, AccessRole::CheckBox, "{label}");
             assert!(e.node.actions.contains(AccessActions::CLICK), "{label}");
             assert!(e.node.actions.contains(AccessActions::FOCUS), "{label}");
             assert!(
                 e.bounds.size.height >= silka_widgets::MIN_HIT_TARGET,
-                "hit target {label} cuma {:?}",
+                "the {label} hit target is only {:?}",
                 e.bounds.size
             );
         }
 
         // Disabled ones are still announced, but carry no actions.
-        for label in [MATI, TERKUNCI] {
-            let e = pohon.find_label(label).expect("tetap dibacakan");
+        for label in [OFF, LOCKED] {
+            let e = tree.find_label(label).expect("is still announced");
             assert!(e.node.disabled, "{label}");
             assert!(!e.node.actions.contains(AccessActions::CLICK), "{label}");
         }
-        assert!(ui.is_idle(), "halaman diam tidak menyisakan pekerjaan");
+        assert!(ui.is_idle(), "an idle page leaves no work behind");
     }
 
     #[test]
-    fn mencentang_satu_anak_membuat_induknya_indeterminate() {
+    fn checking_one_child_makes_its_parent_indeterminate() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
-        assert_eq!(keadaan(&ui, PILIH_SEMUA), AccessToggled::Off);
+        assert_eq!(state(&ui, SELECT_ALL), AccessToggled::Off);
 
-        let p = kotak(&ui, ITEM[0]).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, ITEM[0]).center();
+        click(&mut ui, p);
         ui.frame();
 
-        assert_eq!(keadaan(&ui, ITEM[0]), AccessToggled::On);
+        assert_eq!(state(&ui, ITEM[0]), AccessToggled::On);
         assert_eq!(
-            keadaan(&ui, PILIH_SEMUA),
+            state(&ui, SELECT_ALL),
             AccessToggled::Mixed,
-            "induk harus jadi 'sebagian', bukan tercentang"
+            "the parent must be 'partial', not checked"
         );
 
         // The rest follow → the parent goes full.
         for label in [ITEM[1], ITEM[2]] {
-            let p = kotak(&ui, label).center();
-            klik(&mut ui, p);
+            let p = bounds(&ui, label).center();
+            click(&mut ui, p);
             ui.frame();
         }
-        assert_eq!(keadaan(&ui, PILIH_SEMUA), AccessToggled::On);
+        assert_eq!(state(&ui, SELECT_ALL), AccessToggled::On);
     }
 
     #[test]
-    fn induk_sebagian_yang_diklik_menyalakan_semuanya() {
+    fn clicking_a_partial_parent_turns_everything_on() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let p = kotak(&ui, ITEM[1]).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, ITEM[1]).center();
+        click(&mut ui, p);
         ui.frame();
-        assert_eq!(keadaan(&ui, PILIH_SEMUA), AccessToggled::Mixed);
+        assert_eq!(state(&ui, SELECT_ALL), AccessToggled::Mixed);
 
-        let p = kotak(&ui, PILIH_SEMUA).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, SELECT_ALL).center();
+        click(&mut ui, p);
         ui.frame();
         for label in ITEM {
-            assert_eq!(keadaan(&ui, label), AccessToggled::On, "{label}");
+            assert_eq!(state(&ui, label), AccessToggled::On, "{label}");
         }
 
         // Once more = turn everything off.
-        let p = kotak(&ui, PILIH_SEMUA).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, SELECT_ALL).center();
+        click(&mut ui, p);
         ui.frame();
         for label in ITEM {
-            assert_eq!(keadaan(&ui, label), AccessToggled::Off, "{label}");
+            assert_eq!(state(&ui, label), AccessToggled::Off, "{label}");
         }
     }
 
     #[test]
-    fn klik_pada_labelnya_juga_mencentang() {
+    fn a_click_on_the_label_also_checks_the_box() {
         let mut ui = ui(Theme::tailwind(Appearance::Light));
         ui.frame();
 
         // Far to the right of the check box — still inside the same label.
-        let b = kotak(&ui, ITEM[2]);
-        klik(&mut ui, Point::new(b.max_x() - 4.0, b.center().y));
+        let b = bounds(&ui, ITEM[2]);
+        click(&mut ui, Point::new(b.max_x() - 4.0, b.center().y));
         ui.frame();
-        assert_eq!(keadaan(&ui, ITEM[2]), AccessToggled::On);
+        assert_eq!(state(&ui, ITEM[2]), AccessToggled::On);
     }
 
     #[test]
-    fn keyboard_bisa_mencentang_tanpa_mouse() {
+    fn the_keyboard_can_check_a_box_without_a_mouse() {
         let mut ui = ui(Theme::tailwind(Appearance::Dark));
         ui.frame();
 
@@ -359,43 +357,43 @@ mod tests {
         )));
         ui.frame();
         for label in ITEM {
-            assert_eq!(keadaan(&ui, label), AccessToggled::On, "{label}");
+            assert_eq!(state(&ui, label), AccessToggled::On, "{label}");
         }
     }
 
     #[test]
-    fn goresan_centang_benar_benar_dianimasikan_lalu_berhenti() {
+    fn the_check_stroke_is_really_animated_and_then_stops() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
-        sampai_diam(&mut ui);
+        until_idle(&mut ui);
 
-        let p = kotak(&ui, ITEM[0]).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, ITEM[0]).center();
+        click(&mut ui, p);
         ui.frame();
         assert!(
             silka_widgets::is_animating(ui.tree()),
-            "klik harus melahirkan gerakan, bukan lompatan"
+            "a click must start a movement, not a jump"
         );
-        assert!(!ui.is_idle(), "frame berikutnya harus dijadwalkan");
+        assert!(!ui.is_idle(), "the next frame must be scheduled");
 
-        sampai_diam(&mut ui);
-        assert!(ui.is_idle(), "setelah settle, GPU boleh tidur (§3.5)");
+        until_idle(&mut ui);
+        assert!(ui.is_idle(), "once settled, the GPU may sleep (§3.5)");
     }
 
     #[test]
-    fn warna_dan_bentuk_selalu_datang_dari_token_di_kedua_preset() {
+    fn colors_and_shape_always_come_from_tokens_in_both_presets() {
         for preset in [Preset::Cupertino, Preset::Tailwind] {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
                 let mut ui = ui(t);
                 ui.frame();
-                sampai_diam(&mut ui);
+                until_idle(&mut ui);
                 assert_eq!(ui.scene().clear_color(), t.color.background);
 
                 // A checked box exists from the start (the locked one + the
                 // unlabeled one), so both box colors are guaranteed to show
                 // up.
-                let latar: Vec<_> = ui
+                let background: Vec<_> = ui
                     .scene()
                     .commands()
                     .iter()
@@ -404,29 +402,29 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                assert!(!latar.is_empty());
-                for q in &latar {
-                    let sah = q.background == t.color.surface
+                assert!(!background.is_empty());
+                for q in &background {
+                    let is_valid = q.background == t.color.surface
                         || q.background == t.color.accent
                         || q.background == t.color.surface_sunken
                         || q.background == t.color.on_accent
                         || q.background == t.color.disabled_label;
                     assert!(
-                        sah,
-                        "warna lepas dari token: {:?} ({preset:?} {appearance:?})",
+                        is_valid,
+                        "color is not from a token: {:?} ({preset:?} {appearance:?})",
                         q.background
                     );
                 }
                 // The check box uses the active preset's corner shape —
                 // squircle in Cupertino, arc in Tailwind (§2.7).
                 assert!(
-                    latar
+                    background
                         .iter()
                         .any(|q| q.corners.style == t.radius.style && q.border_width > 0.0),
-                    "tidak ada kotak yang memakai sudut preset {preset:?}"
+                    "no box uses the corners of preset {preset:?}"
                 );
 
-                let teks: Vec<_> = ui
+                let text: Vec<_> = ui
                     .scene()
                     .commands()
                     .iter()
@@ -435,12 +433,12 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                for w in teks {
+                for w in text {
                     assert!(
                         w == t.color.label
                             || w == t.color.secondary_label
                             || w == t.color.disabled_label,
-                        "warna teks lepas dari token: {w:?} ({preset:?} {appearance:?})"
+                        "text color is not from a token: {w:?} ({preset:?} {appearance:?})"
                     );
                 }
             }

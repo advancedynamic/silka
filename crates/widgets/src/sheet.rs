@@ -327,8 +327,8 @@ impl Sheet {
     /// Title + message.
     fn header(&self) -> View {
         let t = &self.theme;
-        let mut baris: Vec<View> = Vec::with_capacity(2);
-        baris.push(
+        let mut row: Vec<View> = Vec::with_capacity(2);
+        row.push(
             text_in(&self.fonts, self.title.clone())
                 .type_style(t.typography.headline)
                 .weight(FontWeight::SEMIBOLD)
@@ -337,15 +337,15 @@ impl Sheet {
                 .role(AccessRole::Container)
                 .into(),
         );
-        if let Some(pesan) = &self.message {
-            baris.push(
-                text_in(&self.fonts, pesan.clone())
+        if let Some(message) = &self.message {
+            row.push(
+                text_in(&self.fonts, message.clone())
                     .type_style(t.typography.body)
                     .color(t.color_of(ColorToken::SecondaryLabel))
                     .into(),
             );
         }
-        column(baris)
+        column(row)
             .spacing(t.space(2.0))
             .cross(CrossAlign::Stretch)
             .into()
@@ -354,7 +354,7 @@ impl Sheet {
     /// The button row in the platform's visual order.
     fn buttons(&self) -> View {
         let t = &self.theme;
-        let tombol: Vec<View> = self
+        let button: Vec<View> = self
             .arranged()
             .into_iter()
             .map(|a| {
@@ -366,7 +366,7 @@ impl Sheet {
                 b.into()
             })
             .collect();
-        row(tombol)
+        row(button)
             .main(MainAlign::End)
             .cross(CrossAlign::Center)
             .spacing(t.space(3.0))
@@ -377,15 +377,15 @@ impl Sheet {
     /// The panel: header, content, buttons — inside the hinged card.
     fn panel(&mut self) -> View {
         let t = &self.theme;
-        let mut isi: Vec<View> = vec![self.header()];
-        if let Some(konten) = self.content.take() {
-            isi.push(konten);
+        let mut content: Vec<View> = vec![self.header()];
+        if let Some(body) = self.content.take() {
+            content.push(body);
         }
         if !self.actions.is_empty() {
-            isi.push(self.buttons());
+            content.push(self.buttons());
         }
 
-        let kartu = column(isi)
+        let card = column(content)
             .spacing(t.space(5.0))
             .cross(CrossAlign::Stretch)
             .padding(Insets::all(t.space(5.0)))
@@ -399,13 +399,13 @@ impl Sheet {
 
         // The width is clamped to what is available, so a window narrower than
         // the sheet still lays out correctly.
-        let kotak = constrained(
+        let bounds = constrained(
             BoxConstraints::new(self.width, self.width, 0.0, f32::INFINITY),
-            kartu,
+            card,
         );
 
         Builder::new(DialogPanelProps::new(self.open, self.default_action()))
-            .child(kotak)
+            .child(bounds)
             .into()
     }
 }
@@ -524,9 +524,9 @@ mod tests {
         assert!(c.radii.bottom_left > 0.0);
 
         // …and a sheet from the bottom is the mirror image.
-        let bawah = sheet_in(&Fonts::bundled_only(), &theme(), "Export").side(Side::Bottom);
-        assert_eq!(bawah.corners().radii.bottom_left, 0.0);
-        assert!(bawah.corners().radii.top_left > 0.0);
+        let bottom = sheet_in(&Fonts::bundled_only(), &theme(), "Export").side(Side::Bottom);
+        assert_eq!(bottom.corners().radii.bottom_left, 0.0);
+        assert!(bottom.corners().radii.top_left > 0.0);
     }
 
     #[test]

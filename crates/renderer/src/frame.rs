@@ -106,8 +106,8 @@ impl FrameRenderer {
         // pass — the same work it was before layers existed. A separate clear
         // pass would cost a full load/store of the surface on tiler GPUs, which
         // is precisely the hardware this framework targets first.
-        let latar = clear_color(scene.clear_color(), self.format);
-        let mut perlu_clear = true;
+        let background = clear_color(scene.clear_color(), self.format);
+        let mut needs_clear = true;
 
         for step in self.list.steps() {
             if !step.is_empty() || step.clear_target {
@@ -120,9 +120,9 @@ impl FrameRenderer {
                 if let Some(view) = view {
                     let load = match step.target {
                         // The final target: clear once, load afterwards.
-                        None if perlu_clear => {
-                            perlu_clear = false;
-                            wgpu::LoadOp::Clear(latar)
+                        None if needs_clear => {
+                            needs_clear = false;
+                            wgpu::LoadOp::Clear(background)
                         }
                         // A fresh layer target starts fully transparent: what it
                         // does not draw must show whatever is underneath it.
@@ -159,25 +159,25 @@ impl FrameRenderer {
                 }
             }
 
-            if let Some(komposit) = step.composite {
+            if let Some(composite) = step.composite {
                 // Compositing loads what is already on the destination, so the
                 // background has to be there first. A scene that opens with a
                 // layer is the one case that pays for its own clear pass.
-                if komposit.into.is_none() && perlu_clear {
-                    bersihkan(&mut encoder, target, latar);
-                    perlu_clear = false;
+                if composite.into.is_none() && needs_clear {
+                    clear_out(&mut encoder, target, background);
+                    needs_clear = false;
                 }
                 self.layers
-                    .blur(&mut encoder, komposit.source, komposit.blur, geometry);
+                    .blur(&mut encoder, composite.source, composite.blur, geometry);
                 self.layers.composite(
                     gpu.device(),
                     gpu.queue(),
                     &mut encoder,
                     target,
-                    komposit.source,
-                    komposit.into,
-                    komposit.bounds,
-                    komposit.opacity,
+                    composite.source,
+                    composite.into,
+                    composite.bounds,
+                    composite.opacity,
                     geometry.logical_size(),
                 );
             }
@@ -185,8 +185,8 @@ impl FrameRenderer {
 
         // An empty scene is still a frame: the background must be presented, or
         // the window shows whatever the swapchain happened to hold.
-        if perlu_clear {
-            bersihkan(&mut encoder, target, latar);
+        if needs_clear {
+            clear_out(&mut encoder, target, background);
         }
 
         gpu.queue().submit(Some(encoder.finish()));
@@ -194,7 +194,7 @@ impl FrameRenderer {
 }
 
 /// A pass that only clears — used when nothing else will.
-fn bersihkan(encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, color: wgpu::Color) {
+fn clear_out(encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, color: wgpu::Color) {
     let _ = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("silka.frame.clear"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {

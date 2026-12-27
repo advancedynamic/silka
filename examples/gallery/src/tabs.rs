@@ -33,7 +33,7 @@ use silka_widgets::tabs::{tab, tabs, TabsVariant};
 use silka_widgets::{active_fonts, text};
 
 /// The page title.
-pub const JUDUL: &str = "Tabs";
+pub const TITLE: &str = "Tabs";
 
 /// Labels for the segmented row.
 pub const SEGMENTED: [&str; 3] = ["Day", "Week", "Month"];
@@ -52,25 +52,25 @@ pub const PANEL: [&str; 3] = [
 
 /// The view tree for the whole page — this is what gets handed to
 /// `run_app_with`.
-pub fn halaman(cx: &BuildCtx) -> View {
+pub fn page(cx: &BuildCtx) -> View {
     let t: Theme = cx.expect_env::<Signal<Theme>>().get();
     // Text is rasterized at the real screen resolution (§3.3).
     let dpi: ScaleFactor = cx.expect_env::<Signal<ScaleFactor>>().get();
     active_fonts().set_scale_factor(dpi.get());
 
-    let terpilih = use_signal(|| 0usize);
+    let selected = use_signal(|| 0usize);
 
     column([
-        crate::kepala::pembuka(
+        crate::header::opener(
             cx,
             &t,
-            JUDUL,
+            TITLE,
             "Three variants, one engine, and the same single signal behind \
                  all three. Click, or Tab and then ←/→: the indicator glides on \
                  a spring that can be retargeted mid-flight.",
         ),
-        deretan(terpilih),
-        panel(terpilih),
+        run_of_rows(selected),
+        panel(selected),
     ])
     .spacing(t.space(4.0))
     .main(MainAlign::Start)
@@ -83,16 +83,16 @@ pub fn halaman(cx: &BuildCtx) -> View {
 ///
 /// This is the only place the selection is read alongside its tabs, so a click
 /// rebuilds just this section and its panel — not the whole page (§2.5).
-fn deretan(terpilih: Signal<usize>) -> View {
-    component("deretan-tab", move |cx| {
+fn run_of_rows(selected: Signal<usize>) -> View {
+    component("tab-strip", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let aktif = terpilih.get();
+        let active = selected.get();
 
         let segmented = tabs(SEGMENTED.map(tab))
             .variant(TabsVariant::Segmented)
-            .selected(aktif)
+            .selected(active)
             .label("Time range")
-            .on_select(move |i| terpilih.set(i));
+            .on_select(move |i| selected.set(i));
 
         let underline = tabs([
             tab(UNDERLINE[0]),
@@ -102,15 +102,15 @@ fn deretan(terpilih: Signal<usize>) -> View {
             tab(UNDERLINE[2]).disabled(true),
         ])
         .variant(TabsVariant::Underline)
-        .selected(aktif)
+        .selected(active)
         .label("Report view")
-        .on_select(move |i| terpilih.set(i));
+        .on_select(move |i| selected.set(i));
 
         let enclosed = tabs(ENCLOSED.map(tab))
             .variant(TabsVariant::Enclosed)
-            .selected(aktif)
+            .selected(active)
             .label("Source")
-            .on_select(move |i| terpilih.set(i));
+            .on_select(move |i| selected.set(i));
 
         column([
             View::from(segmented),
@@ -129,11 +129,11 @@ fn deretan(terpilih: Signal<usize>) -> View {
 ///
 /// Only the active panel is built: the others are not in the tree, so there is
 /// nothing to hide from focus or from a screen reader.
-fn panel(terpilih: Signal<usize>) -> View {
+fn panel(selected: Signal<usize>) -> View {
     component("panel-tab", move |cx| {
         let t: Theme = cx.expect_env::<Signal<Theme>>().get();
-        let isi = PANEL[terpilih.get().min(PANEL.len() - 1)];
-        text(isi)
+        let content = PANEL[selected.get().min(PANEL.len() - 1)];
+        text(content)
             .size(t.typography.body_size)
             .color(t.color.secondary_label)
             .single_line()
@@ -160,46 +160,44 @@ mod tests {
 
     /// A headless app assembled **exactly the way `run_app_with` does it**.
     fn ui(theme: Theme) -> AppRuntime {
-        headless_app(theme, halaman).sized(VIEWPORT.width, VIEWPORT.height)
+        headless_app(theme, page).sized(VIEWPORT.width, VIEWPORT.height)
     }
 
     /// One complete frame, animation tick included — the same order as the
     /// shell (`silka_platform::run_app_with`).
-    fn frame(ui: &mut AppRuntime, waktu: Instant) -> Dirty {
-        let dirty = ui.animate_at(waktu, silka_widgets::advance);
+    fn frame(ui: &mut AppRuntime, time: Instant) -> Dirty {
+        let dirty = ui.animate_at(time, silka_widgets::advance);
         ui.frame();
         dirty
     }
 
-    fn kotak(ui: &AppRuntime, label: &str) -> Rect {
-        let pohon = ui.access_tree();
-        pohon
-            .find_label(label)
-            .unwrap_or_else(|| panic!("tidak ada node berlabel {label:?}:\n{}", pohon.dump()))
+    fn bounds(ui: &AppRuntime, label: &str) -> Rect {
+        let tree = ui.access_tree();
+        tree.find_label(label)
+            .unwrap_or_else(|| panic!("no node labelled {label:?}:\n{}", tree.dump()))
             .bounds
     }
 
-    fn panel_terbaca(ui: &AppRuntime) -> String {
-        let pohon = ui.access_tree();
-        pohon
-            .entries()
+    fn panel_is_readable(ui: &AppRuntime) -> String {
+        let tree = ui.access_tree();
+        tree.entries()
             .iter()
             .filter_map(|e| e.node.label.clone())
             .find(|l| PANEL.contains(&l.as_str()))
-            .unwrap_or_else(|| panic!("tidak ada panel:\n{}", pohon.dump()))
+            .unwrap_or_else(|| panic!("there is no panel:\n{}", tree.dump()))
     }
 
     /// Each tab's selected state according to the a11y tree.
-    fn terpilih(ui: &AppRuntime, label: &str) -> Option<AccessToggled> {
+    fn selected(ui: &AppRuntime, label: &str) -> Option<AccessToggled> {
         ui.access_tree().find_label(label)?.node.toggled
     }
 
-    fn klik(ui: &mut AppRuntime, titik: Point) {
+    fn click(ui: &mut AppRuntime, point: Point) {
         for e in [
-            PointerEvent::new(PointerPhase::Move, titik, Duration::ZERO),
-            PointerEvent::new(PointerPhase::Down, titik, Duration::from_millis(8))
+            PointerEvent::new(PointerPhase::Move, point, Duration::ZERO),
+            PointerEvent::new(PointerPhase::Down, point, Duration::from_millis(8))
                 .button(PointerButton::Primary),
-            PointerEvent::new(PointerPhase::Up, titik, Duration::from_millis(60))
+            PointerEvent::new(PointerPhase::Up, point, Duration::from_millis(60))
                 .button(PointerButton::Primary),
         ] {
             ui.dispatch(&Event::Pointer(e));
@@ -207,81 +205,81 @@ mod tests {
     }
 
     #[test]
-    fn ketiga_deretan_tampil_lengkap_dan_memenuhi_hig() {
+    fn all_three_strips_are_shown_in_full_and_meet_the_hig() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let pohon = ui.access_tree();
-        let deretan: Vec<_> = pohon
+        let tree = ui.access_tree();
+        let run_of_rows: Vec<_> = tree
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::TabList)
             .collect();
-        assert_eq!(deretan.len(), 3, "tiga varian:\n{}", pohon.dump());
-        for d in &deretan {
-            assert!(d.node.label.is_some(), "deretan tanpa nama a11y");
+        assert_eq!(run_of_rows.len(), 3, "three variants:\n{}", tree.dump());
+        for d in &run_of_rows {
+            assert!(d.node.label.is_some(), "a strip without an a11y name");
             assert!(d.node.actions.contains(AccessActions::FOCUS));
         }
 
-        let tab: Vec<_> = pohon
+        let tab: Vec<_> = tree
             .entries()
             .iter()
             .filter(|e| e.node.role == AccessRole::Tab)
             .collect();
-        assert_eq!(tab.len(), 9, "tiga tab per deretan");
+        assert_eq!(tab.len(), 9, "three tabs per strip");
         for e in &tab {
             assert!(
                 e.bounds.size.height >= MIN_HIT_TARGET,
-                "hit target {:?} cuma {:?}",
+                "the hit target of {:?} is only {:?}",
                 e.node.label,
                 e.bounds.size
             );
         }
 
         // The first tab of each row is active, the rest are not.
-        assert_eq!(terpilih(&ui, SEGMENTED[0]), Some(AccessToggled::On));
-        assert_eq!(terpilih(&ui, SEGMENTED[1]), Some(AccessToggled::Off));
-        assert_eq!(terpilih(&ui, ENCLOSED[0]), Some(AccessToggled::On));
+        assert_eq!(selected(&ui, SEGMENTED[0]), Some(AccessToggled::On));
+        assert_eq!(selected(&ui, SEGMENTED[1]), Some(AccessToggled::Off));
+        assert_eq!(selected(&ui, ENCLOSED[0]), Some(AccessToggled::On));
 
         // A disabled tab is still announced, but cannot be clicked.
-        let mati = ui.access_tree().find_label(UNDERLINE[2]).unwrap().clone();
-        assert!(mati.node.disabled);
-        assert!(!mati.node.actions.contains(AccessActions::CLICK));
+        let off = ui.access_tree().find_label(UNDERLINE[2]).unwrap().clone();
+        assert!(off.node.disabled);
+        assert!(!off.node.actions.contains(AccessActions::CLICK));
 
-        assert_eq!(panel_terbaca(&ui), PANEL[0]);
-        assert!(ui.is_idle(), "halaman diam tidak menyisakan pekerjaan");
+        assert_eq!(panel_is_readable(&ui), PANEL[0]);
+        assert!(ui.is_idle(), "an idle page leaves no work behind");
     }
 
     #[test]
-    fn klik_satu_deretan_memindahkan_ketiganya_dan_menukar_panel() {
+    fn a_click_on_one_strip_moves_all_three_and_swaps_the_panel() {
         let mut ui = ui(Theme::cupertino(Appearance::Light));
         ui.frame();
 
-        let p = kotak(&ui, UNDERLINE[1]).center();
-        klik(&mut ui, p);
-        assert!(!ui.is_idle(), "klik menjadwalkan tepat satu frame");
+        let p = bounds(&ui, UNDERLINE[1]).center();
+        click(&mut ui, p);
+        assert!(!ui.is_idle(), "a click schedules exactly one frame");
         ui.frame();
 
-        assert_eq!(panel_terbaca(&ui), PANEL[1]);
+        assert_eq!(panel_is_readable(&ui), PANEL[1]);
         // One signal, three rows.
-        assert_eq!(terpilih(&ui, SEGMENTED[1]), Some(AccessToggled::On));
-        assert_eq!(terpilih(&ui, SEGMENTED[0]), Some(AccessToggled::Off));
-        assert_eq!(terpilih(&ui, ENCLOSED[1]), Some(AccessToggled::On));
+        assert_eq!(selected(&ui, SEGMENTED[1]), Some(AccessToggled::On));
+        assert_eq!(selected(&ui, SEGMENTED[0]), Some(AccessToggled::Off));
+        assert_eq!(selected(&ui, ENCLOSED[1]), Some(AccessToggled::On));
     }
 
     #[test]
-    fn tab_yang_dimatikan_tidak_memindahkan_apa_pun() {
+    fn a_disabled_tab_moves_nothing() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
         ui.frame();
 
-        let p = kotak(&ui, UNDERLINE[2]).center();
-        klik(&mut ui, p);
+        let p = bounds(&ui, UNDERLINE[2]).center();
+        click(&mut ui, p);
         ui.frame();
-        assert_eq!(panel_terbaca(&ui), PANEL[0]);
+        assert_eq!(panel_is_readable(&ui), PANEL[0]);
     }
 
     #[test]
-    fn keyboard_saja_cukup_untuk_memakai_halaman_ini() {
+    fn the_keyboard_alone_is_enough_to_use_this_page() {
         let mut ui = ui(Theme::tailwind(Appearance::Light));
         ui.frame();
 
@@ -296,56 +294,59 @@ mod tests {
             Duration::from_millis(20),
         )));
         ui.frame();
-        assert_eq!(panel_terbaca(&ui), PANEL[1]);
+        assert_eq!(panel_is_readable(&ui), PANEL[1]);
 
         ui.dispatch(&Event::Key(KeyEvent::pressed(
             KeyCode::Named(NamedKey::End),
             Duration::from_millis(40),
         )));
         ui.frame();
-        assert_eq!(panel_terbaca(&ui), PANEL[2]);
+        assert_eq!(panel_is_readable(&ui), PANEL[2]);
 
         ui.dispatch(&Event::Key(KeyEvent::pressed(
             KeyCode::Named(NamedKey::Home),
             Duration::from_millis(60),
         )));
         ui.frame();
-        assert_eq!(panel_terbaca(&ui), PANEL[0]);
+        assert_eq!(panel_is_readable(&ui), PANEL[0]);
     }
 
     #[test]
-    fn indikator_beranimasi_lalu_gpu_kembali_tidur() {
+    fn the_indicator_animates_and_then_the_gpu_sleeps_again() {
         let mut ui = ui(Theme::cupertino(Appearance::Dark));
-        let mut waktu = Instant::now();
-        frame(&mut ui, waktu);
+        let mut time = Instant::now();
+        frame(&mut ui, time);
 
-        let p = kotak(&ui, SEGMENTED[2]).center();
-        klik(&mut ui, p);
-        waktu += Duration::from_millis(16);
-        frame(&mut ui, waktu);
+        let p = bounds(&ui, SEGMENTED[2]).center();
+        click(&mut ui, p);
+        time += Duration::from_millis(16);
+        frame(&mut ui, time);
 
         // A changed selection triggers a transition that asks for the next
         // frame.
         let mut n = 0;
-        let mut pernah_beranimasi = false;
+        let mut has_animated = false;
         while n < 2_000 {
-            waktu += Duration::from_millis(8);
-            let dirty = frame(&mut ui, waktu);
+            time += Duration::from_millis(8);
+            let dirty = frame(&mut ui, time);
             if dirty.contains(Dirty::ANIMATION) {
-                pernah_beranimasi = true;
+                has_animated = true;
                 n += 1;
                 continue;
             }
             break;
         }
-        assert!(pernah_beranimasi, "indikator harus benar-benar bergerak");
-        assert!(n > 1, "transisi satu frame itu lompatan, bukan spring");
-        assert!(ui.is_idle(), "setelah settle, GPU kembali tidur (§3.5)");
-        assert_eq!(panel_terbaca(&ui), PANEL[2]);
+        assert!(has_animated, "the indicator must really move");
+        assert!(n > 1, "a one-frame transition is a jump, not a spring");
+        assert!(
+            ui.is_idle(),
+            "once settled, the GPU goes back to sleep (§3.5)"
+        );
+        assert_eq!(panel_is_readable(&ui), PANEL[2]);
     }
 
     #[test]
-    fn warna_halaman_selalu_datang_dari_token() {
+    fn the_page_colors_always_come_from_tokens() {
         for preset in Preset::ALL {
             for appearance in [Appearance::Light, Appearance::Dark] {
                 let t = Theme::new(preset, appearance);
@@ -359,7 +360,7 @@ mod tests {
                             r.color == t.color.label
                                 || r.color == t.color.secondary_label
                                 || r.color == t.color.disabled_label,
-                            "{preset:?}/{appearance:?}: warna teks lepas dari token: {:?}",
+                            "{preset:?}/{appearance:?}: text color is not from a token: {:?}",
                             r.color
                         );
                     }

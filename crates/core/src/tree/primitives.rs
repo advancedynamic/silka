@@ -156,12 +156,12 @@ impl RenderNode for PaddingBox {
             return constraints.constrain(Size::new(insets.horizontal(), insets.vertical()));
         }
         let child = ctx.child(0);
-        let dalam = constraints.deflate(insets);
-        let ukuran_anak = ctx.layout_child(child, dalam);
+        let inner = constraints.deflate(insets);
+        let child_size = ctx.layout_child(child, inner);
         ctx.place_child(child, Point::new(insets.left, insets.top));
         constraints.constrain(Size::new(
-            ukuran_anak.width + insets.horizontal(),
-            ukuran_anak.height + insets.vertical(),
+            child_size.width + insets.horizontal(),
+            child_size.height + insets.vertical(),
         ))
     }
 
@@ -204,14 +204,14 @@ pub struct ConstrainedBox {
 
 impl RenderNode for ConstrainedBox {
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, constraints: BoxConstraints) -> Size {
-        let dalam = self.extra.enforce(constraints);
+        let inner = self.extra.enforce(constraints);
         if ctx.child_count() == 0 {
-            return dalam.constrain(dalam.smallest());
+            return inner.constrain(inner.smallest());
         }
         let child = ctx.child(0);
-        let ukuran = ctx.layout_child(child, dalam);
+        let size = ctx.layout_child(child, inner);
         ctx.place_child(child, Point::ZERO);
-        constraints.constrain(ukuran)
+        constraints.constrain(size)
     }
 
     fn paint(&self, ctx: &mut PaintCtx<'_>) {
@@ -240,14 +240,14 @@ impl RenderNode for ConstrainedBox {
 /// use std::cell::RefCell;
 /// use std::rc::Rc;
 ///
-/// let teks = Rc::new(RefCell::new(TextEngine::bundled_only()));
-/// let gaya = TextStyle::new().size(17.0);
-/// let ukur = {
-///     let teks = Rc::clone(&teks);
+/// let text = Rc::new(RefCell::new(TextEngine::bundled_only()));
+/// let style = TextStyle::new().size(17.0);
+/// let measure = {
+///     let text = Rc::clone(&text);
 ///     move |c: BoxConstraints| {
-///         let m = teks.borrow_mut().measure(
-///             "Halo, dunia",
-///             &gaya,
+///         let m = text.borrow_mut().measure(
+///             "Hello, world",
+///             &style,
 ///             TextConstraints::width(c.max_width),
 ///         );
 ///         m.size
@@ -255,9 +255,9 @@ impl RenderNode for ConstrainedBox {
 /// };
 ///
 /// let mut tree = RenderTree::new();
-/// reconcile(&mut tree, measured(ukur).label("Halo, dunia"));
-/// let ukuran = tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
-/// assert!(ukuran.width > 0.0 && ukuran.height > 0.0);
+/// reconcile(&mut tree, measured(measure).label("Hello, world"));
+/// let size = tree.layout(BoxConstraints::loose(Size::new(400.0, 400.0)));
+/// assert!(size.width > 0.0 && size.height > 0.0);
 /// ```
 ///
 /// The measure function is an `Rc` so the view (rebuilt on every rebuild) can
@@ -395,17 +395,17 @@ impl RenderNode for Viewport {
         };
         let delta = scroll.delta.to_points(self.line_height);
         // Positive = content moves right/down, so the scroll position decreases.
-        let gerak = match self.axis {
+        let motion = match self.axis {
             Axis::Vertical => -delta.y,
             Axis::Horizontal => -delta.x,
         };
-        let baru = (self.scroll + gerak).clamp(0.0, self.max_scroll(ctx.size()));
-        if baru == self.scroll {
+        let new = (self.scroll + motion).clamp(0.0, self.max_scroll(ctx.size()));
+        if new == self.scroll {
             // Already at the end: let the container above take over (scroll
             // chaining) — do not swallow the event silently.
             return;
         }
-        self.scroll = baru;
+        self.scroll = new;
         // Scrolling moves the child; the viewport's own size does not change,
         // and it is a relayout boundary — so the work stops here.
         ctx.request_layout();
@@ -426,7 +426,7 @@ impl RenderNode for Viewport {
         );
         // The viewport takes as much as it is allowed; when there is no bound, it
         // takes the minimum — an infinite size is a bug, not a size.
-        let ukuran = Size::new(
+        let size = Size::new(
             if constraints.has_bounded_width() {
                 constraints.max_width
             } else {
@@ -440,18 +440,16 @@ impl RenderNode for Viewport {
         );
         if ctx.child_count() > 0 {
             let child = ctx.child(0);
-            let constraints_anak = match self.axis {
-                Axis::Vertical => {
-                    BoxConstraints::new(ukuran.width, ukuran.width, 0.0, f32::INFINITY)
-                }
+            let child_constraints = match self.axis {
+                Axis::Vertical => BoxConstraints::new(size.width, size.width, 0.0, f32::INFINITY),
                 Axis::Horizontal => {
-                    BoxConstraints::new(0.0, f32::INFINITY, ukuran.height, ukuran.height)
+                    BoxConstraints::new(0.0, f32::INFINITY, size.height, size.height)
                 }
             };
-            let ukuran_anak = ctx.layout_child_boundary(child, constraints_anak);
+            let child_size = ctx.layout_child_boundary(child, child_constraints);
             // The content size is a measurement, not a property — and it is what
             // clamps scrolling, so it must be fresh after every layout.
-            self.content = self.axis.main_of(ukuran_anak);
+            self.content = self.axis.main_of(child_size);
             let offset = match self.axis {
                 Axis::Vertical => Point::new(0.0, -self.scroll),
                 Axis::Horizontal => Point::new(-self.scroll, 0.0),
@@ -460,7 +458,7 @@ impl RenderNode for Viewport {
         } else {
             self.content = 0.0;
         }
-        ukuran
+        size
     }
 
     /// Its own background, then the content — and that content is **clipped** to
