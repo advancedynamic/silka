@@ -273,3 +273,11 @@ fn a_control_is_measured_again_when_the_theme_resizes_it() {
         assert_eq!(size(&ui), size(&fresh), "{density:?}");
     }
 }
+
+#[test]
+fn an_unreadable_icon_does_not_stop_the_application() {
+    let ui = app("Editor")
+        .icon(b"not a png")
+        .test(|_cx| text("Ready").into());
+    assert!(ui.has_label("Ready"));
+}

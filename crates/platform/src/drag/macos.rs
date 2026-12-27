@@ -43,9 +43,8 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSBitmapFormat, NSBitmapImageRep, NSDeviceRGBColorSpace, NSDragOperation,
-    NSDraggingContext, NSDraggingItem, NSDraggingSession, NSDraggingSource, NSImage,
-    NSPasteboardItem, NSView,
+    NSApplication, NSDragOperation, NSDraggingContext, NSDraggingItem, NSDraggingSession,
+    NSDraggingSource, NSImage, NSPasteboardItem, NSView,
 };
 use objc2_foundation::{NSArray, NSData, NSPoint, NSRect, NSSize, NSString};
 use silka_paint::Point;
@@ -53,6 +52,7 @@ use silka_paint::Point;
 use super::{
     file_url, preview_frame, DragEffect, DragEffects, DragError, DragItem, DragPreview, DragSource,
 };
+use crate::icon::ns_image;
 use crate::platform::NativeWindow;
 
 // ---------------------------------------------------------------------------
@@ -257,65 +257,9 @@ fn pasteboard_items(items: &[DragItem]) -> Result<Vec<Retained<NSPasteboardItem>
 // ---------------------------------------------------------------------------
 
 /// The preview as an `NSImage` sized in **logical points**.
-///
-/// The bitmap is created with AppKit owning the buffer (`planes` is null) and
-/// the bytes are copied in row by row: the variant that borrows the caller's
-/// buffer does **not** copy it, and our `RgbaImage` is about to go out of
-/// scope.
 fn preview_image(preview: &DragPreview) -> Option<Retained<NSImage>> {
-    let width = preview.image().width() as isize;
-    let height = preview.image().height() as isize;
-
-    // SAFETY: an AppKit string constant, valid for the life of the process.
-    let color_space = unsafe { NSDeviceRGBColorSpace };
-
-    // SAFETY: `planes` is null, which asks AppKit to allocate and own the
-    // buffer; every other argument describes the 8-bit RGBA layout `RgbaImage`
-    // guarantees.
-    let rep = unsafe {
-        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bitmapFormat_bytesPerRow_bitsPerPixel(
-            NSBitmapImageRep::alloc(),
-            core::ptr::null_mut(),
-            width,
-            height,
-            8,
-            4,
-            true,
-            false,
-            color_space,
-            // `RgbaImage` is documented as **not** premultiplied; saying so is
-            // the difference between a clean preview and a dark halo.
-            NSBitmapFormat::AlphaNonpremultiplied,
-            0,
-            0,
-        )
-    }?;
-
-    let dest = rep.bitmapData();
-    if dest.is_null() {
-        return None;
-    }
-    let stride = rep.bytesPerRow() as usize;
-    let row_bytes = preview.image().width() as usize * 4;
-    let src = preview.image().rgba();
-    for row in 0..preview.image().height() as usize {
-        // SAFETY: `dest` is a buffer AppKit allocated for `height` rows of
-        // `stride` bytes, and `row_bytes <= stride` because the bitmap has the
-        // same width and 4 bytes per pixel.
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                src[row * row_bytes..].as_ptr(),
-                dest.add(row * stride),
-                row_bytes,
-            );
-        }
-    }
-
     let size = NSSize::new(preview.size().width as f64, preview.size().height as f64);
-    rep.setSize(size);
-    let image = NSImage::initWithSize(NSImage::alloc(), size);
-    image.addRepresentation(&rep);
-    Some(image)
+    ns_image(preview.image(), size)
 }
 
 // ---------------------------------------------------------------------------

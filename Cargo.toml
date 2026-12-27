@@ -157,6 +157,9 @@ tray-icon         = "0.24"
 global-hotkey     = "0.8"
 rfd               = "0.17"    # file/message dialogs; through the XDG portal on Linux (Flatpak-friendly)
 arboard           = "3.6"     # text + image clipboard
+# Reads the PNG an application icon is given as, and scales it. The same version
+# arboard uses, so it adds nothing to the build but the PNG reader.
+image             = { version = "0.25", default-features = false, features = ["png"] }
 window-vibrancy   = "0.6"     # blur behind-window: NSVisualEffectView / acrylic / mica
 
 # Further native integration (INTEGRASI-NATIVE §2, §5): crates/platform ONLY,

@@ -21,6 +21,8 @@
 # release build. A config file with a thumbprint in it is a config file that
 # stops working the day the certificate is rotated, in a way nobody can grep for.
 
+# The packager looks for this in a Cargo.toml when it is missing, and fails.
+name = "silka-dashboard"
 product-name = "Silka Dashboard"
 identifier = "dev.silka.dashboard"
 # Rewritten by the release workflow from the git tag; kept in step with
@@ -33,12 +35,27 @@ from the framework's public API. It exists to prove the toolkit against a real
 application rather than a widget gallery.
 """
 authors = ["silka"]
-license-file = "../LICENSE"
+license-file = "../LICENSE-MIT"
 homepage = ""
 category = "Business"
+# Made from icons/icon.png by `silka-icons`; see docs/RELEASE.md. The Windows
+# executable carries its own copy, linked in by examples/dashboard/build.rs.
+icons = [
+    "icons/AppIcon.icns",
+    "icons/icon.ico",
+    "icons/16x16.png",
+    "icons/32x32.png",
+    "icons/48x48.png",
+    "icons/128x128.png",
+    "icons/256x256.png",
+    "icons/512x512.png",
+]
 
 # The binary cargo builds. `main = true` marks the one the bundle launches.
 binaries = [{ path = "silka-dashboard", main = true }]
+# Where `cargo build --profile dist` leaves it. It has to be written here: with
+# `--config`, the packager ignores `--profile` and `--binaries-dir`.
+binaries-dir = "../target/dist"
 
 # Formats are chosen per job in the release workflow rather than listed here,
 # because each one only builds on its own runner:
@@ -56,12 +73,9 @@ binaries = [{ path = "silka-dashboard", main = true }]
 # release workflow checks they agree before it signs anything.
 minimum-system-version = "11.0"
 entitlements = "macos/entitlements.plist"
-# The hardened runtime is not optional: notarization refuses a bundle without
-# it, and Gatekeeper refuses a bundle that is not notarized.
-hardened-runtime = true
-# Left empty on purpose — see the note at the top of this file. CI exports
-# `APPLE_SIGNING_IDENTITY` instead.
-signing-identity = ""
+# No signing identity here, on purpose: see the note at the top of this file.
+# `.github/scripts/macos-sign.sh` signs the bundle afterwards, with the hardened
+# runtime that notarization requires.
 
 # ---------------------------------------------------------------------------
 # Windows
@@ -76,14 +90,15 @@ digest-algorithm = "sha256"
 timestamp-url = "http://timestamp.digicert.com"
 allow-downgrades = false
 
-[windows.wix]
+[wix]
 # Per-user install by default: it needs no elevation, which means the installer
 # runs without a UAC prompt and the updater can replace the files afterwards
 # without one either.
 fips-compliant = false
 
 [nsis]
-install-mode = "currentUser"
+installMode = "currentUser"
+installer-icon = "icons/icon.ico"
 
 # ---------------------------------------------------------------------------
 # Linux

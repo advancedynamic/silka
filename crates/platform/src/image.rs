@@ -95,6 +95,25 @@ impl fmt::Display for ImageError {
 
 impl std::error::Error for ImageError {}
 
+/// The bytes given to [`RgbaImage::from_png`] are not a readable PNG.
+///
+/// ```
+/// use silka_platform::image::RgbaImage;
+///
+/// let error = RgbaImage::from_png(b"not a picture").unwrap_err();
+/// assert!(error.to_string().starts_with("not a readable PNG"));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PngError(String);
+
+impl fmt::Display for PngError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "not a readable PNG: {}", self.0)
+    }
+}
+
+impl std::error::Error for PngError {}
+
 impl RgbaImage {
     /// Build an image from raw RGBA bytes, checking the size invariant.
     pub fn new(width: u32, height: u32, rgba: impl Into<Vec<u8>>) -> Result<Self, ImageError> {
@@ -127,6 +146,76 @@ impl RgbaImage {
             data_bytes.extend_from_slice(&rgba);
         }
         Self::new(width, height, data_bytes)
+    }
+
+    /// Read a PNG of any colour type.
+    ///
+    /// ```no_run
+    /// use silka_platform::image::RgbaImage;
+    ///
+    /// # let bytes: &[u8] = &[];
+    /// // Usually `include_bytes!("../icon.png")`.
+    /// let icon = RgbaImage::from_png(bytes).expect("the bundled icon is a PNG");
+    /// ```
+    pub fn from_png(bytes: &[u8]) -> Result<Self, PngError> {
+        let decoded = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+            .map_err(|e| PngError(e.to_string()))?
+            .into_rgba8();
+        let (width, height) = decoded.dimensions();
+        Self::new(width, height, decoded.into_raw()).map_err(|e| PngError(e.to_string()))
+    }
+
+    /// The image scaled to fit a square of `side` pixels, centred.
+    ///
+    /// Colours are weighted by their opacity, so the colour hidden under
+    /// transparent pixels never shows up as a fringe around the shape.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub(crate) fn fitted(&self, side: u32) -> Self {
+        let side = side.max(1);
+        let scale = side as f32 / self.width.max(self.height) as f32;
+        let width = ((self.width as f32 * scale).round() as u32).clamp(1, side);
+        let height = ((self.height as f32 * scale).round() as u32).clamp(1, side);
+
+        let premultiplied: Vec<f32> = self
+            .rgba
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let a = p[3] as f32 / 255.0;
+                // From 0 to 1, because `resize` cuts off anything above that.
+                [0, 1, 2]
+                    .map(|c| p[c] as f32 / 255.0 * a)
+                    .into_iter()
+                    .chain([a])
+            })
+            .collect();
+        let source = image::Rgba32FImage::from_raw(self.width, self.height, premultiplied)
+            .expect("the length was checked when the image was made");
+        // Triangle rather than a sharper filter: it cannot overshoot, so the
+        // values stay in range without another pass.
+        let scaled = image::imageops::resize(
+            &source,
+            width,
+            height,
+            image::imageops::FilterType::Triangle,
+        );
+
+        let mut rgba = vec![0u8; side as usize * side as usize * 4];
+        let (left, top) = ((side - width) / 2, (side - height) / 2);
+        for (x, y, p) in scaled.enumerate_pixels() {
+            let i = ((y + top) as usize * side as usize + (x + left) as usize) * 4;
+            let a = p[3];
+            if a > 0.0 {
+                for c in 0..3 {
+                    rgba[i + c] = (p[c] / a * 255.0).round() as u8;
+                }
+                rgba[i + 3] = (a * 255.0).round() as u8;
+            }
+        }
+        Self {
+            width: side,
+            height: side,
+            rgba,
+        }
     }
 
     /// Width in pixels.
@@ -212,5 +301,53 @@ mod tests {
         let img = RgbaImage::solid(1, 1, [9, 9, 9, 9]).expect("valid size");
         assert_eq!(img.pixel(1, 0), None);
         assert_eq!(img.pixel(0, 1), None);
+    }
+
+    #[test]
+    fn a_png_is_read_back_pixel_for_pixel() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        let source = image::RgbaImage::from_raw(2, 1, vec![1, 2, 3, 255, 4, 5, 6, 128]).unwrap();
+        source.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let read = RgbaImage::from_png(png.get_ref()).expect("a valid PNG");
+        assert_eq!((read.width(), read.height()), (2, 1));
+        assert_eq!(read.pixel(0, 0), Some([1, 2, 3, 255]));
+        assert_eq!(read.pixel(1, 0), Some([4, 5, 6, 128]));
+    }
+
+    #[test]
+    fn bytes_that_are_not_a_png_are_refused() {
+        assert!(RgbaImage::from_png(b"GIF89a").is_err());
+        assert!(RgbaImage::from_png(&[]).is_err());
+    }
+
+    #[test]
+    fn fitting_keeps_the_proportions_and_centres() {
+        let wide = RgbaImage::solid(80, 40, [10, 20, 30, 255]).unwrap();
+        let icon = wide.fitted(16);
+        assert_eq!((icon.width(), icon.height()), (16, 16));
+        assert_eq!(icon.pixel(8, 8), Some([10, 20, 30, 255]));
+        assert_eq!(icon.pixel(8, 0), Some([0, 0, 0, 0]), "letterboxed above");
+        assert_eq!(icon.pixel(8, 15), Some([0, 0, 0, 0]), "and below");
+    }
+
+    #[test]
+    fn transparent_pixels_do_not_tint_their_neighbours() {
+        // White next to fully transparent black: the edge fades, but stays white.
+        let mut data = Vec::new();
+        for i in 0..16 * 16 {
+            data.extend_from_slice(if i % 16 < 7 {
+                &[255, 255, 255, 255]
+            } else {
+                &[0, 0, 0, 0]
+            });
+        }
+        let icon = RgbaImage::new(16, 16, data).unwrap().fitted(4);
+        assert!(icon
+            .rgba()
+            .chunks_exact(4)
+            .any(|p| (1..255).contains(&p[3])));
+        for p in icon.rgba().chunks_exact(4).filter(|p| p[3] > 0) {
+            assert_eq!(&p[..3], &[255, 255, 255]);
+        }
     }
 }

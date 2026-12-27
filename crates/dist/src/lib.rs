@@ -79,7 +79,8 @@
 //!
 //! ## Almost no dependencies, on purpose
 //!
-//! Except `minidump-writer` (the `minidump` feature, macOS and Windows only) and
+//! Except `minidump-writer` (the `minidump` feature, macOS and Windows only),
+//! `image` (the `icons` feature, off by default and only for making a release) and
 //! `silka-core`, whose [`recover::on_crash`](silka_core::recover::on_crash)
 //! is where a panic report is handed over, nothing here depends on anything.
 //! SHA-256, the JSON reader, the version ordering: all of it is arithmetic over
@@ -103,6 +104,8 @@
 
 pub mod crash;
 pub mod feed;
+#[cfg(feature = "icons")]
+pub mod icons;
 pub mod json;
 mod minidump;
 pub mod pending;

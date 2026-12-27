@@ -90,6 +90,8 @@ jobs:
           # not something we provision, so there the skip stays allowed.
           SILKA_REQUIRE_GPU: ${{ (runner.os == 'Windows' && '0') || '1' }}
         run: cargo test --workspace
+      - name: Icon files
+        run: cargo test -p silka-dist --features icons
 
       - name: Upload failing golden captures
         if: failure()
