@@ -180,7 +180,31 @@ The `settings` job checks all three and fails the release if they disagree. When
 they drift, the bundle says one thing and the feed says another, and the updater
 offers an install the user already has.
 
-### 3.3 Tag and push
+### 3.3 Make the icon files, when the icon changes
+
+`packaging/icons/icon.png` is the source: square, with a transparent
+background, 1024 pixels a side. Everything else in that folder is made from it:
+
+```
+cargo run -p silka-dist --features icons --bin silka-icons -- packaging/icons/icon.png packaging/icons
+```
+
+| File | Used by |
+|---|---|
+| `AppIcon.icns` | the macOS bundle and the `.dmg` |
+| `icon.ico` | the `.msi` and NSIS installers |
+| `icon.res` | the Windows executable, through `examples/dashboard/build.rs` |
+| `<size>x<size>.png` | the Linux packages, and the running application (`WindowConfig::icon`) |
+
+Commit the results, so no build runner needs an image tool. For the shape to
+match other icons in the macOS Dock, leave a margin of about 100 pixels around
+an 824-pixel rounded square.
+
+An application of your own needs the same three things: this folder, the `icons`
+list from `packaging/Packager.toml`, and a copy of that `build.rs`. Install the
+command with `cargo install silka-dist --features icons`.
+
+### 3.4 Tag and push
 
 ```sh
 git tag -a v1.4.0 -m "1.4.0"
@@ -191,7 +215,7 @@ A tag matching `v*` starts the workflow. A pre-release version (`1.4.0-rc.1`)
 goes to the `beta` channel automatically — see §5.2 for why that ordering is not
 the string ordering.
 
-### 3.4 Smoke-test before the feed goes up
+### 3.5 Smoke-test before the feed goes up
 
 The release is created as a **draft** and the feed is **not** uploaded
 automatically. That gap is on purpose: it is the last point where a human looks
@@ -209,7 +233,7 @@ On a machine that has never seen this build:
 Then check that the application starts, that a notification appears, and that
 the About box shows the version you think you built.
 
-### 3.5 Publish
+### 3.6 Publish
 
 1. Upload `feed.json` to `$BASE_URL/<channel>/feed.json`.
 2. Publish the draft GitHub release.

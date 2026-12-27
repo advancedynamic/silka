@@ -219,9 +219,11 @@ jobs:
 
       - name: Bundle .app and .dmg
         run: |
+          # Must exist first: the packager resolves a missing --out-dir against
+          # packaging/ instead of this folder.
+          mkdir -p dist
           cargo packager \
             --config packaging/Packager.toml \
-            --profile dist \
             --formats app,dmg \
             --out-dir dist \
             --verbose
@@ -354,9 +356,11 @@ jobs:
 
       - name: Bundle .msi and the NSIS installer
         run: |
+          # Must exist first: the packager resolves a missing --out-dir against
+          # packaging/ instead of this folder.
+          New-Item -ItemType Directory -Force dist | Out-Null
           cargo packager `
             --config packaging/Packager.toml `
-            --profile dist `
             --formats wix,nsis `
             --out-dir dist `
             --verbose
@@ -454,9 +458,11 @@ jobs:
 
       - name: Bundle AppImage, deb and rpm
         run: |
+          # Must exist first: the packager resolves a missing --out-dir against
+          # packaging/ instead of this folder.
+          mkdir -p dist
           cargo packager \
             --config packaging/Packager.toml \
-            --profile dist \
             --formats appimage,deb,rpm \
             --out-dir dist \
             --verbose

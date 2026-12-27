@@ -3838,6 +3838,7 @@ dependencies = [
 name = "silka-dist"
 version = "0.1.0"
 dependencies = [
+ "image",
  "minidump-writer",
  "silka-core",
 ]
@@ -3932,6 +3933,7 @@ dependencies = [
  "arboard",
  "block2 0.6.2",
  "global-hotkey",
+ "image",
  "keyring",
  "muda",
  "notify",

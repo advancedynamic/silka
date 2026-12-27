@@ -42,6 +42,7 @@ use crate::appearance::{appearance_from_winit, winit_theme_from_appearance, Appe
 use crate::error::PlatformError;
 use crate::event::{forward_native_events, ShellEvent};
 use crate::hotkey::{HotkeyActivation, HotkeyManager, HotkeyRegistration};
+use crate::image::RgbaImage;
 use crate::input::{cursor_to_winit, ime_area_to_winit, WinitInput};
 use crate::lifecycle::{
     restore_placement, AccentSource, MonitorArea, QuitContext, QuitReason, SessionState,
@@ -306,6 +307,7 @@ type ImagesRef = Rc<RefCell<dyn ImageSource>>;
 /// the same config to [`run_app`](crate::run_app).
 pub struct WindowConfig {
     title: String,
+    icon: Option<RgbaImage>,
     size: Size,
     min_size: Option<Size>,
     resizable: bool,
@@ -389,6 +391,7 @@ fn presses_band(event: &InputEvent, height: f32) -> bool {
 pub fn window(title: impl Into<String>) -> WindowConfig {
     WindowConfig {
         title: title.into(),
+        icon: None,
         size: Size::new(1024.0, 720.0),
         min_size: Some(Size::new(480.0, 360.0)),
         resizable: true,
@@ -838,6 +841,25 @@ impl WindowConfig {
     /// the window asleep, anything else schedules a frame.
     pub fn on_menu(mut self, handler: impl FnMut(&MenuActivation) -> Dirty + 'static) -> Self {
         self.menu_fn = Some(Box::new(handler));
+        self
+    }
+
+    /// The application's icon: the Dock on macOS, the title bar and taskbar on
+    /// Windows and X11.
+    ///
+    /// One square picture of at least 512 pixels does for all of them. On
+    /// macOS an application started from its own bundle keeps the bundle's
+    /// icon. Wayland takes the icon from the installed `.desktop` file instead.
+    ///
+    /// ```
+    /// use silka_platform::{window, RgbaImage};
+    ///
+    /// let icon = RgbaImage::solid(512, 512, [0x0A, 0x84, 0xFF, 0xFF]).unwrap();
+    /// let config = window("Editor").icon(icon);
+    /// # let _ = config;
+    /// ```
+    pub fn icon(mut self, icon: RgbaImage) -> Self {
+        self.icon = Some(icon);
         self
     }
 
@@ -1405,6 +1427,7 @@ struct ShellState {
 
 struct Shell {
     title: String,
+    icon: Option<RgbaImage>,
     size: Size,
     min_size: Option<Size>,
     resizable: bool,
@@ -1477,6 +1500,7 @@ impl Shell {
             .unwrap_or_else(|| window_only_tree(config.title.clone()));
         Self {
             title: config.title,
+            icon: config.icon,
             size: config.size,
             min_size: config.min_size,
             resizable: config.resizable,
@@ -1717,6 +1741,11 @@ impl Shell {
             attrs = attrs.with_maximized(true);
         }
 
+        #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+        {
+            attrs = crate::icon::identify(attrs);
+        }
+
         let window = event_loop
             .create_window(attrs)
             .map_err(|e| PlatformError::WindowCreation(e.to_string()))?;
@@ -1784,6 +1813,12 @@ impl Shell {
             }
             None => None,
         };
+
+        if let Some(icon) = &self.icon {
+            if let Err(e) = crate::icon::apply(icon, &window) {
+                eprintln!("silka: the icon was not applied — {e}");
+            }
+        }
 
         if self.material != Material::None {
             if let Err(e) = apply_material(&window, self.material, self.material_state) {
@@ -3291,6 +3326,7 @@ mod tests {
         // A window that asks for nothing native must look exactly like a plain
         // window: no menubar installed, no tray icon, OS titlebar, no material.
         let c = window("Test");
+        assert!(c.icon.is_none());
         assert!(c.menubar.is_none());
         assert!(c.menu_fn.is_none());
         assert!(c.tray.is_none());

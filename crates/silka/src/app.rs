@@ -10,7 +10,7 @@ use silka_core::tree::RenderTree;
 use silka_core::view::View;
 use silka_paint::Color;
 use silka_platform::{
-    headless_app, run_runtime, window, FrameContext, WindowButtonsInset, WindowConfig,
+    headless_app, run_runtime, window, FrameContext, RgbaImage, WindowButtonsInset, WindowConfig,
 };
 use silka_theme::{Appearance, Density, Preset, Theme};
 use silka_widgets::{
@@ -64,6 +64,35 @@ impl App {
     /// The window's initial size, in points.
     pub fn size(self, width: f32, height: f32) -> Self {
         self.window(|w| w.size(width, height))
+    }
+
+    /// The application's icon, as the bytes of a PNG.
+    ///
+    /// Use one square picture of at least 512 pixels. It appears in the Dock on
+    /// macOS and in the title bar and taskbar on Windows and X11. The icons of
+    /// an installed application are files; `docs/RELEASE.md` in the repository
+    /// shows how to make them from the same PNG.
+    ///
+    /// Bytes that are not a PNG are reported on stderr, and the application
+    /// opens without an icon.
+    ///
+    /// ```no_run
+    /// use silka::prelude::*;
+    ///
+    /// # const ICON: &[u8] = &[];
+    /// app("Editor")
+    ///     .icon(ICON) // include_bytes!("../icon.png")
+    ///     .run(|_cx| text("…").into())
+    ///     .unwrap();
+    /// ```
+    pub fn icon(self, png: impl AsRef<[u8]>) -> Self {
+        match RgbaImage::from_png(png.as_ref()) {
+            Ok(icon) => self.window(|w| w.icon(icon)),
+            Err(e) => {
+                eprintln!("silka: the icon was not applied: {e}");
+                self
+            }
+        }
     }
 
     /// The smallest size the window can be resized to, in points.

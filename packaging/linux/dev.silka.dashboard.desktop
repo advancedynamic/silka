@@ -15,7 +15,8 @@ Name=Silka Dashboard
 GenericName=ERP Dashboard
 Comment=Digital-lending ERP dashboard built with silka
 Exec=silka-dashboard %U
-Icon=dev.silka.dashboard
+# The packager installs the icon under the name of the executable.
+Icon=silka-dashboard
 Terminal=false
 Categories=Office;Finance;
 Keywords=erp;dashboard;lending;silka;

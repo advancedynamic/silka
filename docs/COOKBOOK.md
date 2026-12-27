@@ -16,6 +16,7 @@ New to silka? [`TUTORIAL.md`](TUTORIAL.md) builds one application step by step.
 - [Share state between pages](#share-state-between-pages)
 - [Adjust colours and spacing while the app runs](#adjust-colours-and-spacing-while-the-app-runs)
 - [Test a screen](#test-a-screen)
+- [Give the application an icon](#give-the-application-an-icon)
 - [Reach the operating system](#reach-the-operating-system)
 
 ## Start a project
@@ -382,6 +383,20 @@ assert!(ui.has_label("Hello, Ada"), "{}", ui.access_dump());
 
 Everything is found by the name a screen reader announces, so a control a test
 cannot find is one a blind user cannot either.
+
+## Give the application an icon
+
+Put a square PNG of at least 512 pixels next to `Cargo.toml`:
+
+```rust,ignore
+app("Editor")
+    .icon(include_bytes!("../icon.png"))
+    .run(window)
+```
+
+It shows in the Dock on macOS and in the title bar and taskbar on Windows and
+X11. The icons an installer needs, and the one Wayland shows, are files made
+from the same PNG: see [Releasing](RELEASE.md).
 
 ## Reach the operating system
 

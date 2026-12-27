@@ -109,9 +109,12 @@ pub mod utility;
 pub mod wysiwyg;
 
 use catalog::Page;
-use silka_platform::{window, PlatformError};
+use silka_platform::{window, PlatformError, RgbaImage};
 use silka_theme::{Appearance, Preset, Theme};
 use silka_widgets::{install_fonts, Fonts};
+
+/// The icon in the Dock and the taskbar.
+const ICON: &[u8] = include_bytes!("../../../packaging/icons/512x512.png");
 
 fn main() -> Result<(), PlatformError> {
     let options = Options::from_arguments(std::env::args().skip(1));
@@ -132,6 +135,7 @@ fn main() -> Result<(), PlatformError> {
     install_fonts(&fonts);
 
     let mut config = window("silka — Gallery")
+        .icon(RgbaImage::from_png(ICON).expect("the bundled icon is a PNG"))
         .size(1200.0, 750.0)
         .min_size(840.0, 520.0)
         .preset(options.preset);

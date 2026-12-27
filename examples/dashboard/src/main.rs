@@ -44,9 +44,12 @@ mod topbar;
 mod transactions;
 
 use nav::Page;
-use silka_platform::{window, PlatformError};
+use silka_platform::{window, PlatformError, RgbaImage};
 use silka_theme::{Appearance, Density, Preset, Theme};
 use silka_widgets::{install_fonts, Fonts};
+
+/// The icon in the Dock and the taskbar.
+const ICON: &[u8] = include_bytes!("../../../packaging/icons/512x512.png");
 
 fn main() -> Result<(), PlatformError> {
     let options = Options::from_args(std::env::args().skip(1));
@@ -61,6 +64,7 @@ fn main() -> Result<(), PlatformError> {
     install_fonts(&fonts);
 
     let mut config = window("silka — Digital Lending Dashboard")
+        .icon(RgbaImage::from_png(ICON).expect("the bundled icon is a PNG"))
         .size(1440.0, 940.0)
         .min_size(880.0, 560.0)
         .preset(options.preset);

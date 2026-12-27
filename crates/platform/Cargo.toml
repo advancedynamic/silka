@@ -28,6 +28,7 @@ muda.workspace = true
 tray-icon.workspace = true
 rfd.workspace = true
 arboard.workspace = true
+image.workspace = true
 window-vibrancy.workspace = true
 # Used by `dialog`/`titlebar` to hand the winit window handle to rfd and
 # window-vibrancy; must match the version winit uses.
@@ -57,6 +58,8 @@ objc2-foundation = { workspace = true, features = [
     "NSError",
     "NSURL",
     "NSFileManager",
+    "NSBundle",
+    "NSDictionary",
 ] }
 # On top of the workspace features, for titlebar work (§1) and "reduce
 # transparency" (§6): the traffic light buttons are `NSButton`, and accessibility

@@ -273,6 +273,7 @@ pub mod drag;
 mod error;
 mod event;
 pub mod hotkey;
+mod icon;
 pub mod image;
 pub mod input;
 pub mod instance;
@@ -316,7 +317,7 @@ pub use hotkey::{
     hotkeys, Hotkey, HotkeyActivation, HotkeyBinding, HotkeyError, HotkeyId, HotkeyManager,
     HotkeyRegistration, HotkeyState,
 };
-pub use image::{ImageError, RgbaImage};
+pub use image::{ImageError, PngError, RgbaImage};
 pub use input::{
     button_from_winit, cursor_to_winit, ime_area_to_winit, ime_from_winit, key_from_winit,
     modifiers_from_winit, scroll_delta_from_winit, scroll_phase_from_winit, WinitInput,
